@@ -583,6 +583,99 @@
     </div>
 </div>
 
+    
+<!-- Просмотр заявки модератором -->
+<div
+    id="moderationViewModal"
+    class="pn-moderation-view-overlay"
+    aria-hidden="true"
+    hidden
+>
+    <section
+        class="pn-moderation-view-dialog"
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="moderationViewTitle"
+    >
+        <header class="pn-moderation-view-header">
+            <div>
+                <h2 id="moderationViewTitle">
+                    Просмотр парковки
+                </h2>
+                <p id="moderationViewAddress">
+                    Адрес парковки
+                </p>
+            </div>
+
+            <button
+                type="button"
+                id="moderationViewClose"
+                class="pn-moderation-view-close"
+                aria-label="Закрыть просмотр"
+            >
+                ×
+            </button>
+        </header>
+
+        <div
+            id="moderationViewMap"
+            class="pn-moderation-view-map"
+        ></div>
+
+        <div class="pn-moderation-view-info">
+
+            <div class="pn-moderation-view-info-item">
+                <span>Название</span>
+                <strong id="moderationViewName">Не указано</strong>
+            </div>
+
+            <div class="pn-moderation-view-info-item">
+                <span>Количество мест</span>
+                <strong id="moderationViewSpots">Не указано</strong>
+            </div>
+
+            <div class="pn-moderation-view-info-item">
+                <span>Занято</span>
+                <strong id="moderationViewOccupied">0</strong>
+            </div>
+
+            <div class="pn-moderation-view-info-item">
+                <span>Автор заявки</span>
+                <strong id="moderationViewAuthor">Неизвестен</strong>
+            </div>
+
+            <div class="pn-moderation-view-info-item">
+                <span>Координаты</span>
+                <strong id="moderationViewCoordinates">Не указаны</strong>
+            </div>
+
+            <div class="pn-moderation-view-info-item">
+                <span>Количество вершин</span>
+                <strong id="moderationViewPoints">0</strong>
+            </div>
+
+        </div>
+
+        <div
+            id="moderationViewMapMessage"
+            class="pn-moderation-view-message"
+            hidden
+        ></div>
+
+        <footer class="pn-moderation-view-footer">
+            <button
+                type="button"
+                id="moderationViewCloseBottom"
+                class="pn-moderation-view-button"
+            >
+                Закрыть
+            </button>
+        </footer>
+
+    </section>
+</div>
+<!-- Конец просмотра заявки модератором -->
+
 <!-- Редактор парковки для модератора -->
 <div
     id="moderationMapEditor"
