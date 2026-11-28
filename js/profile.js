@@ -1100,104 +1100,242 @@ if (!hasValidLocation) {
 // ============================================
 async function editModerationRequest(item) {
     const data = item.proposedData || {};
-    const name = prompt(
-        'Название парковки:',
-        data.name || ''
-    );
-    if (name === null) return;
-    const city = prompt(
-        'Город:',
-        data.city || ''
-    );
-    if (city === null) return;
-    const street = prompt(
-        'Улица:',
-        data.street || ''
-    );
-    if (street === null) return;
-    const houseNumber = prompt(
-        'Номер дома:',
-        data.houseNumber || ''
-    );
-    if (houseNumber === null) return;
-    const totalSpotsInput = prompt(
-        'Общее количество парковочных мест:',
-        String(data.totalSpots ?? 1)
-    );
-    if (totalSpotsInput === null) return;
-    const totalSpots = Number(totalSpotsInput);
-    if (
-        !Number.isInteger(totalSpots) ||
-        totalSpots < 1 ||
-        totalSpots > 500
-    ) {
-        alert('Количество мест должно быть от 1 до 500.');
-        return;
-    }
-    if (
-        !name.trim() ||
-        !city.trim() ||
-        !street.trim()
-    ) {
-        alert('Название, город и улица обязательны.');
-        return;
-    }
-    if (
-        totalSpots < (Number(data.occupiedSpots) || 0)
-    ) {
-        alert(
-            'Количество мест не может быть меньше количества занятых мест.'
-        );
-        return;
-    }
-    const mapResult = await openModerationMapEditor(data);
-    if (!mapResult) return;
-    if (!confirm('Сохранить исправления заявки?')) {
-        return;
-    }
-    const token = localStorage.getItem('parkNearSessionToken');
-    if (!token || window.isOfflineSession) {
-        alert('Необходима активная авторизация.');
-        return;
-    }
-    try {
-        const response = await fetch(
-            `${window.PARKNEAR_API_URL}/api/moderation/${encodeURIComponent(item.id)}`,
-            {
-                method: 'PATCH',
-                headers: {
-                    'Authorization': `Bearer ${token}`,
-                    'Content-Type': 'application/json'
-                },
-                body: JSON.stringify({
-                    name: name.trim(),
-                    city: city.trim(),
-                    street: street.trim(),
-                    houseNumber: houseNumber.trim(),
-                    totalSpots,
-                    lat: mapResult.lat,
-                    lng: mapResult.lng,
-                    coordinates: mapResult.coordinates
-                })
-            }
-        );
-        const result = await response.json();
-        if (!response.ok || !result.success) {
-            throw new Error(
-                result.error || 'Не удалось сохранить изменения'
-            );
-        }
-        alert('Исправления успешно сохранены.');
-        await loadModerationQueue();
-    } catch (error) {
+    const author = item.author || {};
+    const modal = document.getElementById('moderationEditModal');
+    const nameInput = document.getElementById('moderationEditName');
+    const cityInput = document.getElementById('moderationEditCity');
+    const regionInput = document.getElementById('moderationEditRegion');
+    const streetInput = document.getElementById('moderationEditStreet');
+    const houseInput = document.getElementById('moderationEditHouse');
+    const spotsInput = document.getElementById('moderationEditSpots');
+    const authorElement = document.getElementById('moderationEditAuthor');
+    const latElement = document.getElementById('moderationEditLat');
+    const lngElement = document.getElementById('moderationEditLng');
+    const pointsElement = document.getElementById('moderationEditPoints');
+    const mapStatus = document.getElementById('moderationEditMapStatus');
+    const closeButton = document.getElementById('moderationEditClose');
+    const cancelButton = document.getElementById('moderationEditCancel');
+    const saveButton = document.getElementById('moderationEditSave');
+    const openMapButton = document.getElementById('moderationEditOpenMap');
+    const requiredElements = [
+        modal,
+        nameInput,
+        cityInput,
+        regionInput,
+        streetInput,
+        houseInput,
+        spotsInput,
+        authorElement,
+        latElement,
+        lngElement,
+        pointsElement,
+        mapStatus,
+        closeButton,
+        cancelButton,
+        saveButton,
+        openMapButton
+    ];
+    if (requiredElements.some(element => !element)) {
         console.error(
-            'Ошибка редактирования заявки:',
-            error
+            'Не найдены элементы формы редактирования парковки.'
         );
-        alert(
-            error.message || 'Ошибка сохранения изменений.'
-        );
+        alert('Не удалось открыть форму редактирования.');
+        return;
     }
+    let mapResult = null;
+    let saving = false;
+    nameInput.value = data.name || '';
+    cityInput.value = data.city || '';
+    regionInput.value = data.region || '';
+    streetInput.value = data.street || '';
+    houseInput.value = data.houseNumber || '';
+    spotsInput.value = data.totalSpots ?? 1;
+    authorElement.textContent =
+        author.firstName ||
+        author.username ||
+        'Неизвестен';
+    const initialLat = Number(data.lat);
+    const initialLng = Number(data.lng);
+
+    const hasValidLocation =
+        data.lat !== null &&
+        data.lat !== undefined &&
+        data.lat !== '' &&
+        data.lng !== null &&
+        data.lng !== undefined &&
+        data.lng !== '' &&
+        Number.isFinite(initialLat) &&
+        initialLat >= -90 &&
+        initialLat <= 90 &&
+        Number.isFinite(initialLng) &&
+        initialLng >= -180 &&
+        initialLng <= 180;
+    const initialCoordinates = Array.isArray(data.coordinates)
+        ? data.coordinates
+        : [];
+    latElement.textContent = hasValidLocation
+        ? initialLat.toFixed(7)
+        : 'Не указана';
+    lngElement.textContent = hasValidLocation
+        ? initialLng.toFixed(7)
+        : 'Не указана';
+    pointsElement.textContent = String(initialCoordinates.length);
+    mapStatus.textContent =
+        initialCoordinates.length >= 3
+            ? 'Границы загружены. Откройте карту для проверки.'
+            : 'Границы парковки отсутствуют или не заполнены.';
+    modal.hidden = false;
+    modal.setAttribute('aria-hidden', 'false');
+    function closeForm() {
+        if (saving) return;
+        closeButton.onclick = null;
+        cancelButton.onclick = null;
+        saveButton.onclick = null;
+        openMapButton.onclick = null;
+        modal.hidden = true;
+        modal.setAttribute('aria-hidden', 'true');
+    }
+    closeButton.onclick = closeForm;
+    cancelButton.onclick = closeForm;
+    openMapButton.onclick = async () => {
+        if (saving) return;
+        openMapButton.disabled = true;
+        mapStatus.textContent = 'Открываем редактор карты...';
+        try {
+            const currentData = {
+                ...data,
+                lat: mapResult ? mapResult.lat : data.lat,
+                lng: mapResult ? mapResult.lng : data.lng,
+                coordinates: mapResult
+                    ? mapResult.coordinates
+                    : data.coordinates
+            };
+            const result = await openModerationMapEditor(currentData);
+            if (!result) {
+                mapStatus.textContent =
+                    'Изменения карты не применены.';
+                return;
+            }
+            mapResult = result;
+            latElement.textContent = result.lat.toFixed(7);
+            lngElement.textContent = result.lng.toFixed(7);
+            pointsElement.textContent =
+                String(result.coordinates.length);
+            mapStatus.textContent =
+                'Новые координаты и границы подготовлены к сохранению.';
+        } catch (error) {
+            console.error(
+                'Ошибка открытия редактора карты:',
+                error
+            );
+            mapStatus.textContent =
+                'Не удалось открыть редактор карты.';
+            alert('Ошибка открытия редактора карты.');
+        } finally {
+            openMapButton.disabled = false;
+        }
+    };
+    saveButton.onclick = async () => {
+        if (saving) return;
+        const name = nameInput.value.trim();
+        const city = cityInput.value.trim();
+        const region = regionInput.value.trim();
+        const street = streetInput.value.trim();
+        const houseNumber = houseInput.value.trim();
+        const totalSpots = Number(spotsInput.value);
+
+        if (!name || !city || !street) {
+            alert(
+                'Название, город и улица обязательны.'
+            );
+            return;
+        }
+        if (
+            !Number.isInteger(totalSpots) ||
+            totalSpots < 1 ||
+            totalSpots > 500
+        ) {
+            alert(
+                'Количество мест должно быть целым числом от 1 до 500.'
+            );
+            return;
+        }
+        if (
+            totalSpots <
+            (Number(data.occupiedSpots) || 0)
+        ) {
+            alert(
+                'Количество мест не может быть меньше количества занятых мест.'
+            );
+            return;
+        }
+        if (!mapResult) {
+            alert(
+                'Сначала откройте редактор карты и примените расположение и границы парковки.'
+            );
+            return;
+        }
+        if (!confirm('Сохранить исправления заявки?')) {
+            return;
+        }
+        const token = localStorage.getItem(
+            'parkNearSessionToken'
+        );
+        if (!token || window.isOfflineSession) {
+            alert('Необходима активная авторизация.');
+            return;
+        }
+        saving = true;
+        saveButton.disabled = true;
+        saveButton.textContent = 'Сохранение...';
+        try {
+            const response = await fetch(
+                `${window.PARKNEAR_API_URL}/api/moderation/${encodeURIComponent(item.id)}`,
+                {
+                    method: 'PATCH',
+                    headers: {
+                        'Authorization': `Bearer ${token}`,
+                        'Content-Type': 'application/json'
+                    },
+                    body: JSON.stringify({
+                        name,
+                        city,
+                        region,
+                        street,
+                        houseNumber,
+                        totalSpots,
+                        lat: mapResult.lat,
+                        lng: mapResult.lng,
+                        coordinates: mapResult.coordinates
+                    })
+                }
+            );
+            const result = await response.json();
+            if (!response.ok || !result.success) {
+                throw new Error(
+                    result.error ||
+                    'Не удалось сохранить изменения.'
+                );
+            }
+            modal.hidden = true;
+            modal.setAttribute('aria-hidden', 'true');
+            alert('Исправления успешно сохранены.');
+            await loadModerationQueue();
+        } catch (error) {
+            console.error(
+                'Ошибка сохранения заявки:',
+                error
+            );
+            alert(
+                error.message ||
+                'Не удалось сохранить исправления.'
+            );
+        } finally {
+            saving = false;
+            saveButton.disabled = false;
+            saveButton.textContent = 'Сохранить исправления';
+        }
+    };
 }
 // ============================================
 // ОБРАБОТКА ЗАЯВКИ МОДЕРАТОРОМ
