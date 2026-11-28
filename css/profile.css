@@ -1328,3 +1328,247 @@
             max(12px, env(safe-area-inset-bottom));
     }
 }
+/* =========================================================
+   ФОРМА РЕДАКТИРОВАНИЯ ЗАЯВКИ МОДЕРАТОРОМ
+   ========================================================= */
+.pn-moderation-edit-overlay {
+    position: fixed;
+    inset: 0;
+    z-index: 1000002;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    padding: 12px;
+    padding-top: max(12px, env(safe-area-inset-top));
+    padding-bottom: max(12px, env(safe-area-inset-bottom));
+    background: rgba(3, 10, 20, .86);
+    backdrop-filter: blur(8px);
+    -webkit-backdrop-filter: blur(8px);
+    box-sizing: border-box;
+}
+.pn-moderation-edit-overlay[hidden] {
+    display: none !important;
+}
+.pn-moderation-edit-dialog {
+    display: flex;
+    flex-direction: column;
+    width: 100%;
+    max-width: 620px;
+    max-height: 100%;
+    overflow: hidden;
+    color: var(--text-primary);
+    background: var(--bg-primary);
+    border: 1px solid var(--border-color);
+    border-radius: 22px;
+    box-shadow: 0 20px 70px rgba(0, 0, 0, .45);
+}
+.pn-moderation-edit-header {
+    display: flex;
+    align-items: flex-start;
+    justify-content: space-between;
+    gap: 12px;
+    padding: 18px 16px 14px;
+    border-bottom: 1px solid var(--border-color);
+}
+.pn-moderation-edit-header h2 {
+    margin: 0;
+    font-size: 18px;
+    font-weight: 750;
+}
+.pn-moderation-edit-header p {
+    margin: 6px 0 0;
+    color: var(--text-secondary);
+    font-size: 12px;
+    line-height: 1.4;
+}
+.pn-moderation-edit-close {
+    flex: 0 0 40px;
+    width: 40px;
+    height: 40px;
+    padding: 0;
+    color: var(--text-primary);
+    background: var(--bg-secondary);
+    border: 1px solid var(--border-color);
+    border-radius: 12px;
+    font-size: 26px;
+    line-height: 1;
+    cursor: pointer;
+}
+.pn-moderation-edit-content {
+    padding: 16px;
+    overflow-y: auto;
+    overscroll-behavior: contain;
+}
+.pn-moderation-edit-field {
+    display: flex;
+    flex-direction: column;
+    gap: 7px;
+    min-width: 0;
+    margin-bottom: 15px;
+}
+.pn-moderation-edit-field label {
+    color: var(--text-primary);
+    font-size: 13px;
+    font-weight: 650;
+}
+.pn-moderation-edit-field input {
+    width: 100%;
+    min-height: 46px;
+    padding: 11px 13px;
+    color: var(--text-primary);
+    background: var(--bg-secondary);
+    border: 1px solid var(--border-color);
+    border-radius: 11px;
+    outline: none;
+    box-sizing: border-box;
+    font: inherit;
+    font-size: 14px;
+}
+.pn-moderation-edit-field input:focus {
+    border-color: #20A895;
+    box-shadow: 0 0 0 2px rgba(32, 168, 149, .15);
+}
+.pn-moderation-edit-field small {
+    color: var(--text-secondary);
+    font-size: 11px;
+}
+.pn-moderation-edit-grid {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) minmax(90px, .65fr);
+    gap: 10px;
+}
+.pn-moderation-edit-map-section {
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+    margin-top: 5px;
+    padding: 14px;
+    background: var(--bg-secondary);
+    border: 1px solid var(--border-color);
+    border-radius: 15px;
+}
+.pn-moderation-edit-map-section > div:first-child strong {
+    display: block;
+    font-size: 14px;
+}
+.pn-moderation-edit-map-section > div:first-child p {
+    margin: 5px 0 0;
+    color: var(--text-secondary);
+    font-size: 11px;
+    line-height: 1.5;
+}
+.pn-moderation-edit-map-status {
+    padding: 9px 11px;
+    color: var(--text-secondary);
+    background: var(--bg-primary);
+    border: 1px solid var(--border-color);
+    border-radius: 9px;
+    font-size: 11px;
+}
+.pn-moderation-edit-map-button {
+    width: 100%;
+    min-height: 46px;
+    padding: 11px;
+    color: #fff;
+    background: #245B70;
+    border: 0;
+    border-radius: 11px;
+    font: inherit;
+    font-size: 13px;
+    font-weight: 700;
+    cursor: pointer;
+}
+.pn-moderation-edit-map-coordinates {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 7px;
+}
+.pn-moderation-edit-map-coordinates > div {
+    min-width: 0;
+    padding: 9px;
+    background: var(--bg-primary);
+    border: 1px solid var(--border-color);
+    border-radius: 9px;
+}
+.pn-moderation-edit-map-coordinates span,
+.pn-moderation-edit-map-coordinates strong {
+    display: block;
+    overflow-wrap: anywhere;
+}
+.pn-moderation-edit-map-coordinates span {
+    color: var(--text-secondary);
+    font-size: 10px;
+}
+.pn-moderation-edit-map-coordinates strong {
+    margin-top: 5px;
+    font-size: 11px;
+}
+.pn-moderation-edit-author {
+    display: flex;
+    flex-direction: column;
+    gap: 5px;
+    margin-top: 14px;
+    padding: 12px;
+    background: var(--bg-secondary);
+    border: 1px solid var(--border-color);
+    border-radius: 11px;
+}
+.pn-moderation-edit-author span {
+    color: var(--text-secondary);
+    font-size: 11px;
+}
+.pn-moderation-edit-author strong {
+    font-size: 13px;
+}
+.pn-moderation-edit-footer {
+    display: flex;
+    gap: 10px;
+    padding: 12px 16px max(16px, env(safe-area-inset-bottom));
+    border-top: 1px solid var(--border-color);
+}
+.pn-moderation-edit-button {
+    flex: 1;
+    min-width: 0;
+    min-height: 48px;
+    padding: 11px;
+    border: 0;
+    border-radius: 12px;
+    font: inherit;
+    font-size: 13px;
+    font-weight: 700;
+    cursor: pointer;
+}
+.pn-moderation-edit-button-secondary {
+    color: var(--text-primary);
+    background: var(--bg-secondary);
+    border: 1px solid var(--border-color);
+}
+.pn-moderation-edit-button-primary {
+    color: #fff;
+    background: #20A895;
+}
+.pn-moderation-edit-button:disabled {
+    opacity: .55;
+    cursor: not-allowed;
+}
+@media (max-width: 480px) {
+    .pn-moderation-edit-overlay {
+        padding: 0;
+    }
+    .pn-moderation-edit-dialog {
+        width: 100%;
+        height: 100%;
+        max-height: 100%;
+        border: 0;
+        border-radius: 0;
+    }
+    .pn-moderation-edit-content {
+        padding: 14px 12px;
+    }
+    .pn-moderation-edit-header {
+        padding: 15px 12px;
+    }
+    .pn-moderation-edit-footer {
+        padding: 10px 12px max(12px, env(safe-area-inset-bottom));
+    }
+}
