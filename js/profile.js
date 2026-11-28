@@ -702,26 +702,37 @@ function openModerationMapEditor(data) {
             resolve(null);
             return;
         }
-        let lat = Number(data.lat);
-        let lng = Number(data.lng);
-        if (
-            !Number.isFinite(lat) ||
-            lat < -90 ||
-            lat > 90 ||
-            !Number.isFinite(lng) ||
-            lng < -180 ||
-            lng > 180
-        ) {
-            lat = coordinates.reduce(
-                (sum, point) => sum + point[0],
-                0
-            ) / coordinates.length;
+const rawLat = data.lat;
+const rawLng = data.lng;
 
-            lng = coordinates.reduce(
-                (sum, point) => sum + point[1],
-                0
-            ) / coordinates.length;
-        }
+let lat = Number(rawLat);
+let lng = Number(rawLng);
+
+const hasValidLocation =
+    rawLat !== null &&
+    rawLat !== undefined &&
+    rawLat !== '' &&
+    rawLng !== null &&
+    rawLng !== undefined &&
+    rawLng !== '' &&
+    Number.isFinite(lat) &&
+    lat >= -90 &&
+    lat <= 90 &&
+    Number.isFinite(lng) &&
+    lng >= -180 &&
+    lng <= 180;
+
+if (!hasValidLocation) {
+    lat = coordinates.reduce(
+        (sum, point) => sum + point[0],
+        0
+    ) / coordinates.length;
+
+    lng = coordinates.reduce(
+        (sum, point) => sum + point[1],
+        0
+    ) / coordinates.length;
+}
         let editorMap = null;
         let editorPolygon = null;
         let parkingMarker = null;
