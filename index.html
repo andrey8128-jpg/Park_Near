@@ -583,6 +583,210 @@
     </div>
 </div>
 
+<!-- Форма редактирования заявки модератором -->
+<div
+    id="moderationEditModal"
+    class="pn-moderation-edit-overlay"
+    aria-hidden="true"
+    hidden
+>
+    <section
+        class="pn-moderation-edit-dialog"
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="moderationEditTitle"
+    >
+        <header class="pn-moderation-edit-header">
+            <div>
+                <h2 id="moderationEditTitle">
+                    Исправление парковки
+                </h2>
+                <p>
+                    Измените данные заявки перед одобрением
+                </p>
+            </div>
+
+            <button
+                type="button"
+                id="moderationEditClose"
+                class="pn-moderation-edit-close"
+                aria-label="Закрыть форму"
+            >
+                ×
+            </button>
+        </header>
+
+        <div class="pn-moderation-edit-content">
+
+            <div class="pn-moderation-edit-field">
+                <label for="moderationEditName">
+                    Название парковки *
+                </label>
+                <input
+                    type="text"
+                    id="moderationEditName"
+                    maxlength="250"
+                    autocomplete="off"
+                    placeholder="Название парковки"
+                >
+            </div>
+
+            <div class="pn-moderation-edit-field">
+                <label for="moderationEditCity">
+                    Город *
+                </label>
+                <input
+                    type="text"
+                    id="moderationEditCity"
+                    maxlength="250"
+                    autocomplete="address-level2"
+                    placeholder="Город"
+                >
+            </div>
+
+            <div class="pn-moderation-edit-field">
+                <label for="moderationEditRegion">
+                    Регион / область
+                </label>
+                <input
+                    type="text"
+                    id="moderationEditRegion"
+                    maxlength="250"
+                    autocomplete="address-level1"
+                    placeholder="Область или регион"
+                >
+            </div>
+
+            <div class="pn-moderation-edit-grid">
+
+                <div class="pn-moderation-edit-field">
+                    <label for="moderationEditStreet">
+                        Улица *
+                    </label>
+                    <input
+                        type="text"
+                        id="moderationEditStreet"
+                        maxlength="250"
+                        autocomplete="address-line1"
+                        placeholder="Улица"
+                    >
+                </div>
+
+                <div class="pn-moderation-edit-field">
+                    <label for="moderationEditHouse">
+                        Номер дома
+                    </label>
+                    <input
+                        type="text"
+                        id="moderationEditHouse"
+                        maxlength="250"
+                        autocomplete="off"
+                        placeholder="Дом"
+                    >
+                </div>
+
+            </div>
+
+            <div class="pn-moderation-edit-field">
+                <label for="moderationEditSpots">
+                    Общее количество парковочных мест *
+                </label>
+                <input
+                    type="number"
+                    id="moderationEditSpots"
+                    min="1"
+                    max="500"
+                    step="1"
+                    inputmode="numeric"
+                    placeholder="Количество мест"
+                >
+                <small id="moderationEditSpotsHint">
+                    Допустимое значение: от 1 до 500
+                </small>
+            </div>
+
+            <div class="pn-moderation-edit-map-section">
+
+                <div>
+                    <strong>Расположение и границы парковки</strong>
+                    <p>
+                        Проверьте место и исправьте область,
+                        нарисованную пользователем
+                    </p>
+                </div>
+
+                <div
+                    id="moderationEditMapStatus"
+                    class="pn-moderation-edit-map-status"
+                >
+                    Карта ещё не проверена
+                </div>
+
+                <button
+                    type="button"
+                    id="moderationEditOpenMap"
+                    class="pn-moderation-edit-map-button"
+                >
+                    Открыть редактор карты
+                </button>
+
+                <div class="pn-moderation-edit-map-coordinates">
+                    <div>
+                        <span>Широта</span>
+                        <strong id="moderationEditLat">
+                            Не указана
+                        </strong>
+                    </div>
+
+                    <div>
+                        <span>Долгота</span>
+                        <strong id="moderationEditLng">
+                            Не указана
+                        </strong>
+                    </div>
+
+                    <div>
+                        <span>Вершины</span>
+                        <strong id="moderationEditPoints">
+                            0
+                        </strong>
+                    </div>
+                </div>
+
+            </div>
+
+            <div class="pn-moderation-edit-author">
+                <span>Автор первоначальной заявки</span>
+                <strong id="moderationEditAuthor">
+                    Неизвестен
+                </strong>
+            </div>
+
+        </div>
+
+        <footer class="pn-moderation-edit-footer">
+
+            <button
+                type="button"
+                id="moderationEditCancel"
+                class="pn-moderation-edit-button pn-moderation-edit-button-secondary"
+            >
+                Отмена
+            </button>
+
+            <button
+                type="button"
+                id="moderationEditSave"
+                class="pn-moderation-edit-button pn-moderation-edit-button-primary"
+            >
+                Сохранить исправления
+            </button>
+
+        </footer>
+
+    </section>
+</div>
+<!-- Конец формы редактирования заявки модератором -->
     
 <!-- Просмотр заявки модератором -->
 <div
