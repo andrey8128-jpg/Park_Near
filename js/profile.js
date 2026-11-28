@@ -630,23 +630,202 @@ async function loadModerationQueue() {
 function viewModerationRequest(item) {
     const data = item.proposedData || {};
     const author = item.author || {};
+
+    const modal = document.getElementById('moderationViewModal');
+    const mapContainer = document.getElementById('moderationViewMap');
+
+    const closeButton = document.getElementById('moderationViewClose');
+    const closeBottomButton = document.getElementById('moderationViewCloseBottom');
+
+    const nameElement = document.getElementById('moderationViewName');
+    const addressElement = document.getElementById('moderationViewAddress');
+    const spotsElement = document.getElementById('moderationViewSpots');
+    const occupiedElement = document.getElementById('moderationViewOccupied');
+    const authorElement = document.getElementById('moderationViewAuthor');
+    const coordinatesElement = document.getElementById('moderationViewCoordinates');
+    const pointsElement = document.getElementById('moderationViewPoints');
+    const messageElement = document.getElementById('moderationViewMapMessage');
+
+    if (
+        !modal ||
+        !mapContainer ||
+        !closeButton ||
+        !closeBottomButton
+    ) {
+        alert('Не найдено окно просмотра заявки.');
+        return;
+    }
     const address = [
         data.city,
         data.region,
         data.street,
         data.houseNumber
-    ].filter(Boolean).join(', ');
-    const details = [
-        `Название: ${data.name || 'Не указано'}`,
-        `Адрес: ${address || data.address || 'Не указан'}`,
-        `Количество мест: ${data.totalSpots ?? 'Не указано'}`,
-        `Занято: ${data.occupiedSpots ?? 0}`,
-        `Широта: ${data.lat ?? 'Не указана'}`,
-        `Долгота: ${data.lng ?? 'Не указана'}`,
-        `Автор: ${author.firstName || author.username || 'Неизвестен'}`,
-        `ID заявки: ${item.id}`
-    ];
-    alert(details.join('\n\n'));
+    ].filter(Boolean).join(', ') || data.address || 'Не указан';
+    const authorName =
+        author.firstName ||
+        author.username ||
+        'Неизвестен';
+    const rawLat = data.lat;
+    const rawLng = data.lng;
+    let lat = Number(rawLat);
+    let lng = Number(rawLng);
+
+    const hasValidLocation =
+        rawLat !== null &&
+        rawLat !== undefined &&
+        rawLat !== '' &&
+        rawLng !== null &&
+        rawLng !== undefined &&
+        rawLng !== '' &&
+        Number.isFinite(lat) &&
+        lat >= -90 &&
+        lat <= 90 &&
+        Number.isFinite(lng) &&
+        lng >= -180 &&
+        lng <= 180;
+    let coordinates = [];
+    if (Array.isArray(data.coordinates)) {
+        coordinates = data.coordinates.map(point => {
+            if (!Array.isArray(point)) return null;
+            return [
+                Number(point[0]),
+                Number(point[1])
+            ];
+        });
+    }
+    const validPolygon =
+        coordinates.length >= 3 &&
+        coordinates.every(point =>
+            Array.isArray(point) &&
+            point.length === 2 &&
+            Number.isFinite(point[0]) &&
+            Number.isFinite(point[1]) &&
+            point[0] >= -90 &&
+            point[0] <= 90 &&
+            point[1] >= -180 &&
+            point[1] <= 180
+        );
+    if (!hasValidLocation && validPolygon) {
+        lat = coordinates.reduce(
+            (sum, point) => sum + point[0],
+            0
+        ) / coordinates.length;
+        lng = coordinates.reduce(
+            (sum, point) => sum + point[1],
+            0
+        ) / coordinates.length;
+    }
+    nameElement.textContent = data.name || 'Не указано';
+    addressElement.textContent = address;
+    spotsElement.textContent =
+        data.totalSpots ?? 'Не указано';
+    occupiedElement.textContent =
+        data.occupiedSpots ?? 0;
+    authorElement.textContent = authorName;
+    coordinatesElement.textContent =
+        hasValidLocation || validPolygon
+            ? `${lat.toFixed(7)}, ${lng.toFixed(7)}`
+            : 'Не указаны';
+    pointsElement.textContent =
+        validPolygon ? String(coordinates.length) : '0';
+    messageElement.hidden = true;
+    messageElement.textContent = '';
+    modal.hidden = false;
+    modal.setAttribute('aria-hidden', 'false');
+    let viewMap = null;
+    let closed = false;
+ 
+ function closeView() {
+        if (closed) return;
+        closed = true;
+        closeButton.onclick = null;
+        closeBottomButton.onclick = null;
+        if (viewMap) {
+            try {
+                viewMap.destroy();
+            } catch (error) {
+                console.warn(
+                    'Ошибка закрытия карты просмотра:',
+                    error
+                );
+            }
+            viewMap = null;
+        }
+        modal.hidden = true;
+        modal.setAttribute('aria-hidden', 'true');
+    }
+    closeButton.onclick = closeView;
+    closeBottomButton.onclick = closeView;
+    if (typeof ymaps === 'undefined') {
+        messageElement.textContent =
+            'Яндекс Карты недоступны. Проверьте подключение к интернету.';
+        messageElement.hidden = false;
+        return;
+    }
+    if (!hasValidLocation && !validPolygon) {
+        messageElement.textContent =
+            'У заявки отсутствуют корректные координаты и границы парковки.';
+        messageElement.hidden = false;
+        return;
+    }
+    ymaps.ready(() => {
+        if (closed) return;
+        try {
+            viewMap = new ymaps.Map(mapContainer, {
+                center: [lat, lng],
+                zoom: 18,
+                controls: ['zoomControl']
+            });
+            if (validPolygon) {
+                const polygon = new ymaps.Polygon(
+                    [coordinates],
+                    {
+                        hintContent: 'Область парковки пользователя'
+                    },
+                    {
+                        fillColor: '#20A89555',
+                        strokeColor: '#20A895',
+                        strokeWidth: 4,
+                        interactivityModel: 'default#transparent'
+                    }
+                );
+                viewMap.geoObjects.add(polygon);
+                viewMap.setBounds(
+                    polygon.geometry.getBounds(),
+                    {
+                        checkZoomRange: true,
+                        zoomMargin: 40
+                    }
+                );
+            } else {
+                messageElement.textContent =
+                    'Пользователь не передал границы полигона. На карте показано только положение парковки.';
+                messageElement.hidden = false;
+            }
+            if (hasValidLocation) {
+                const marker = new ymaps.Placemark(
+                    [lat, lng],
+                    {
+                        balloonContent:
+                            data.name || 'Парковка'
+                    },
+                    {
+                        preset: 'islands#redDotIcon'
+                    }
+                );
+                viewMap.geoObjects.add(marker);
+            }
+            viewMap.container.fitToViewport();
+        } catch (error) {
+            console.error(
+                'Ошибка отображения парковки модератора:',
+                error
+            );
+            messageElement.textContent =
+                'Не удалось отобразить парковку на карте. Подробности доступны в консоли браузера.';
+            messageElement.hidden = false;
+        }
+    });
 }
 // ============================================
 // РЕДАКТОР КАРТЫ ДЛЯ МОДЕРАТОРА
