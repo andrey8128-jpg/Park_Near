@@ -583,6 +583,91 @@
     </div>
 </div>
 
+<!-- Редактор парковки для модератора -->
+<div
+    id="moderationMapEditor"
+    class="pn-moderation-map-overlay"
+    aria-hidden="true"
+    hidden
+>
+    <section
+        class="pn-moderation-map-dialog"
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="moderationMapEditorTitle"
+    >
+        <header class="pn-moderation-map-header">
+            <div>
+                <h2 id="moderationMapEditorTitle">
+                    Редактирование парковки
+                </h2>
+                <p>
+                    Перемещайте точки границы, чтобы изменить полигон
+                </p>
+            </div>
+
+            <button
+                type="button"
+                id="moderationMapEditorClose"
+                class="pn-moderation-map-close"
+                aria-label="Закрыть редактор"
+            >
+                ×
+            </button>
+        </header>
+
+        <div class="pn-moderation-map-toolbar">
+            <span>
+                <strong>Граница парковки</strong>
+                <small>
+                    Перетаскивайте вершины полигона для изменения формы
+                </small>
+            </span>
+        </div>
+
+        <div
+            id="moderationMapEditorCanvas"
+            class="pn-moderation-map-canvas"
+        ></div>
+
+        <div class="pn-moderation-map-coordinates">
+            <div>
+                <span>Широта</span>
+                <strong id="moderationMapEditorLat">Не указана</strong>
+            </div>
+
+            <div>
+                <span>Долгота</span>
+                <strong id="moderationMapEditorLng">Не указана</strong>
+            </div>
+
+            <div>
+                <span>Вершин полигона</span>
+                <strong id="moderationMapEditorPoints">0</strong>
+            </div>
+        </div>
+
+        <div class="pn-moderation-map-actions">
+            <button
+                type="button"
+                id="moderationMapEditorCancel"
+                class="pn-moderation-map-button pn-moderation-map-button-secondary"
+            >
+                Отмена
+            </button>
+
+            <button
+                type="button"
+                id="moderationMapEditorSave"
+                class="pn-moderation-map-button pn-moderation-map-button-primary"
+            >
+                Применить границы
+            </button>
+        </div>
+    </section>
+</div>
+<!-- Конец редактора парковки для модератора -->
+
 <script src="js/offline-storage.js?v=1"></script>
 <script src="js/icons.js?v=20261126-1"></script>
 <script src="js/map.js?v=20261127-1"></script>
