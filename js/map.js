@@ -213,7 +213,7 @@ map.events.add('zoomchange', function() {
                 clusterOpenBalloonOnClick: false,
                 
                 // Кластер показывает суммарное количество свободных мест
-               clusterIconLayout: ymaps.templateLayoutFactory.createClass(
+clusterIconLayout: ymaps.templateLayoutFactory.createClass(
     '<div style="' +
         'width:92px;' +
         'height:48px;' +
@@ -224,9 +224,9 @@ map.events.add('zoomchange', function() {
         'justify-content:center;' +
         'gap:7px;' +
         'border-radius:26px;' +
-        'background:linear-gradient(145deg,$[properties.clusterColor],$[properties.clusterColorDark]);' +
+        'background:linear-gradient(145deg,{{ properties.clusterColor }},{{ properties.clusterColorDark }});' +
         'border:3px solid rgba(255,255,255,0.95);' +
-        'box-shadow:0 0 13px $[properties.clusterGlow],0 4px 10px rgba(0,0,0,0.4);' +
+        'box-shadow:0 0 13px {{ properties.clusterGlow }},0 4px 10px rgba(0,0,0,0.4);' +
         'color:#FFFFFF;' +
         'font-family:Arial,sans-serif;' +
         'font-size:19px;' +
@@ -246,9 +246,10 @@ map.events.add('zoomchange', function() {
             'font-size:17px;' +
             'font-weight:800;' +
         '">P</span>' +
-        '<span>$[properties.parkingCount]</span>' +
+        '<span>{{ properties.parkingCount }}</span>' +
     '</div>'
 ),
+
 clusterIconShape: {
     type: 'Rectangle',
     coordinates: [
@@ -256,6 +257,7 @@ clusterIconShape: {
         [46, 24]
     ]
 },
+
                 clusterBalloonContentLayout:
                     ymaps.templateLayoutFactory.createClass(
                         '<div style="' +
