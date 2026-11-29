@@ -215,35 +215,47 @@ map.events.add('zoomchange', function() {
                 // Кластер показывает суммарное количество свободных мест
                clusterIconLayout: ymaps.templateLayoutFactory.createClass(
     '<div style="' +
-        'width:42px;' +
-        'height:42px;' +
+        'width:92px;' +
+        'height:48px;' +
         'box-sizing:border-box;' +
-        'border-radius:50%;' +
-        'background-color:#7B8492;' +
-        'background-image:linear-gradient(145deg,$[properties.clusterColor],$[properties.clusterColorDark]);' +
-        'border:2px solid rgba(255,255,255,0.95);' +
+        'padding:0 10px;' +
         'display:flex;' +
         'align-items:center;' +
         'justify-content:center;' +
+        'gap:7px;' +
+        'border-radius:26px;' +
+        'background:linear-gradient(145deg,$[properties.clusterColor],$[properties.clusterColorDark]);' +
+        'border:3px solid rgba(255,255,255,0.95);' +
+        'box-shadow:0 0 13px $[properties.clusterGlow],0 4px 10px rgba(0,0,0,0.4);' +
         'color:#FFFFFF;' +
         'font-family:Arial,sans-serif;' +
-        'font-size:18px;' +
+        'font-size:19px;' +
         'font-weight:800;' +
-        'text-align:center;' +
         'line-height:1;' +
-        'opacity:1;' +
-        'box-shadow:0 3px 9px rgba(0,0,0,0.55);' +
-        'text-shadow:0 1px 2px rgba(0,0,0,0.35);' +
-    '">' +
-        '$[properties.clusterDisplayCount]' +
+        'white-space:nowrap;' +
+        '">' +
+        '<span style="' +
+            'width:24px;' +
+            'height:24px;' +
+            'box-sizing:border-box;' +
+            'display:flex;' +
+            'align-items:center;' +
+            'justify-content:center;' +
+            'border:2px solid #FFFFFF;' +
+            'border-radius:5px;' +
+            'font-size:17px;' +
+            'font-weight:800;' +
+        '">P</span>' +
+        '<span>$[properties.parkingCount]</span>' +
     '</div>'
 ),
-                clusterIconShape: {
-                    type: 'Circle',
-                    coordinates: [0, 0],
-                    radius: 32
-                },
-
+clusterIconShape: {
+    type: 'Rectangle',
+    coordinates: [
+        [-46, -24],
+        [46, 24]
+    ]
+},
                 clusterBalloonContentLayout:
                     ymaps.templateLayoutFactory.createClass(
                         '<div style="' +
