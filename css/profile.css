@@ -1002,7 +1002,7 @@
 .pn-moderation-map-overlay {
     position: fixed;
     inset: 0;
-    z-index: 1000000;
+    z-index: 1000003;
     display: flex;
     align-items: center;
     justify-content: center;
