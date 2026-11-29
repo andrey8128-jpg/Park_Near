@@ -1734,27 +1734,19 @@ if (hasOccupancy) {
         <!-- Статус парковки -->
             <div class="pn-card-status ${status}">
                 <span class="pn-card-status-icon">
-                ${statusIcon}
-             </span>
-            <div class="pn-card-status-text">
-                <strong>${statusTitle}</strong>
-                    <span>${statusDescription}</span>
-            </div>
+                    ${statusIcon}
+            </span>
 
-                <button
-            type="button"
-                class="pn-card-edit-icon pn-card-status-edit"
-                onclick="editFromCenter()"
-                aria-label="Изменить статус парковки"
-                title="Изменить статус парковки"
-            >✎</button>
+            <div class="pn-card-status-text">
+              <strong>${statusTitle}</strong>
+            <span>${statusDescription}</span>
+            </div>
         </div>
-            <!-- Количество мест -->
+    <!-- Количество мест -->
             <div class="pn-card-stats">
                 ${placesHtml}
             </div>
-
-            <!-- Основная информация -->
+    <!-- Основная информация -->
             <div class="pn-card-details">
                 <div class="pn-card-detail-row">
                     <span class="pn-card-detail-label">
@@ -1771,29 +1763,17 @@ if (hasOccupancy) {
                     <strong>${lastCheckText}</strong>
                 </div>
             </div>
-
-            <!-- Нижний ряд кнопок -->
-            <div class="pn-card-bottom-actions">
-
-                ${parkingSessionButton}
-
-                <button
-                    class="pn-card-icon-btn pn-card-route-icon"
-                    onclick="buildRouteToParking('${safeId}')"
-                    aria-label="Построить маршрут"
-                    title="Маршрут"
-                >
-                    ➤
-                </button>
-
-                <button
-                    class="pn-card-icon-btn pn-card-refresh-icon"
-                    onclick="editFromCenter()"
-                    aria-label="Обновить статус парковки"
-                    title="Обновить статус парковки"
-                >
-                    ↻
-                </button>
+   <!-- Нижний ряд кнопок -->
+        <div class="pn-card-bottom-actions">
+            ${parkingSessionButton}
+    <button
+        class="pn-card-icon-btn pn-card-route-icon"
+        onclick="buildRouteToParking('${safeId}')"
+        aria-label="Построить маршрут"
+        title="Маршрут"
+    >
+        ➤
+    </button>
             </div>
         </div>
     `;
