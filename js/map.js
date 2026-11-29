@@ -376,12 +376,19 @@ clusterer.createCluster = function(center, geoObjects) {
         'clusterColorDark',
         clusterColorDark
     );
-    clusterPlacemark.properties.set(
-        'clusterGlow',
-        clusterGlow
-    );
-    return clusterPlacemark;
-};
+   clusterPlacemark.properties.set(
+    'clusterGlow',
+    clusterGlow
+);
+
+// Повторно применяем макет после установки всех свойств.
+// Это заставляет кластер обновить отображение.
+clusterPlacemark.options.set(
+    'iconLayout',
+    this.options.get('clusterIconLayout')
+);
+
+return clusterPlacemark;
             // Добавляем кластеризатор на карту
             map.geoObjects.add(clusterer);
             // При нажатии на кластер приближаем карту
