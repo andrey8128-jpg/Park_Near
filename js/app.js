@@ -1473,47 +1473,116 @@ function checkPolygonSize(coordinates) {
     return { valid: true, width: widthM, length: lengthM };
 }
     // ===================== ПАНЕЛЬ ПАРКОВКИ =====================
-    function openParkingSheet(parkingId, data) {
-    // Получаем элементы bottom-sheet
-    var sheet = document.getElementById('parkingSheet');
-    var content = document.getElementById('sheetContent');
-    if (!sheet || !content) {
+function openParkingSheet(parkingId, data) {
+    const sheet = document.getElementById('parkingSheet');
+    const content = document.getElementById('sheetContent');
+    if (!sheet || !content || !data) {
         console.error('❌ Bottom-sheet элементы не найдены');
         return;
     }
-    var addr = data.address || (data.lat && data.lng ? data.lat.toFixed(6) + ', ' + data.lng.toFixed(6) : 'Адрес не указан');
-    var free = data.totalSpots - (data.occupiedSpots || 0);
-    // Функция рендеринга содержимого с расстоянием
+    const safeParkingId = String(parkingId ?? '');
+    const addr = data.address ||
+        (
+            Number.isFinite(Number(data.lat)) &&
+            Number.isFinite(Number(data.lng))
+                ? Number(data.lat).toFixed(6) + ', ' +
+                  Number(data.lng).toFixed(6)
+                : 'Адрес не указан'
+        );
+    const totalSpots = Math.max(
+        0,
+        Math.floor(Number(data.totalSpots) || 0)
+    );
+    const occupiedSpots = Math.min(
+        totalSpots,
+        Math.max(0, Math.floor(Number(data.occupiedSpots) || 0))
+    );
+    const free = totalSpots - occupiedSpots;
     function renderContent(distKm, driveTime) {
-        var html = '';
-        html += '<h3>' + data.name + '</h3>';
-        html += '<p>' + window.pnIcon('mapPin', {size:16}) + ' ' + addr + '</p>';
-        if (distKm !== undefined) {
-    html += '<p>' + window.pnIcon('route', {size:16}) + ' ' + distKm + ' км от вас</p>';
-    html += '<p>' + window.pnIcon('car', {size:16}) + ' На авто: ' + driveTime + ' мин</p>';
-} else {
-    html += '<p>' + window.pnIcon('route', {size:16}) + ' Расстояние неизвестно</p>';
-}
-html += '<p>' + window.pnIcon('parking', {size:16}) + ' Свободно: ' + free + ' / ' + data.totalSpots + '</p>';
-html += '<button class="btn-secondary" onclick="openOccupancyPanel(\'' + parkingId + '\')" style="margin-top:12px;">' +
-    window.pnIcon('edit', {size:16}) + ' Редактировать</button>';
-html += '<button class="btn-secondary" onclick="buildRouteToParking(\'' + parkingId + '\')" style="margin-top:8px;">' +
-    window.pnIcon('compass', {size:16}) + ' Построить маршрут</button>';
-        content.innerHTML = html;
+        content.innerHTML = `
+            <h3>${escapeHtml(data.name || 'Без названия')}</h3>
+            <p>
+                ${window.pnIcon('mapPin', {size:16})}
+                ${escapeHtml(addr)}
+            </p>
+            ${
+                distKm !== undefined
+                    ? `
+                        <p>
+                            ${window.pnIcon('route', {size:16})}
+                            ${escapeHtml(distKm)} км от вас
+                        </p>
+                        <p>
+                            ${window.pnIcon('car', {size:16})}
+                            На авто: ${escapeHtml(driveTime)} мин
+                        </p>
+                    `
+                    : `
+                        <p>
+                            ${window.pnIcon('route', {size:16})}
+                            Расстояние неизвестно
+                        </p>
+                    `
+            }
+            <p>
+                ${window.pnIcon('parking', {size:16})}
+                Свободно: ${free} / ${totalSpots}
+            </p>
+
+            <button
+                type="button"
+                class="btn-secondary"
+                data-action="edit-parking"
+                style="margin-top:12px;"
+            >
+                ${window.pnIcon('edit', {size:16})}
+                Редактировать
+            </button>
+
+            <button
+                type="button"
+                class="btn-secondary"
+                data-action="route-parking"
+                style="margin-top:8px;"
+            >
+                ${window.pnIcon('compass', {size:16})}
+                Построить маршрут
+            </button>
+        `;
+        const editButton = content.querySelector(
+            '[data-action="edit-parking"]'
+        );
+        const routeButton = content.querySelector(
+            '[data-action="route-parking"]'
+        );
+        if (editButton) {
+            editButton.addEventListener('click', function() {
+                openOccupancyPanel(safeParkingId);
+            });
+        }
+        if (routeButton) {
+            routeButton.addEventListener('click', function() {
+                buildRouteToParking(safeParkingId);
+            });
+        }
         sheet.classList.add('active');
     }
-    // Пытаемся получить геолокацию для расчёта расстояния
-    getUserLocation().then(function(coords) {
-        var dist = getDistanceInMeters(coords.lat, coords.lng, data.lat, data.lng);
-        var distKm = (dist / 1000).toFixed(1);
-        var driveTime = Math.round(dist / 500);
-        renderContent(distKm, driveTime);
-    }).catch(function() {
-        // Если геолокация недоступна – показываем без расстояния
-        renderContent();
-    });
-} 
-
+    getUserLocation()
+        .then(function(coords) {
+            const dist = getDistanceInMeters(
+                coords.lat,
+                coords.lng,
+                data.lat,
+                data.lng
+            );
+            const distKm = (dist / 1000).toFixed(1);
+            const driveTime = Math.round(dist / 500);
+            renderContent(distKm, driveTime);
+        })
+        .catch(function() {
+            renderContent();
+        });
+}
 // ===================== ЦЕНТРАЛЬНОЕ МОДАЛЬНОЕ ОКНО =====================
 window.openCenterSheet = async function(parkingId, data) {
     const sheet = document.getElementById('centerSheet');
