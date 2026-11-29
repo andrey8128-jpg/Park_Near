@@ -1003,7 +1003,36 @@ function openModerationMapEditor(data) {
                         })
                         .catch(error => {
                             if (completed) return;
-                            console.error('Ошибка запуска рисования полигона:', error);
+                            
+if (hasValidPolygon) {
+    editorPolygon.editor.startEditing()
+        .then(() => {
+            if (completed) return;
+            saveButton.disabled = false;
+            updateCoordinatesLabels();
+        })
+        .catch(error => {
+            if (completed) return;
+            console.error('Ошибка запуска редактирования полигона:', error);
+            alert('Не удалось включить режим редактирования полигона.');
+            finish(null);
+        });
+} else {
+    isDrawing = true;
+    editorPolygon.editor.startDrawing()
+        .then(() => {
+            if (completed) return;
+
+            saveButton.disabled = false;
+            updateCoordinatesLabels();
+        })
+        .catch(error => {
+            if (completed) return;
+            console.error('Ошибка запуска рисования полигона:', error);
+            alert('Не удалось включить режим рисования полигона.');
+            finish(null);
+        });
+                              }
                             alert('Не удалось включить режим рисования полигона.');
                             finish(null);
                         });
@@ -1021,10 +1050,9 @@ function openModerationMapEditor(data) {
                         editorMap.setCenter([lat, lng], 18);
                     }
                 }
-                editorMap.container.fitToViewport();
-                updateCoordinatesLabels();
-                saveButton.disabled = false;
-                saveButton.onclick = () => {
+               editorMap.container.fitToViewport();
+               updateCoordinatesLabels();
+               saveButton.onclick = () => {
                     try {
                         if (isDrawing) {
                             editorPolygon.editor.stopDrawing();
