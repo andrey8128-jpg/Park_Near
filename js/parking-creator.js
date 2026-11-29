@@ -784,16 +784,12 @@ if (!detectedCity) {
         'Выберите город в настройках приложения и повторите сохранение.'
     );
 }
-// Регион также берём из геокодера либо настроек города.
-const detectedRegion = String(
-    geoData?.region ||
-    userCityPrefs?.region ||
-    mapCity?.region ||
-    ''
-).trim();
-            // Регион также берём только из геокодера.
-            const detectedRegion = String(
-                geoData?.region || ''
+        // Регион берём из геокодера либо настроек выбранного города.
+           const detectedRegion = String(
+                geoData?.region ||
+            userCityPrefs?.region ||
+            mapCity?.region ||
+            ''
             ).trim();
             const detectedAddress = String(
                 geoData?.address || ''
