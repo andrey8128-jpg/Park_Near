@@ -547,50 +547,88 @@ async function loadModerationQueue() {
             const safeAuthor = escapeHtml(
                 item.author?.firstName || item.author?.username || 'Пользователь'
             );
-            return `
-                <div class="pn-address-card">
-                    <div class="pn-address-card-head">
-                        <strong>${safeName}</strong>
-                        <small>Новая заявка</small>
-                    </div>
-                    <p>${safeAddress}</p>
-                    <p>
-                        Мест: ${Number(data.totalSpots) || 0}
-                    </p>
-                    <small>Автор: ${safeAuthor}</small>
-                   <div class="pn-car-actions">
-    <button
-        type="button"
-        data-moderation-id="${safeId}"
-        data-moderation-action="view"
-    >
-        Посмотреть
-    </button>
-    <button
-        type="button"
-        data-moderation-id="${safeId}"
-        data-moderation-action="edit"
-    >
-        Исправить
-    </button>
-    <button
-        type="button"
-        data-moderation-id="${safeId}"
-        data-moderation-action="approve"
-    >
-        Одобрить
-    </button>
-    <button
-        type="button"
-        class="danger"
-        data-moderation-id="${safeId}"
-        data-moderation-action="reject"
-    >
-        Отклонить
-    </button>
-</div>
+return `
+    <article class="pn-moderation-card">
+        <div class="pn-moderation-card-header">
+            <div class="pn-moderation-card-title">
+                ${safeName}
+            </div>
+            <span class="pn-moderation-card-status">
+                Новая заявка
+            </span>
+        </div>
+
+        <div class="pn-moderation-card-details">
+            <div class="pn-moderation-card-detail">
+                <span class="pn-moderation-card-icon">⌖</span>
+                <div>
+                    <span class="pn-moderation-card-label">Адрес</span>
+                    <span class="pn-moderation-card-value">
+                        ${safeAddress}
+                    </span>
                 </div>
-            `;
+            </div>
+
+            <div class="pn-moderation-card-detail">
+                <span class="pn-moderation-card-icon">P</span>
+                <div>
+                    <span class="pn-moderation-card-label">Вместимость</span>
+                    <span class="pn-moderation-card-value">
+                        ${Number(data.totalSpots) || 0} мест
+                    </span>
+                </div>
+            </div>
+
+            <div class="pn-moderation-card-detail">
+                <span class="pn-moderation-card-icon">👤</span>
+                <div>
+                    <span class="pn-moderation-card-label">Автор заявки</span>
+                    <span class="pn-moderation-card-value">
+                        ${safeAuthor}
+                    </span>
+                </div>
+            </div>
+        </div>
+
+        <div class="pn-moderation-card-actions">
+            <button
+                type="button"
+                class="pn-moderation-action"
+                data-moderation-id="${safeId}"
+                data-moderation-action="view"
+            >
+                Посмотреть
+            </button>
+
+            <button
+                type="button"
+                class="pn-moderation-action"
+                data-moderation-id="${safeId}"
+                data-moderation-action="edit"
+            >
+                Исправить
+            </button>
+
+            <button
+                type="button"
+                class="pn-moderation-action pn-moderation-action-approve"
+                data-moderation-id="${safeId}"
+                data-moderation-action="approve"
+            >
+                Одобрить
+            </button>
+
+            <button
+                type="button"
+                class="pn-moderation-action pn-moderation-action-reject"
+                data-moderation-id="${safeId}"
+                data-moderation-action="reject"
+            >
+                Отклонить
+            </button>
+        </div>
+    </article>
+`;
         }).join('');
        container.querySelectorAll('[data-moderation-action]')
     .forEach(button => {
