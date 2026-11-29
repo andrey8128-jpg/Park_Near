@@ -91,22 +91,6 @@ function renderSettingsInline() {
                 toggle.disabled = false;
             }
         };
-        // Город
-        html += `
-            <div class="settings-row" style="flex-direction: column; align-items: stretch; gap: 6px;">
-                <span class="settings-label">Мой город</span>
-                <div style="display: flex; gap: 8px;">
-                    <select id="settingsRegionInline" class="input-field" onchange="updateCitySelectInSettingsInline()" style="flex:1; margin:0;">
-                        <option value="">Регион</option>
-                        ${Object.keys(regionsData).sort().map(r => `<option value="${r}" ${r===userCityPrefs.region?'selected':''}>${r}</option>`).join('')}
-                    </select>
-                    <select id="settingsCityInline" class="input-field" onchange="saveCityFromSettingsInline()" style="flex:1; margin:0;">
-                        <option value="">Город</option>
-                        ${userCityPrefs.region && regionsData[userCityPrefs.region] ? regionsData[userCityPrefs.region].map(c => `<option value="${c}" ${c===userCityPrefs.city?'selected':''}>${c}</option>`).join('') : ''}
-                    </select>
-                </div>
-            </div>
-        `;
         // Удалить аккаунт
         html += `
             <div class="settings-row" style="border-bottom: none;">
@@ -145,19 +129,6 @@ function renderSettingsInline() {
         </div>
     </div>`;
         if (!isGuest) {
-            html += `<div class="settings-section">
-            <div class="settings-section-header">Мой город</div>
-            <div class="settings-picker-row">
-                <select id="settingsRegion" class="input-field" onchange="updateCitySelectInSettings()" style="margin:0;">
-                    <option value="">Регион</option>
-                    ${Object.keys(regionsData).sort().map(r => `<option value="${r}" ${r===userCityPrefs.region?'selected':''}>${r}</option>`).join('')}
-                </select>
-                <select id="settingsCity" class="input-field" onchange="saveCityFromSettings()" style="margin:0;">
-                    <option value="">Город</option>
-                    ${userCityPrefs.region && regionsData[userCityPrefs.region] ? regionsData[userCityPrefs.region].map(c => `<option value="${c}" ${c===userCityPrefs.city?'selected':''}>${c}</option>`).join('') : ''}
-                </select>
-            </div>
-        </div>`;
             const car = currentUser.car || {};
             html += `<div class="settings-section">
             <div class="settings-section-header">Автомобиль</div>
