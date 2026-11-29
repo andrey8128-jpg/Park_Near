@@ -840,13 +840,7 @@ function openModerationMapEditor(data) {
         const latLabel = document.getElementById('moderationMapEditorLat');
         const lngLabel = document.getElementById('moderationMapEditorLng');
         const pointsLabel = document.getElementById('moderationMapEditorPoints');
-        if (
-            !modal ||
-            !canvas ||
-            !closeButton ||
-            !cancelButton ||
-            !saveButton
-        ) {
+        if (!modal || !canvas || !closeButton || !cancelButton || !saveButton) {
             alert('Не найдено окно редактора парковки.');
             resolve(null);
             return;
@@ -862,9 +856,9 @@ function openModerationMapEditor(data) {
                 Number(point[1])
             ])
             : [];
-        if (
-            coordinates.length < 3 ||
-            !coordinates.every(point =>
+        const hasValidPolygon =
+            coordinates.length >= 3 &&
+            coordinates.every(point =>
                 Array.isArray(point) &&
                 point.length === 2 &&
                 Number.isFinite(point[0]) &&
@@ -873,49 +867,47 @@ function openModerationMapEditor(data) {
                 point[0] <= 90 &&
                 point[1] >= -180 &&
                 point[1] <= 180
-            )
-        ) {
-            alert(
-                'У заявки нет корректных границ парковки. Сначала необходимо добавить полигон.'
             );
+        const rawLat = data.lat;
+        const rawLng = data.lng;
+        let lat = Number(rawLat);
+        let lng = Number(rawLng);
+        const hasValidLocation =
+            rawLat !== null &&
+            rawLat !== undefined &&
+            rawLat !== '' &&
+            rawLng !== null &&
+            rawLng !== undefined &&
+            rawLng !== '' &&
+            Number.isFinite(lat) &&
+            lat >= -90 &&
+            lat <= 90 &&
+            Number.isFinite(lng) &&
+            lng >= -180 &&
+            lng <= 180;
+        if (!hasValidLocation && hasValidPolygon) {
+            lat = coordinates.reduce((sum, point) => sum + point[0], 0)
+                / coordinates.length;
+            lng = coordinates.reduce((sum, point) => sum + point[1], 0)
+                / coordinates.length;
+        }
+        if (
+            !Number.isFinite(lat) ||
+            !Number.isFinite(lng) ||
+            lat < -90 ||
+            lat > 90 ||
+            lng < -180 ||
+            lng > 180
+        ) {
+            alert('У заявки нет координат положения парковки. Сначала укажите её положение.');
             resolve(null);
             return;
         }
-const rawLat = data.lat;
-const rawLng = data.lng;
-
-let lat = Number(rawLat);
-let lng = Number(rawLng);
-
-const hasValidLocation =
-    rawLat !== null &&
-    rawLat !== undefined &&
-    rawLat !== '' &&
-    rawLng !== null &&
-    rawLng !== undefined &&
-    rawLng !== '' &&
-    Number.isFinite(lat) &&
-    lat >= -90 &&
-    lat <= 90 &&
-    Number.isFinite(lng) &&
-    lng >= -180 &&
-    lng <= 180;
-
-if (!hasValidLocation) {
-    lat = coordinates.reduce(
-        (sum, point) => sum + point[0],
-        0
-    ) / coordinates.length;
-
-    lng = coordinates.reduce(
-        (sum, point) => sum + point[1],
-        0
-    ) / coordinates.length;
-}
         let editorMap = null;
         let editorPolygon = null;
         let parkingMarker = null;
         let completed = false;
+        let isDrawing = false;
         function updateCoordinatesLabels() {
             if (latLabel) {
                 latLabel.textContent = lat.toFixed(7);
@@ -926,8 +918,7 @@ if (!hasValidLocation) {
             if (pointsLabel && editorPolygon) {
                 const currentCoordinates =
                     editorPolygon.geometry.getCoordinates()[0] || [];
-                pointsLabel.textContent =
-                    String(currentCoordinates.length);
+                pointsLabel.textContent = String(currentCoordinates.length);
             }
         }
         function finish(result) {
@@ -938,22 +929,20 @@ if (!hasValidLocation) {
             saveButton.onclick = null;
             if (editorPolygon) {
                 try {
-                    editorPolygon.editor.stopEditing();
+                    if (isDrawing) {
+                        editorPolygon.editor.stopDrawing();
+                    } else {
+                        editorPolygon.editor.stopEditing();
+                    }
                 } catch (error) {
-                    console.warn(
-                        'Не удалось остановить редактор полигона:',
-                        error
-                    );
+                    console.warn('Не удалось остановить редактор полигона:', error);
                 }
             }
             if (editorMap) {
                 try {
                     editorMap.destroy();
                 } catch (error) {
-                    console.warn(
-                        'Не удалось закрыть карту редактора:',
-                        error
-                    );
+                    console.warn('Не удалось закрыть карту редактора:', error);
                 }
             }
             modal.hidden = true;
@@ -962,9 +951,9 @@ if (!hasValidLocation) {
         }
         modal.hidden = false;
         modal.setAttribute('aria-hidden', 'false');
+        saveButton.disabled = true;
         closeButton.onclick = () => finish(null);
         cancelButton.onclick = () => finish(null);
-        saveButton.disabled = true;
         ymaps.ready(() => {
             if (completed) return;
             try {
@@ -974,7 +963,7 @@ if (!hasValidLocation) {
                     controls: ['zoomControl']
                 });
                 editorPolygon = new ymaps.Polygon(
-                    [coordinates],
+                    hasValidPolygon ? [coordinates] : [],
                     {},
                     {
                         fillColor: '#20A89555',
@@ -997,59 +986,74 @@ if (!hasValidLocation) {
                 );
                 editorMap.geoObjects.add(parkingMarker);
                 parkingMarker.events.add('dragend', () => {
-                    const position =
-                        parkingMarker.geometry.getCoordinates();
+                    const position = parkingMarker.geometry.getCoordinates();
                     lat = Number(position[0]);
                     lng = Number(position[1]);
                     updateCoordinatesLabels();
                 });
-                editorPolygon.editor.startEditing();
-                try {
-                    editorMap.setBounds(
-                        editorPolygon.geometry.getBounds(),
-                        {
-                            checkZoomRange: true,
-                            zoomMargin: 40
-                        }
-                    );
-                } catch (error) {
-                    editorMap.setCenter([lat, lng], 18);
+                editorPolygon.events.add('geometrychange', updateCoordinatesLabels);
+                if (hasValidPolygon) {
+                    editorPolygon.editor.startEditing();
+                } else {
+                    isDrawing = true;
+                    editorPolygon.editor.startDrawing()
+                        .then(() => {
+                            if (completed) return;
+                            updateCoordinatesLabels();
+                        })
+                        .catch(error => {
+                            if (completed) return;
+                            console.error('Ошибка запуска рисования полигона:', error);
+                            alert('Не удалось включить режим рисования полигона.');
+                            finish(null);
+                        });
+                }
+                if (hasValidPolygon) {
+                    try {
+                        editorMap.setBounds(
+                            editorPolygon.geometry.getBounds(),
+                            {
+                                checkZoomRange: true,
+                                zoomMargin: 40
+                            }
+                        );
+                    } catch (error) {
+                        editorMap.setCenter([lat, lng], 18);
+                    }
                 }
                 editorMap.container.fitToViewport();
                 updateCoordinatesLabels();
                 saveButton.disabled = false;
                 saveButton.onclick = () => {
                     try {
+                        if (isDrawing) {
+                            editorPolygon.editor.stopDrawing();
+                            isDrawing = false;
+                        }
                         const currentCoordinates =
-                            editorPolygon.geometry.getCoordinates()[0];
+                            editorPolygon.geometry.getCoordinates()[0] || [];
                         if (
                             !Array.isArray(currentCoordinates) ||
                             currentCoordinates.length < 3
                         ) {
-                            alert(
-                                'Полигон должен содержать минимум три точки.'
-                            );
+                            alert('Полигон должен содержать минимум три точки.');
                             return;
                         }
-                        const cleanCoordinates =
-                            currentCoordinates.map(point => [
-                                Number(point[0]),
-                                Number(point[1])
-                            ]);
-                        const validCoordinates =
-                            cleanCoordinates.every(point =>
-                                point.length === 2 &&
-                                Number.isFinite(point[0]) &&
-                                Number.isFinite(point[1]) &&
-                                point[0] >= -90 &&
-                                point[0] <= 90 &&
-                                point[1] >= -180 &&
-                                point[1] <= 180
-                            );
+                        const cleanCoordinates = currentCoordinates.map(point => [
+                            Number(point[0]),
+                            Number(point[1])
+                        ]);
+                        const validCoordinates = cleanCoordinates.every(point =>
+                            point.length === 2 &&
+                            Number.isFinite(point[0]) &&
+                            Number.isFinite(point[1]) &&
+                            point[0] >= -90 &&
+                            point[0] <= 90 &&
+                            point[1] >= -180 &&
+                            point[1] <= 180
+                        );
                         if (!validCoordinates) {
-                            alert(
-                                'Обнаружены некорректные координаты полигона.'
-                            );
+                            alert('Обнаружены некорректные координаты полигона.');
                             return;
                         }
                         const markerPosition =
@@ -1073,23 +1077,13 @@ if (!hasValidLocation) {
                             coordinates: cleanCoordinates
                         });
                     } catch (error) {
-                        console.error(
-                            'Ошибка получения координат полигона:',
-                            error
-                        );
-                        alert(
-                            'Не удалось получить координаты парковки.'
-                        );
+                        console.error('Ошибка получения координат полигона:', error);
+                        alert('Не удалось получить координаты парковки.');
                     }
                 };
             } catch (error) {
-                console.error(
-                    'Ошибка запуска редактора карты:',
-                    error
-                );
-                alert(
-                    'Не удалось открыть карту редактирования парковки.'
-                );
+                console.error('Ошибка запуска редактора карты:', error);
+                alert('Не удалось открыть карту редактирования парковки.');
                 finish(null);
             }
         });
