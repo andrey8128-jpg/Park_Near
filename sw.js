@@ -25,7 +25,7 @@ const APP_FILES = [
     './js/push-notifications.js',
     './js/navigation.js?v=20261128-1',
     './js/city-selector.js?v=20261118-2',
-    './js/icons.js?v=1',
+    './js/icons.js?v=20261126-1',
     './js/car-selector.js',
     './js/active-parking.js?v=20261116-4',
     './js/parking-creator.js?v=20261116-3',
