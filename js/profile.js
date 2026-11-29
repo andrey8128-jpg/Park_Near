@@ -991,19 +991,7 @@ function openModerationMapEditor(data) {
                     lng = Number(position[1]);
                     updateCoordinatesLabels();
                 });
-                editorPolygon.events.add('geometrychange', updateCoordinatesLabels);
-                if (hasValidPolygon) {
-                    editorPolygon.editor.startEditing();
-                } else {
-                    isDrawing = true;
-                    editorPolygon.editor.startDrawing()
-                        .then(() => {
-                            if (completed) return;
-                            updateCoordinatesLabels();
-                        })
-                        .catch(error => {
-                            if (completed) return;
-                            
+editorPolygon.events.add('geometrychange', updateCoordinatesLabels);
 if (hasValidPolygon) {
     editorPolygon.editor.startEditing()
         .then(() => {
@@ -1022,7 +1010,6 @@ if (hasValidPolygon) {
     editorPolygon.editor.startDrawing()
         .then(() => {
             if (completed) return;
-
             saveButton.disabled = false;
             updateCoordinatesLabels();
         })
@@ -1032,14 +1019,7 @@ if (hasValidPolygon) {
             alert('Не удалось включить режим рисования полигона.');
             finish(null);
         });
-                              }
-                            alert('Не удалось включить режим рисования полигона.');
-                            finish(null);
-                        });
-                }
-                if (hasValidPolygon) {
-                    try {
-                        editorMap.setBounds(
+}
                             editorPolygon.geometry.getBounds(),
                             {
                                 checkZoomRange: true,
