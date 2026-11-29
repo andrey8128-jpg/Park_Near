@@ -380,16 +380,15 @@ clusterer.createCluster = function(center, geoObjects) {
     'clusterGlow',
     clusterGlow
 );
-
 // Повторно применяем макет после установки всех свойств.
 // Это заставляет кластер обновить отображение.
 clusterPlacemark.options.set(
     'iconLayout',
     this.options.get('clusterIconLayout')
 );
-
 return clusterPlacemark;
-            // Добавляем кластеризатор на карту
+};
+// Добавляем кластеризатор на карту
             map.geoObjects.add(clusterer);
             // При нажатии на кластер приближаем карту
             clusterer.events.add('click', function(e) {
@@ -401,7 +400,6 @@ return clusterPlacemark;
                 });
             });
         }
-       
  // ===== Обработчик кнопки добавления парковки =====
 const addBtn = document.getElementById('addBtn');
 if (addBtn) {
