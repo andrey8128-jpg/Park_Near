@@ -991,35 +991,27 @@ function openModerationMapEditor(data) {
                     lng = Number(position[1]);
                     updateCoordinatesLabels();
                 });
-editorPolygon.events.add('geometrychange', updateCoordinatesLabels);
-if (hasValidPolygon) {
-    editorPolygon.editor.startEditing()
-        .then(() => {
-            if (completed) return;
-            saveButton.disabled = false;
-            updateCoordinatesLabels();
-        })
-        .catch(error => {
-            if (completed) return;
-            console.error('Ошибка запуска редактирования полигона:', error);
-            alert('Не удалось включить режим редактирования полигона.');
-            finish(null);
-        });
-} else {
-    isDrawing = true;
-    editorPolygon.editor.startDrawing()
-        .then(() => {
-            if (completed) return;
-            saveButton.disabled = false;
-            updateCoordinatesLabels();
-        })
-        .catch(error => {
-            if (completed) return;
-            console.error('Ошибка запуска рисования полигона:', error);
-            alert('Не удалось включить режим рисования полигона.');
-            finish(null);
-        });
-}
+
+                editorPolygon.events.add('geometrychange', updateCoordinatesLabels);
+
+                if (hasValidPolygon) {
+                    editorPolygon.editor.startEditing()
+                        .then(() => {
+                            if (completed) return;
+
+                            saveButton.disabled = false;
+                            updateCoordinatesLabels();
+                        })
+                        .catch(error => {
+                            if (completed) return;
+
+                            console.error('Ошибка запуска редактирования полигона:', error);
+                            alert('Не удалось включить режим редактирования полигона.');
+                            finish(null);
+                        });
+
+                    try {
+                        editorMap.setBounds(
                             editorPolygon.geometry.getBounds(),
                             {
                                 checkZoomRange: true,
@@ -1029,6 +1021,23 @@ if (hasValidPolygon) {
                     } catch (error) {
                         editorMap.setCenter([lat, lng], 18);
                     }
+                } else {
+                    isDrawing = true;
+
+                    editorPolygon.editor.startDrawing()
+                        .then(() => {
+                            if (completed) return;
+
+                            saveButton.disabled = false;
+                            updateCoordinatesLabels();
+                        })
+                        .catch(error => {
+                            if (completed) return;
+
+                            console.error('Ошибка запуска рисования полигона:', error);
+                            alert('Не удалось включить режим рисования полигона.');
+                            finish(null);
+                        });
                 }
                editorMap.container.fitToViewport();
                updateCoordinatesLabels();
