@@ -284,115 +284,104 @@ clusterIconShape: {
                         '</div>'
                     )
             });
-            // ===== СУММАРНАЯ ЗАГРУЖЕННОСТЬ И ЦВЕТ КЛАСТЕРА =====
-clusterer.events.add('clusterize', function(e) {
-    const clusters = e.get('clusters');
-    if (!clusters) return;
-    clusters.forEach(function(cluster) {
-        const geoObjects = cluster.getGeoObjects();
-        let totalSpots = 0;
-        let freeSpots = 0;
-        let validParkingCount = 0;
-        geoObjects.forEach(function(placemark) {
-            const status = placemark.properties.get(
-                'occupancyStatus'
-            );
-            // Не учитываем парковки без актуальных данных.
-            if (
-                !['free', 'limited', 'occupied'].includes(status)
-            ) {
-                return;
-            }
-            const total = Math.max(
-                0,
-                Number(
-                    placemark.properties.get('totalSpots')
-                ) || 0
-            );
-            const free = Math.max(
-                0,
-                Number(
-                    placemark.properties.get('freeSpots')
-                ) || 0
-            );
-            if (total <= 0) return;
-            totalSpots += total;
-            freeSpots += Math.min(free, total);
-            validParkingCount++;
-        });
-        const unknownParkingCount =
-            geoObjects.length - validParkingCount;
-
-        cluster.properties.set('totalSpots', totalSpots);
-        cluster.properties.set(
+// ===== РАСЧЁТ СВОЙСТВ ПРИ СОЗДАНИИ КЛАСТЕРА =====
+// createCluster вызывается Яндекс.Картами до отрисовки кластера.
+clusterer.createCluster = function(center, geoObjects) {
+    // Создаём стандартный объект кластера Яндекс.Карт.
+    const clusterPlacemark =
+        ymaps.Clusterer.prototype.createCluster.call(
+            this,
+            center,
+            geoObjects
+        );
+    let totalSpots = 0;
+    let freeSpots = 0;
+    let validParkingCount = 0;
+    geoObjects.forEach(function(placemark) {
+        const status = placemark.properties.get('occupancyStatus');
+        // Не учитываем парковки без актуальных данных.
+        if (!['free', 'limited', 'occupied'].includes(status)) {
+            return;
+        }
+        const total = Math.max(
+            0,
+            Number(placemark.properties.get('totalSpots')) || 0
+        );
+        const free = Math.max(
+            0,
+            Number(placemark.properties.get('freeSpots')) || 0
+        );
+        if (total <= 0) return;
+        totalSpots += total;
+        freeSpots += Math.min(free, total);
+        validParkingCount++;
+    });
+    const parkingCount = geoObjects.length;
+    const unknownParkingCount = parkingCount - validParkingCount;
+    // Рассчитываем процент занятых мест.
+    const occupancyPercent = totalSpots > 0
+        ? ((totalSpots - freeSpots) / totalSpots) * 100
+        : null;
+    let clusterColor;
+    let clusterColorDark;
+    let clusterGlow;
+    // Цвет зависит от загруженности парковок.
+    if (occupancyPercent === null) {
+        clusterColor = '#64748B';
+        clusterColorDark = '#475569';
+        clusterGlow = 'rgba(100,116,139,0.30)';
+    } else if (occupancyPercent < 35) {
+        clusterColor = '#20C982';
+        clusterColorDark = '#087F59';
+        clusterGlow = 'rgba(32,201,130,0.30)';
+    } else if (occupancyPercent < 70) {
+        clusterColor = '#F5CE45';
+        clusterColorDark = '#C18B16';
+        clusterGlow = 'rgba(245,206,69,0.30)';
+    } else {
+        clusterColor = '#FF554F';
+        clusterColorDark = '#C62828';
+        clusterGlow = 'rgba(255,85,79,0.30)';
+    }
+    // Сохраняем свойства до первой отрисовки кластера.
+    clusterPlacemark.properties.set(
+        'parkingCount',
+        parkingCount
+    );
+    clusterPlacemark.properties.set(
+        'totalSpots',
+        totalSpots
+    );
+    clusterPlacemark.properties.set(
         'clusterDisplayCount',
         validParkingCount > 0 ? freeSpots : '–'
     );
-        cluster.properties.set(
-            'validParkingCount',
-            validParkingCount
-        );
-        cluster.properties.set(
-            'unknownParkingCount',
-            unknownParkingCount
-        );
-// Цвет зависит от загруженности парковок,
-// размер зависит от количества парковок.
-const parkingCount = geoObjects.length;
-
-let clusterColor;
-let clusterColorDark;
-let clusterGlow;
-let clusterSize;
-
-// Рассчитываем процент занятых мест
-const occupancyPercent = totalSpots > 0
-    ? ((totalSpots - freeSpots) / totalSpots) * 100
-    : null;
-
-// Цвет кластера по загруженности
-if (occupancyPercent === null) {
-    // Нет актуальных данных
-    clusterColor = '#64748B';
-    clusterColorDark = '#475569';
-    clusterGlow = 'rgba(100,116,139,0.30)';
-} else if (occupancyPercent < 35) {
-    // Низкая загруженность
-    clusterColor = '#20C982';
-    clusterColorDark = '#087F59';
-    clusterGlow = 'rgba(32,201,130,0.30)';
-} else if (occupancyPercent < 70) {
-    // Средняя загруженность
-    clusterColor = '#F5CE45';
-    clusterColorDark = '#C18B16';
-    clusterGlow = 'rgba(245,206,69,0.30)';
-} else {
-    // Высокая загруженность
-    clusterColor = '#FF554F';
-    clusterColorDark = '#C62828';
-    clusterGlow = 'rgba(255,85,79,0.30)';
-}
-
-// Размер кластера по количеству парковок
-if (parkingCount < 10) {
-    clusterSize = 38;
-} else if (parkingCount < 30) {
-    clusterSize = 42;
-} else if (parkingCount < 50) {
-    clusterSize = 46;
-} else {
-    clusterSize = 52;
-}
-
-// Сохраняем свойства кластера
-cluster.properties.set('parkingCount', parkingCount);
-cluster.properties.set('occupancyPercent', occupancyPercent);
-cluster.properties.set('clusterColor', clusterColor);
-cluster.properties.set('clusterColorDark', clusterColorDark);
-cluster.properties.set('clusterGlow', clusterGlow);
-cluster.properties.set('clusterSize', clusterSize);
-    });
-});
+    clusterPlacemark.properties.set(
+        'validParkingCount',
+        validParkingCount
+    );
+    clusterPlacemark.properties.set(
+        'unknownParkingCount',
+        unknownParkingCount
+    );
+    clusterPlacemark.properties.set(
+        'occupancyPercent',
+        occupancyPercent
+    );
+    clusterPlacemark.properties.set(
+        'clusterColor',
+        clusterColor
+    );
+    clusterPlacemark.properties.set(
+        'clusterColorDark',
+        clusterColorDark
+    );
+    clusterPlacemark.properties.set(
+        'clusterGlow',
+        clusterGlow
+    );
+    return clusterPlacemark;
+};
             // Добавляем кластеризатор на карту
             map.geoObjects.add(clusterer);
             // При нажатии на кластер приближаем карту
