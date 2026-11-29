@@ -4792,7 +4792,6 @@ function filterHomeParkings() {
         alert('Войдите, чтобы использовать домашний адрес');
         return;
     }
-
     try {
         const profile = await requestUserProfile('GET');
         const addresses = profile.homeAddresses || {};
@@ -4800,28 +4799,23 @@ function filterHomeParkings() {
         const addressList = Array.isArray(addresses)
             ? addresses
             : Object.values(addresses);
-
         const home = addressList.find(address =>
             String(address?.label || address?.name || '')
                 .trim()
                 .toLowerCase() === 'дом'
         );
-
         if (!home) {
             alert('Домашний адрес не найден. Откройте «Избранное» → «Мои адреса» и добавьте адрес с меткой «Дом».');
             return;
         }
-
         if (home.lat == null || home.lng == null) {
             alert('У домашнего адреса нет координат. Откройте «Мои адреса» и выберите адрес на карте.');
             return;
         }
-
         const coords = {
             lat: Number(home.lat),
             lng: Number(home.lng)
         };
-
         if (
             !Number.isFinite(coords.lat) ||
             !Number.isFinite(coords.lng) ||
@@ -4833,7 +4827,6 @@ function filterHomeParkings() {
             alert('Координаты домашнего адреса некорректны.');
             return;
         }
-
         if (map) {
             map.setCenter(
                 [coords.lat, coords.lng],
@@ -4841,7 +4834,6 @@ function filterHomeParkings() {
                 { duration: 500 }
             );
         }
-
         userLocationForSearch = coords;
         const container = document.getElementById('homeParkingList');
         if (container) {
@@ -4865,12 +4857,10 @@ function renderParkingList(container, parkings) {
 // ============================================
 function startYandexLogin() {
     const apiUrl = String(window.PARKNEAR_API_URL || '').replace(/\/+$/, '');
-
     if (!apiUrl) {
         alert('Не указан адрес сервера Park Near');
         return;
     }
-
     window.location.href = `${apiUrl}/auth/yandex`;
 }
 // ============================================
@@ -4964,17 +4954,14 @@ async function completeYandexLogin() {
 async function initApp() {
     // Проверяем возврат после входа через Яндекс.
     const yandexLoginCompleted = await completeYandexLogin();
-
     if (yandexLoginCompleted) {
         showPanel('home');
     } else {
         await initAuth();
     }
-    
     // Восстановление выбранного города.
     // Для авторизованного пользователя приоритет имеет PostgreSQL.
     let restoredCityPrefs = null;
-
     if (currentUser) {
         try {
             const profile = await requestUserProfile('GET');
@@ -5011,21 +4998,30 @@ async function initApp() {
         }
     }
     if (restoredCityPrefs) {
-        userCityPrefs = {
-            ...userCityPrefs,
-            ...restoredCityPrefs
-        };
-        currentCity = restoredCityPrefs.city;
-        localStorage.setItem(
-            'parknear_city',
-            JSON.stringify(restoredCityPrefs)
-        );
-        localStorage.setItem(
-            'selectedCity',
-            restoredCityPrefs.city
-        );
-        updateCityDisplay();
-    }
+    userCityPrefs = {
+        ...userCityPrefs,
+        ...restoredCityPrefs
+    };
+    currentCity = restoredCityPrefs.city;
+    // Синхронизируем город карты с настройками профиля.
+    mapCity = {
+        region: restoredCityPrefs.region,
+        city: restoredCityPrefs.city
+    };
+    localStorage.setItem(
+        'parknear_city',
+        JSON.stringify(restoredCityPrefs)
+    );
+    localStorage.setItem(
+        'selectedCity',
+        restoredCityPrefs.city
+    );
+    localStorage.setItem(
+        'parknear_map_city',
+        JSON.stringify(mapCity)
+    );
+    updateCityDisplay();
+}
     const savedCoords = localStorage.getItem('parknear_city_coords');
     if (savedCoords) {
         try {
