@@ -1286,9 +1286,18 @@ async function getAddressByCoordinates(lat, lng) {
         }
         return { address, city, region, street, houseNumber };
     } catch (error) {
-        console.warn('⚠️ Геокодирование не удалось:', error);
-        return null;
-    }
+    console.error('❌ Ошибка геокодирования:', {
+        name: error?.name,
+        message: error?.message,
+        stack: error?.stack,
+        coordinates: {
+            latitude,
+            longitude
+        },
+        error
+    });
+    return null;
+  }
 }
 // ФИКС: проверка авторства перед изменением города
 async function fixParkingCity(parkingId, city, region) {
