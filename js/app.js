@@ -3302,14 +3302,12 @@ function setAddressPickerCoords(coords) {
             updateCityPickerCities();
         }
     }
-
     function closeCityPicker() {
         const overlay = document.getElementById('cityPickerOverlay');
         if (overlay) {
             overlay.style.display = 'none';
         }
     }
-
     function updateCityPickerCities() {
         const region = document.getElementById('cityPickerRegion')?.value;
         const citySelect = document.getElementById('cityPickerCity');
@@ -3325,7 +3323,7 @@ function setAddressPickerCoords(coords) {
             });
         }
     }
-function applyCityFromPicker() {
+async function applyCityFromPicker() {
     const regionSelect = document.getElementById('cityPickerRegion');
     const citySelect = document.getElementById('cityPickerCity');
     const region = regionSelect?.value?.trim() || '';
@@ -3334,59 +3332,46 @@ function applyCityFromPicker() {
         alert('Выберите регион и город');
         return;
     }
-    // Сохраняем именно выбранный город для карты
-    currentCity = city;
-    mapCity = {
-        region: region,
-        city: city
-    };
-    // Сохраняем выбор пользователя
-    localStorage.setItem('selectedCity', city);
-    localStorage.setItem(
-        'parknear_map_city',
-        JSON.stringify({
-            region: region,
-            city: city
-        })
-    );
-    updateCityDisplay();
-    closeCityPicker();
-    // Сбрасываем старые координаты города
-    cityCoords = null;
-    // Пытаемся получить координаты города
-    const coords = getCityCoordinates(city);
-    if (map && coords) {
-        map.setCenter(coords, 12, {
-            duration: 500
-        });
-        cityCoords = {
-            lat: coords[0],
-            lng: coords[1]
-        };
-        localStorage.setItem(
-            'parknear_map_city_coords',
-            JSON.stringify(cityCoords)
-        );
-    } else if (
-        typeof ymaps !== 'undefined' &&
-        ymaps.geocode
-    ) {
-        ymaps.geocode(
-            `${region}, ${city}`,
-            {
-                results: 1
-            }
-        ).then(res => {
-            const geo = res.geoObjects.get(0);
-            if (!geo) {
-                console.warn(
-                    'Не удалось найти координаты города:',
+    try {
+        // Сначала сохраняем выбор в профиле авторизованного пользователя.
+        if (currentUser) {
+            await requestUserProfile('PATCH', {
+                cityPreferences: {
+                    region,
                     city
-                );
-                return;
-            }
-            const coords =
-                geo.geometry.getCoordinates();
+                }
+            });
+        }
+        // Обновляем настройки города приложения.
+        userCityPrefs = {
+            ...userCityPrefs,
+            region,
+            city
+        };
+        currentCity = city;
+        mapCity = {
+            region,
+            city
+        };
+        // Сохраняем выбор локально.
+        localStorage.setItem(
+            'parknear_city',
+            JSON.stringify({ region, city })
+        );
+        localStorage.setItem('selectedCity', city);
+        localStorage.setItem(
+            'parknear_map_city',
+            JSON.stringify({ region, city })
+        );
+        // Сбрасываем координаты предыдущего города.
+        cityCoords = null;
+        localStorage.removeItem('parknear_map_city_coords');
+        // Обновляем отображение и закрываем окно выбора.
+        updateCityDisplay();
+        closeCityPicker();
+        // Получаем координаты выбранного города.
+        const coords = getCityCoordinates(city);
+        if (coords) {
             cityCoords = {
                 lat: coords[0],
                 lng: coords[1]
@@ -3396,24 +3381,53 @@ function applyCityFromPicker() {
                 JSON.stringify(cityCoords)
             );
             if (map) {
-                map.setCenter(
-                    coords,
-                    12,
-                    {
+                map.setCenter(coords, 12, {
+                    duration: 500
+                });
+            }
+        } else if (
+            typeof ymaps !== 'undefined' &&
+            ymaps.geocode
+        ) {
+            const result = await ymaps.geocode(
+                `${region}, ${city}`,
+                { results: 1 }
+            );
+            const geo = result.geoObjects.get(0);
+            if (geo) {
+                const coordinates = geo.geometry.getCoordinates();
+                cityCoords = {
+                    lat: coordinates[0],
+                    lng: coordinates[1]
+                };
+                localStorage.setItem(
+                    'parknear_map_city_coords',
+                    JSON.stringify(cityCoords)
+                );
+                if (map) {
+                    map.setCenter(coordinates, 12, {
                         duration: 500
-                    }
+                    });
+                }
+            } else {
+                console.warn(
+                    'Не удалось определить координаты города:',
+                    city
                 );
             }
-        }).catch(err => {
-            console.warn(
-                'Не удалось определить координаты города:',
-                err
-            );
-        });
+        }
+        // Загружаем парковки выбранного города.
+        if (typeof window.loadAllParkings === 'function') {
+            await window.loadAllParkings(city, true);
+        }
+        console.log('Город пользователя сохранён:', city);
+    } catch (error) {
+        console.error('Ошибка сохранения выбранного города:', error);
+        alert(
+            'Не удалось сохранить город. ' +
+            (error.message || 'Попробуйте ещё раз.')
+        );
     }
-   loadAllParkings(city, true).catch(error => {
-    console.error('Ошибка загрузки парковок выбранного города:', error);
-});
 }
 function getCityCoordinates(city) {
     if (cityCoords && cityCoords.lat && cityCoords.lng) {
