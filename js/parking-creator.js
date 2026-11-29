@@ -759,18 +759,38 @@ if (pendingOperation) {
             if (btn) {
                 btn.textContent = 'Определяем адрес...';
             }
-            // Определяем город исключительно по координатам парковки.
-            const geoData = await getAddressByCoordinates(
-                centerLat,
-                centerLng
-            );
-            detectedCity = String(geoData?.city || '').trim();
-            if (!detectedCity) {
-                throw new Error(
-                    'Не удалось определить город по координатам парковки. ' +
-                    'Проверьте положение полигона и попробуйте сохранить ещё раз.'
-                );
-            }
+           // 4. Пытаемся определить адрес через Яндекс Геокодер.
+const geoData = await getAddressByCoordinates(
+    centerLat,
+    centerLng
+);
+
+// Если геокодер не ответил, используем выбранный город Park Near.
+const selectedCity = String(
+    currentCity ||
+    mapCity?.city ||
+    userCityPrefs?.city ||
+    ''
+).trim();
+
+// Приоритет: город от геокодера, затем выбранный город приложения.
+detectedCity = String(
+    geoData?.city || selectedCity
+).trim();
+
+if (!detectedCity) {
+    throw new Error(
+        'Не удалось определить город. ' +
+        'Выберите город в настройках приложения и повторите сохранение.'
+    );
+}
+// Регион также берём из геокодера либо настроек города.
+const detectedRegion = String(
+    geoData?.region ||
+    userCityPrefs?.region ||
+    mapCity?.region ||
+    ''
+).trim();
             // Регион также берём только из геокодера.
             const detectedRegion = String(
                 geoData?.region || ''
