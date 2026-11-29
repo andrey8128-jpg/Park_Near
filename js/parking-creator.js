@@ -732,6 +732,7 @@ if (pendingOperation) {
         let centerLat;
         let centerLng;
         let detectedCity;
+    
         // 3. Если операция уже существует — используем её без геокодирования.
         if (pendingOperation) {
             operationId = pendingOperation.operationId;
@@ -743,7 +744,9 @@ if (pendingOperation) {
                 !Number.isFinite(centerLat) ||
                 !Number.isFinite(centerLng)
             ) {
-                throw new Error('В сохранённой операции некорректные координаты.');
+                throw new Error(
+                    'В сохранённой операции некорректные координаты.'
+                );
             }
         } else {
             // 4. Геокодирование выполняется только для новой операции.
@@ -753,8 +756,14 @@ if (pendingOperation) {
             centerLng = coordsToSave.reduce(
                 (sum, c) => sum + Number(c[1]), 0
             ) / coordsToSave.length;
-            if (btn) btn.textContent = 'Определяем адрес...';
-            const geoData = await getAddressByCoordinates(centerLat, centerLng);
+            if (btn) {
+                btn.textContent = 'Определяем адрес...';
+            }
+            // Определяем город исключительно по координатам парковки.
+            const geoData = await getAddressByCoordinates(
+                centerLat,
+                centerLng
+            );
             detectedCity = String(geoData?.city || '').trim();
             if (!detectedCity) {
                 throw new Error(
@@ -762,41 +771,38 @@ if (pendingOperation) {
                     'Проверьте положение полигона и попробуйте сохранить ещё раз.'
                 );
             }
-            const detectedRegion = String(geoData?.region || '').trim();
+            // Регион также берём только из геокодера.
             const detectedRegion = String(
-                geoData?.region ||
-                mapCity?.region ||
-                userCityPrefs?.region ||
-                ''
+                geoData?.region || ''
             ).trim();
-
-            const detectedAddress = String(geoData?.address || '').trim();
-            const detectedStreet = String(geoData?.street || '').trim();
-            const detectedHouseNumber = String(geoData?.houseNumber || '').trim();
-
+            const detectedAddress = String(
+                geoData?.address || ''
+            ).trim();
+            const detectedStreet = String(
+                geoData?.street || ''
+            ).trim();
+            const detectedHouseNumber = String(
+                geoData?.houseNumber || ''
+            ).trim();
             const fullStreet =
                 streetType && streetName
                     ? `${streetType} ${streetName}`
                     : streetName;
-
             const finalStreet = fullStreet || detectedStreet;
-            const finalHouseNumber = houseNumber || detectedHouseNumber;
-
+            const finalHouseNumber =
+                houseNumber || detectedHouseNumber;
             const finalAddress = detectedAddress ||
                 [
                     detectedCity,
                     finalStreet,
                     finalHouseNumber
                 ].filter(Boolean).join(', ');
-
             const name =
                 fullStreet && houseNumber
                     ? `${fullStreet}, ${houseNumber}`
                     : finalAddress ||
                       `Парковка ${centerLat.toFixed(4)}, ${centerLng.toFixed(4)}`;
-
             const now = Date.now();
-
             const cleanKeyPart = value =>
                 String(value || '')
                     .trim()
