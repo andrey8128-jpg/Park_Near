@@ -591,26 +591,20 @@ function cleanParkingPathPart(value, fallback) {
         .replace(/\s+/g, '_')
         .replace(/_+/g, '_')
         .replace(/^_|_$/g, '');
-
     return cleaned || fallback;
 }
 async function submitParkingWithPolygon() {
     const streetType = document.getElementById('parkStreetType')?.value?.trim() || '';
     const streetName = document.getElementById('parkStreetName')?.value?.trim() || '';
     const houseNumber = document.getElementById('parkHouseNumber')?.value?.trim() || '';
-
     const btn = document.getElementById('saveParkBtn');
     const originalText = btn?.textContent || 'Сохранить парковку';
-
     if (!currentUser || !currentUser.id) {
         alert('Необходимо авторизоваться');
         return;
     }
-
     const pendingStorageKey = `parkNearPendingCreate:${currentUser.id}`;
-
     let pendingOperation = null;
-
     // 1. СНАЧАЛА проверяем сохранённую операцию — до геокодирования.
     try {
         const savedPending = localStorage.getItem(pendingStorageKey);
@@ -622,7 +616,6 @@ async function submitParkingWithPolygon() {
         alert('Не удалось прочитать сохранённую операцию. Повторите попытку.');
         return;
     }
-
     // Проверяем структуру сохранённой операции.
     if (pendingOperation) {
         if (
@@ -635,25 +628,20 @@ async function submitParkingWithPolygon() {
             return;
         }
     }
-
     // 2. Получаем данные формы или восстанавливаем их из сохранённой операции.
     const spotsValue = document.getElementById('parkSpots')?.value;
-
 const totalSpots = pendingOperation
     ? Number(pendingOperation.payload.totalSpots)
     : Number(spotsValue);
-
 let coordsToSave = pendingOperation
     ? pendingOperation.payload.coordinates
     : (window.newParkingCoords || newParkingCoords);
-
     if (
         (!Array.isArray(coordsToSave) || coordsToSave.length < 3) &&
         pendingOperation?.payload?.coordinates
     ) {
         coordsToSave = pendingOperation.payload.coordinates;
     }
-
     if (
         !Number.isInteger(totalSpots) ||
         totalSpots < 1 ||
@@ -662,12 +650,10 @@ let coordsToSave = pendingOperation
         alert('Количество парковочных мест должно быть целым числом от 1 до 500');
         return;
     }
-
     if (!Array.isArray(coordsToSave) || coordsToSave.length < 3) {
         alert('Не найдены координаты парковочной зоны');
         return;
     }
-
     const validCoordinates = coordsToSave.every(point =>
         Array.isArray(point) &&
         point.length >= 2 &&
@@ -678,12 +664,10 @@ let coordsToSave = pendingOperation
         Number(point[1]) >= -180 &&
         Number(point[1]) <= 180
     );
-
     if (!validCoordinates) {
         alert('Координаты парковки некорректны. Нарисуйте зону заново.');
         return;
     }
-
     const fingerprint = JSON.stringify({
         userId: currentUser.id,
         coordinates: coordsToSave,
@@ -736,30 +720,25 @@ if (pendingOperation) {
         alert('Нет активной серверной сессии. Войдите в аккаунт.');
         return;
     }
-
     if (btn) {
         btn.disabled = true;
         btn.textContent = pendingOperation
             ? 'Повторно сохраняем...'
             : 'Определяем адрес...';
     }
-
     try {
         let operationId;
         let requestParkingData;
         let centerLat;
         let centerLng;
         let detectedCity;
-
         // 3. Если операция уже существует — используем её без геокодирования.
         if (pendingOperation) {
             operationId = pendingOperation.operationId;
             requestParkingData = pendingOperation.payload;
-
             centerLat = Number(requestParkingData.lat);
             centerLng = Number(requestParkingData.lng);
             detectedCity = String(requestParkingData.city || '').trim();
-
             if (
                 !Number.isFinite(centerLat) ||
                 !Number.isFinite(centerLng)
@@ -771,23 +750,19 @@ if (pendingOperation) {
             centerLat = coordsToSave.reduce(
                 (sum, c) => sum + Number(c[0]), 0
             ) / coordsToSave.length;
-
             centerLng = coordsToSave.reduce(
                 (sum, c) => sum + Number(c[1]), 0
             ) / coordsToSave.length;
-
             if (btn) btn.textContent = 'Определяем адрес...';
-
             const geoData = await getAddressByCoordinates(centerLat, centerLng);
-
-            detectedCity = String(
-                geoData?.city ||
-                currentCity ||
-                mapCity?.city ||
-                userCityPrefs?.city ||
-                ''
-            ).trim();
-
+            detectedCity = String(geoData?.city || '').trim();
+            if (!detectedCity) {
+                throw new Error(
+                    'Не удалось определить город по координатам парковки. ' +
+                    'Проверьте положение полигона и попробуйте сохранить ещё раз.'
+                );
+            }
+            const detectedRegion = String(geoData?.region || '').trim();
             const detectedRegion = String(
                 geoData?.region ||
                 mapCity?.region ||
