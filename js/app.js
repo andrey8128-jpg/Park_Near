@@ -4970,19 +4970,71 @@ async function initApp() {
     } else {
         await initAuth();
     }
-    // Восстановление выбранного города
-    const savedCity = localStorage.getItem('parknear_city');
-    if (savedCity) {
+    
+    // Восстановление выбранного города.
+    // Для авторизованного пользователя приоритет имеет PostgreSQL.
+    let restoredCityPrefs = null;
+
+    if (currentUser) {
         try {
-            const prefs = JSON.parse(savedCity);
-            userCityPrefs = prefs;
-            const savedCoords = localStorage.getItem('parknear_city_coords');
-            if (savedCoords) {
-                cityCoords = JSON.parse(savedCoords);
+            const profile = await requestUserProfile('GET');
+
+            if (
+                profile?.cityPreferences?.city &&
+                profile?.cityPreferences?.region
+            ) {
+                restoredCityPrefs = profile.cityPreferences;
             }
-            updateCityDisplay();
-        } catch (e) {
-            console.warn('Ошибка восстановления города:', e);
+        } catch (error) {
+            console.warn(
+                'Не удалось восстановить город из профиля:',
+                error
+            );
+        }
+    }
+    // Если серверные предпочтения недоступны,
+    // используем локальное сохранение.
+    if (!restoredCityPrefs) {
+        const savedCity = localStorage.getItem('parknear_city');
+        if (savedCity) {
+            try {
+                const prefs = JSON.parse(savedCity);
+                if (prefs?.city && prefs?.region) {
+                    restoredCityPrefs = prefs;
+                }
+            } catch (error) {
+                console.warn(
+                    'Ошибка восстановления локального города:',
+                    error
+                );
+            }
+        }
+    }
+    if (restoredCityPrefs) {
+        userCityPrefs = {
+            ...userCityPrefs,
+            ...restoredCityPrefs
+        };
+        currentCity = restoredCityPrefs.city;
+        localStorage.setItem(
+            'parknear_city',
+            JSON.stringify(restoredCityPrefs)
+        );
+        localStorage.setItem(
+            'selectedCity',
+            restoredCityPrefs.city
+        );
+        updateCityDisplay();
+    }
+    const savedCoords = localStorage.getItem('parknear_city_coords');
+    if (savedCoords) {
+        try {
+            cityCoords = JSON.parse(savedCoords);
+        } catch (error) {
+            console.warn(
+                'Ошибка восстановления координат города:',
+                error
+            );
         }
     }
     // Настройка кнопки добавления парковки
