@@ -2466,10 +2466,15 @@ if (hasOccupancy) {
                     <span>Загрузка истории...</span>
                 </div>
                 <div id="parkingHistoryAll" style="display:none"></div>
-                <button type="button" class="pn-manage-action" onclick="window.showAllHistory()">
-                    <span>Показать всю историю</span>
-                    <span>›</span>
-                </button>
+              <button
+    type="button"
+    id="toggleParkingHistoryBtn"
+    class="pn-manage-action"
+    onclick="window.showAllHistory()"
+>
+    <span>Показать всю историю</span>
+    <span>›</span>
+</button>
             </div>
         </div>
     `;
@@ -2480,71 +2485,144 @@ if (hasOccupancy) {
         form.style.display = isHidden ? 'block' : 'none';
     };
     window.showAllHistory = function () {
-        const historyAll = document.getElementById('parkingHistoryAll');
-        if (!historyAll) return;
-        historyAll.style.display = 'block';
-        if (typeof loadHistoryPreview === 'function' && currentParkingId) {
-            loadHistoryPreview(currentParkingId);
-        }
-    };
+    const historyAll = document.getElementById('parkingHistoryAll');
+    const button = document.getElementById('toggleParkingHistoryBtn');
+
+    if (!historyAll || !button) return;
+
+    const isHidden = historyAll.style.display === 'none';
+
+    historyAll.style.display = isHidden ? 'block' : 'none';
+
+    button.querySelector('span:first-child').textContent =
+        isHidden ? 'Скрыть историю' : 'Показать всю историю';
+};
     if (currentUser && currentParkingId && typeof loadHistoryPreview === 'function') {
         loadHistoryPreview(currentParkingId);
     }
 }
+// ============================================
+// ИСТОРИЯ ВСЕХ ПОЛЬЗОВАТЕЛЕЙ КОНКРЕТНОЙ ПАРКОВКИ
+// ============================================
+
 async function loadHistoryPreview(parkingId) {
     const previewBox = document.getElementById('parkingHistoryPreview');
-    if (!previewBox || !parkingId) return;
-    if (!document.getElementById('historyList')) {
-        previewBox.innerHTML = `
-            <div id="historyList"></div>
-            <div id="historyFullList" style="display:none;"></div>
-        `;
-    }
-    const list = document.getElementById('historyList');
-    if (!list) return;
+    const fullBox = document.getElementById('parkingHistoryAll');
+
+    if (!previewBox || !fullBox || !parkingId) return;
+
+    previewBox.innerHTML = 'Загрузка истории...';
+    fullBox.innerHTML = '';
+
     try {
         const response = await fetch(
             `${window.PARKNEAR_API_URL}/api/parkings/${encodeURIComponent(parkingId)}/history?limit=100`,
             { cache: 'no-store' }
         );
+
         const result = await response.json();
+
         if (!response.ok || !result.success) {
-            throw new Error(result.error || 'Не удалось загрузить историю');
+            throw new Error(
+                result.error || 'Не удалось загрузить историю'
+            );
         }
-        const entries = result.history || [];
+
+        const entries = Array.isArray(result.history)
+            ? result.history
+            : [];
+
         if (!entries.length) {
-            list.innerHTML =
-                '<div style="color:var(--text-secondary);font-size:13px;">История пуста</div>';
+            previewBox.innerHTML =
+                '<div class="pn-parking-history-empty">История пока пуста</div>';
+
             return;
         }
-        list.innerHTML = entries.slice(0, 5).map(entry => {
-            const date = parseHistoryTimestamp(entry.timestamp);
-            const time = date
-                ? date.toLocaleString('ru-RU', {
-                    day: '2-digit',
-                    month: '2-digit',
-                    hour: '2-digit',
-                    minute: '2-digit'
-                })
-                : 'Дата неизвестна';
-            const action =
-                entry.action === 'occupied'
-                    ? 'Занято место'
-                    : entry.action === 'freed'
-                        ? 'Освобождено место'
-                        : 'Изменение';
-            return `
-                <div style="padding:6px 10px;background:var(--bg-primary);border-radius:8px;margin-bottom:4px;font-size:12px;display:flex;justify-content:space-between;gap:6px;flex-wrap:wrap;">
-                    <span>${action}</span>
-                    <span>${entry.previousOccupied ?? '—'} → ${entry.newOccupied ?? '—'} мест</span>
-                    <span>${time}</span>
-                </div>
-            `;
-        }).join('');
+
+        // Последние 5 событий
+        const previewEntries = entries.slice(0, 5);
+
+        previewBox.innerHTML = previewEntries
+            .map(renderParkingHistoryEntry)
+            .join('');
+
+        // Полная история
+        fullBox.innerHTML = entries
+            .map(renderParkingHistoryEntry)
+            .join('');
+
     } catch (error) {
-        console.error('Ошибка загрузки истории:', error);
-        list.textContent = 'Не удалось загрузить историю';
+        console.error('Ошибка загрузки истории парковки:', error);
+
+        previewBox.textContent = 'Не удалось загрузить историю';
+        fullBox.innerHTML = '';
     }
+}
+// ============================================
+// ОТОБРАЖЕНИЕ ОДНОГО СОБЫТИЯ ПАРКОВКИ
+// ============================================
+
+function renderParkingHistoryEntry(entry) {
+    const date = parseHistoryTimestamp(entry.timestamp);
+
+    const dateText = date
+        ? date.toLocaleString('ru-RU', {
+            day: '2-digit',
+            month: '2-digit',
+            hour: '2-digit',
+            minute: '2-digit'
+        })
+        : 'Дата неизвестна';
+
+    const isOccupied = entry.action === 'occupied';
+
+    const actionText =
+        isOccupied
+            ? 'Занял место'
+            : entry.action === 'freed'
+                ? 'Освободил место'
+                : 'Изменение';
+
+    const car = entry.car || {};
+
+    const carName = [car.brand, car.model]
+        .filter(Boolean)
+        .map(escapeHtml)
+        .join(' ');
+
+    const carText = carName || 'Автомобиль не указан';
+
+    const previous = entry.previousOccupied ?? '—';
+    const current = entry.newOccupied ?? '—';
+
+    return `
+        <div class="pn-parking-history-item">
+
+            <div class="pn-parking-history-top">
+
+                <strong class="${isOccupied ? 'occupied' : 'freed'}">
+                    ${actionText}
+                </strong>
+
+                <span class="pn-parking-history-count">
+                    ${previous} → ${current} мест
+                </span>
+
+            </div>
+
+            <div class="pn-parking-history-bottom">
+
+                <div class="pn-parking-history-car">
+                    ${window.pnIcon('car', {size:17})}
+                    <span>${carText}</span>
+                </div>
+
+                <time>${dateText}</time>
+
+            </div>
+
+        </div>
+    `;
 }
 async function loadHistory(parkingId, limit = 10, days = 3) {
     const container = document.getElementById('historyList');
