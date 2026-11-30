@@ -1703,3 +1703,42 @@
         padding: 9px 5px;
     }
 }
+/* =========================================
+   МОЙ ПРОГРЕСС В ПРОФИЛЕ
+   ========================================= */
+.pn-profile-progress-menu {
+    margin-top: 12px;
+}
+.pn-profile-progress-details {
+    margin-top: 8px;
+    padding: 16px;
+}
+.pn-profile-progress-details .pn-profile-progress-top {
+    align-items: center;
+}
+.pn-profile-progress-details .pn-profile-label {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+}
+.pn-profile-progress-details .pn-profile-xp {
+    margin: 5px 0;
+    font-size: 25px;
+    font-weight: 800;
+}
+.pn-profile-progress-caption {
+    margin-top: 9px;
+    color: var(--text-secondary);
+    font-size: 12px;
+}
+.pn-profile-progress-stats {
+    margin-top: 16px;
+}
+@media (max-width: 380px) {
+    .pn-profile-progress-details {
+        padding: 12px;
+    }
+    .pn-profile-progress-details .pn-profile-xp {
+        font-size: 22px;
+    }
+}
