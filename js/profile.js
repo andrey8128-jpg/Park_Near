@@ -178,11 +178,11 @@ const activityWeekHtml = weekDayNames.map((dayName, index) => {
 let streak = 0;
 const streakDate = new Date(today);
 if (!activeDateSet.has(todayKey)) {
-    streakDate.setDate(streakDate.getDate() - 1);
+    streakDate.setUTCDate(streakDate.getUTCDate() - 1);
 }
 while (activeDateSet.has(getLocalDateKey(streakDate))) {
     streak++;
-    streakDate.setDate(streakDate.getDate() - 1);
+    streakDate.setUTCDate(streakDate.getUTCDate() - 1);
 }
 const streakLabel = streak === 0
     ? 'Начни сегодня'
