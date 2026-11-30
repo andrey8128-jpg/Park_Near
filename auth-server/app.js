@@ -1512,7 +1512,23 @@ await client.query(
     [moderation.user_id]
 );
 await recordUserActivity(client, moderation.user_id);
-            await client.query('COMMIT');
+// Переводим заявку в статус одобренной.
+await client.query(
+    `UPDATE parking_moderation
+     SET status = 'approved',
+         reviewed_by = $2,
+         review_comment = $3,
+         reviewed_at = NOW()
+     WHERE id = $1
+       AND status = 'pending'`,
+    [
+        moderationId,
+        req.authUser.id,
+        comment
+    ]
+);
+// Фиксируем публикацию парковки и обработку заявки.
+await client.query('COMMIT');
             await sendPushToUser(moderation.user_id, {
                title: 'Park Near',
                body: 'Ваша парковка одобрена и опубликована',
