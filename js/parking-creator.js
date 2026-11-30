@@ -836,33 +836,23 @@ const geoData = await getAddressByCoordinates(
     centerLat,
     centerLng
 );
-
-// Если геокодер не ответил, используем выбранный город Park Near.
-const selectedCity = String(
-    currentCity ||
-    mapCity?.city ||
-    userCityPrefs?.city ||
-    ''
-).trim();
-
-// Приоритет: город от геокодера, затем выбранный город приложения.
-detectedCity = String(
-    geoData?.city || selectedCity
-).trim();
-
+// Город определяем исключительно по координатам полигона.
+detectedCity = String(geoData?.city || '').trim();
 if (!detectedCity) {
+    console.error('Город не определён по координатам:', {
+        latitude: centerLat,
+        longitude: centerLng,
+        geoData
+    });
     throw new Error(
-        'Не удалось определить город. ' +
-        'Выберите город в настройках приложения и повторите сохранение.'
+        'Не удалось определить город по координатам парковки. ' +
+        'Проверьте интернет-соединение и повторите попытку.'
     );
 }
-        // Регион берём из геокодера либо настроек выбранного города.
-           const detectedRegion = String(
-                geoData?.region ||
-            userCityPrefs?.region ||
-            mapCity?.region ||
-            ''
-            ).trim();
+// Регион также берём из геокодера.
+const detectedRegion = String(
+    geoData?.region || ''
+).trim();
             const detectedAddress = String(
                 geoData?.address || ''
             ).trim();
