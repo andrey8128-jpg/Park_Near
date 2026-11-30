@@ -128,26 +128,31 @@ const activeDateSet = new Set(
 );
 // Сегодняшняя дата по локальному времени устройства
 const today = new Date();
-today.setHours(0, 0, 0, 0);
+today.setUTCHours(0, 0, 0, 0);
 const getLocalDateKey = (date) => {
-    const year = date.getFullYear();
-    const month = String(date.getMonth() + 1).padStart(2, '0');
-    const day = String(date.getDate()).padStart(2, '0');
+    const year = date.getUTCFullYear();
+    const month = String(date.getUTCMonth() + 1).padStart(2, '0');
+    const day = String(date.getUTCDate()).padStart(2, '0');
 
     return `${year}-${month}-${day}`;
 };
 const todayKey = getLocalDateKey(today);
 // Находим понедельник текущей недели
 const weekStart = new Date(today);
-const dayOfWeek = (today.getDay() + 6) % 7;
-weekStart.setDate(today.getDate() - dayOfWeek);
+const dayOfWeek = (today.getUTCDay() + 6) % 7;
+
+weekStart.setUTCDate(
+    today.getUTCDate() - dayOfWeek
+);
 // Формируем дни недели
 const weekDayNames = [
     'Пн', 'Вт', 'Ср', 'Чт', 'Пт', 'Сб', 'Вс'
 ];
 const activityWeekHtml = weekDayNames.map((dayName, index) => {
     const date = new Date(weekStart);
-    date.setDate(weekStart.getDate() + index);
+    date.setUTCDate(
+    weekStart.getUTCDate() + index
+);
     const dateKey = getLocalDateKey(date);
     const isActive = activeDateSet.has(dateKey);
     const isToday = dateKey === todayKey;
