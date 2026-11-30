@@ -174,20 +174,91 @@ const loadProfileData = async () => {
                     </div>
                     <div class="pn-profile-arrow">›</div>
                 </section>
-                <section class="pn-profile-progress">
-                    <div class="pn-profile-progress-top">
-                        <div>
-                            <div class="pn-profile-label">Прогресс</div>
-                            <div class="pn-profile-xp">${score} XP</div>
-                        </div>
-                        <div class="pn-profile-next">
-                            ${nextLevel === currentLevel ? 'Максимальный уровень' : `${progress}% до ${nextLevel.name}`}
-                        </div>
-                    </div>
-                    <div class="pn-progress-track">
-                        <div class="pn-progress-fill" style="width:${progress}%"></div>
-                    </div>
-                </section>
+                <!-- МОЙ ПРОГРЕСС -->
+<section class="pn-profile-menu pn-profile-progress-menu">
+    <button
+        type="button"
+        class="pn-profile-row"
+        onclick="toggleProfileSection('progress')"
+    >
+        <span class="pn-profile-row-icon">
+            ${window.pnIcon('trophy', {size:20})}
+        </span>
+        <span class="pn-profile-row-content">
+            <strong>Мой прогресс</strong>
+            <small>${score} XP · ${currentLevel.name}</small>
+        </span>
+        <span class="pn-profile-row-arrow">›</span>
+    </button>
+</section>
+<!-- РАСКРЫВАЮЩАЯСЯ ПЛАШКА ПРОГРЕССА -->
+<div
+    id="profileSectionProgressContent"
+    class="pn-profile-expand pn-profile-progress-details"
+>
+    <div class="pn-profile-progress-top">
+        <div>
+            <div class="pn-profile-label">
+                ${window.pnIcon(currentLevel.icon, {size:16})}
+                Текущий уровень
+            </div>
+            <div class="pn-profile-xp">
+                ${score} XP
+            </div>
+            <strong>${currentLevel.name}</strong>
+        </div>
+        <div class="pn-profile-next">
+            ${
+                nextLevel === currentLevel
+                    ? 'Максимальный уровень'
+                    : `${progress}% до ${nextLevel.name}`
+            }
+        </div>
+    </div>
+    <div class="pn-progress-track">
+        <div
+            class="pn-progress-fill"
+            style="width:${progress}%"
+        ></div>
+    </div>
+    <div class="pn-profile-progress-caption">
+        ${
+            nextLevel === currentLevel
+                ? 'Вы достигли максимального уровня!'
+                : `Следующий уровень: ${nextLevel.xp} XP`
+        }
+    </div>
+    <div class="pn-profile-stats pn-profile-progress-stats">
+        <div>
+            <strong>${created}</strong>
+            <span>Парковок создано</span>
+        </div>
+        <div>
+            <strong>${updated}</strong>
+            <span>Парковок обновлено</span>
+        </div>
+        <div>
+            <strong>${confirmations}</strong>
+            <span>Подтверждений</span>
+        </div>
+        <div>
+            <strong>${favoritesCount}</strong>
+            <span>Избранное</span>
+        </div>
+        <div>
+            <strong>${activeDates.length}</strong>
+            <span>Дней активности</span>
+        </div>
+        <div>
+            <strong>${parkingSessionsCompleted}</strong>
+            <span>Завершённых парковок</span>
+        </div>
+        <div>
+            <strong>${views}</strong>
+            <span>Просмотров</span>
+        </div>
+    </div>
+</div>
                 <div class="pn-profile-section-title">Мой ParkNear</div>
                 <section class="pn-profile-menu">
                     <button class="pn-profile-row" onclick="toggleProfileSection('car')">
@@ -319,11 +390,6 @@ ${canModerate ? `
         </div>
     </div>
 ` : ''}
-                <section class="pn-profile-stats">
-                    <div><strong>${created}</strong><span>Парковок создано</span></div>
-                    <div><strong>${confirmations}</strong><span>Подтверждений</span></div>
-                    <div><strong>${views}</strong><span>Просмотров</span></div>
-                </section>
 ${isGuest ? `
     <div class="pn-profile-guest-info">
         Вы используете ParkNear как гость
