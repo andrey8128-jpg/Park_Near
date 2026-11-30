@@ -637,13 +637,70 @@ function calculatePolygonArea(coordinates) {
     }
     return Math.abs(area) / 2;
 }
-function calculateParkingSpots(coordinates) {
-    if (!Array.isArray(coordinates) || coordinates.length < 3) return 0;
-    const settings = getUserParkingSettings() || {};
-    const spotArea = Number(settings.spotArea) > 0 ? Number(settings.spotArea) : 12.5;
+function calculateParkingSpots(coordinates, layoutType = 'lot') {
+    if (!Array.isArray(coordinates) || coordinates.length < 4) {
+        return 0;
+    }
     const area = calculatePolygonArea(coordinates);
-    if (!Number.isFinite(area) || area <= 0) return 0;
-    return Math.max(0, Math.floor(area / spotArea));
+    if (!Number.isFinite(area) || area <= 0) {
+        return 0;
+    }
+    const settings = getUserParkingSettings() || {};
+    const spotArea = Number(settings.spotArea) > 0
+        ? Number(settings.spotArea)
+        : 12.5;
+    // Перевод координат в локальные метры.
+    const firstLat = Number(coordinates[0][0]);
+    const firstLng = Number(coordinates[0][1]);
+    const points = coordinates.map(point => {
+        const lat = Number(point[0]);
+        const lng = Number(point[1]);
+        return {
+            x: (lng - firstLng) *
+                111320 * Math.cos(firstLat * Math.PI / 180),
+            y: (lat - firstLat) * 111320
+        };
+    });
+    // Ищем самую длинную сторону полигона.
+    let longestEdge = 0;
+    for (let i = 0; i < points.length; i++) {
+        const next = (i + 1) % points.length;
+        const dx = points[next].x - points[i].x;
+        const dy = points[next].y - points[i].y;
+        const length = Math.hypot(dx, dy);
+        longestEdge = Math.max(longestEdge, length);
+    }
+    if (longestEdge <= 0) {
+        return 0;
+    }
+    // Средняя глубина участка относительно длинной стороны.
+    const averageDepth = area / longestEdge;
+    let spots = 0;
+    switch (layoutType) {
+        // Уличная парковка: один ряд вдоль улицы.
+        case 'street': {
+            if (averageDepth < 2.2) {
+                return 0;
+            }
+            // Ориентировочно 6 метров на один автомобиль.
+            spots = Math.floor(longestEdge / 6);
+            break;
+        }
+        // Парковка во дворе: учитываем проезды и маневрирование.
+        case 'yard': {
+            const areaPerSpot = spotArea * 2.4;
+            spots = Math.floor(area / areaPerSpot);
+            break;
+        }
+        // Отдельная парковочная площадка.
+        case 'lot':
+        default: {
+            const areaPerSpot = spotArea * 2;
+            spots = Math.floor(area / areaPerSpot);
+            break;
+        }
+    }
+    return Math.max(0, spots);
 }
 function parseAddress(fullAddress, regionsData = window.regionsData) {
     // Результат по умолчанию
