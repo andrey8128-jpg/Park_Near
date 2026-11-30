@@ -717,24 +717,29 @@ function calculateParkingSpots(coordinates, layoutType = 'lot') {
         : 12.5;
     let spots = 0;
     switch (layoutType) {
-        // Параллельная парковка вдоль улицы.
-        case 'street': {
-            if (depth < 2.2) return 0;
-            const metersPerSpot = 6;
-            spots = Math.floor(length / metersPerSpot);
-            break;
-        }
-        // Диагональная парковка под углом.
-        case 'angled': {
-            // Для диагональных мест требуется глубина
-            // примерно 5.3 м при угле около 45 градусов.
-            if (depth < 5.0) return 0;
-            // Ширина места 2.5 м, угол 45 градусов.
-            // Проекция одного места вдоль ряда ≈ 3.54 м.
-            const metersPerSpot = 3.6;
-            spots = Math.floor(length / metersPerSpot);
-            break;
-        }
+// Параллельная парковка вдоль улицы.
+case 'street': {
+    if (depth < 2.2) return 0;
+    const metersPerSpot = 6;
+    spots = Math.floor(length / metersPerSpot);
+    break;
+}
+// Диагональная парковка под углом.
+case 'angled': {
+    if (depth < 5.0) return 0;
+    const metersPerSpot = 3.6;
+    spots = Math.floor(length / metersPerSpot);
+    break;
+}
+// Перпендикулярная парковка.
+// Автомобили стоят поперёк длинной стороны ряда.
+case 'perpendicular': {
+    if (depth < 4.5) return 0;
+
+    const metersPerSpot = 2.5;
+    spots = Math.floor(length / metersPerSpot);
+    break;
+}
         // Парковка во дворе.
         case 'yard': {
             spots = Math.floor(area / (spotArea * 2.4));
