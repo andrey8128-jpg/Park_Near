@@ -2630,6 +2630,19 @@ const username =
     req.authUser.username ||
     req.authUser.firstName ||
     'Пользователь';
+    // Получаем автомобиль пользователя из PostgreSQL
+const userProfileResult = await client.query(
+    'SELECT data FROM users WHERE id = $1',
+    [userId]
+);
+
+const userCar = userProfileResult.rows[0]?.data?.car || {};
+
+const carSnapshot = {
+    brand: String(userCar.brand || ''),
+    model: String(userCar.model || ''),
+    plate: String(userCar.plate || '')
+};
 const occupancyBefore = await getParkingOccupancyBreakdown(
     client,
     parkingId,
@@ -2664,21 +2677,19 @@ const updatedSession = {
     active: true,
     startedAt,
     lastActivityAt: startedAt,
-    lastReminderAt: null
+    lastReminderAt: null,
+    car: carSnapshot
 };
-
 const sessionRow = await client.query(
     `INSERT INTO parking_sessions (id, data)
      VALUES ($1, $2::jsonb)
      RETURNING id`,
     [sessionId, JSON.stringify(updatedSession)]
 );
-
 // ============================================
 // НАЧИСЛЕНИЕ XP ЗА ПАРКОВОЧНУЮ СЕССИЮ
 // +5 XP один раз за парковку в сутки
 // ============================================
-
 const parkingDay = new Date().toISOString().slice(0, 10);
 
 const xpEventKey = `parking-session:${parkingId}:${parkingDay}`;
@@ -2734,7 +2745,7 @@ const historyEntry = {
     username,
     previousOccupied,
     newOccupied,
-    car: {}
+    car: carSnapshot
 };
 const updatedParking = {
     ...parking,
@@ -2920,7 +2931,7 @@ const historyEntry = {
     username,
     previousOccupied,
     newOccupied,
-    car: {}
+    car: session.car || {}
 };
 const updatedParking = {
     ...parking,
@@ -3103,18 +3114,21 @@ app.get(
                 [userId, weekAgo]
             );
             const entries = result.rows.map(row => ({
-                parkingId: String(row.id),
-                parkingName: row.parking_name || 'Без названия',
-                address: row.address || '',
-                action: row.entry.action || 'unknown',
-                timestamp: Number(row.timestamp) || 0,
-                car: {
-                    brand: row.entry.car?.brand || '',
-                    model: row.entry.car?.model || ''
-                },
-                previousOccupied: row.entry.previousOccupied,
-                newOccupied: row.entry.newOccupied
-            }));
+    parkingId: String(row.id),
+    parkingName: row.parking_name || 'Без названия',
+    address: row.address || '',
+    action: row.entry.action || 'unknown',
+    timestamp: Number(row.timestamp) || 0,
+
+    car: {
+        brand: row.entry.car?.brand || '',
+        model: row.entry.car?.model || '',
+        plate: row.entry.car?.plate || ''
+    },
+
+    previousOccupied: row.entry.previousOccupied,
+    newOccupied: row.entry.newOccupied
+}));
             return res.json({
                 success: true,
                 total: result.rows.length
@@ -3167,25 +3181,32 @@ const toTimestampMs = (value) => {
     }
     return 0;
 };
-        // Публичная история: только обезличенные сведения
-        const publicHistory = entries
-            .filter(Boolean)
-            .sort((a, b) =>
-                toTimestampMs(b.timestamp) - toTimestampMs(a.timestamp)
+        // Публичная история: без персональных данных и госномеров
+const publicHistory = entries
+    .filter(Boolean)
+    .sort((a, b) =>
+        toTimestampMs(b.timestamp) - toTimestampMs(a.timestamp)
     )
-            .slice(0, limit)
-            .map(entry => ({
-                action: entry.action || 'unknown',
-                timestamp: toTimestampMs(entry.timestamp),
-                previousOccupied:
-                    Number.isFinite(Number(entry.previousOccupied))
-                        ? Number(entry.previousOccupied)
-                        : null,
-                newOccupied:
-                    Number.isFinite(Number(entry.newOccupied))
-                        ? Number(entry.newOccupied)
-                        : null
-            }));
+    .slice(0, limit)
+    .map(entry => ({
+        action: entry.action || 'unknown',
+        timestamp: toTimestampMs(entry.timestamp),
+
+        previousOccupied:
+            Number.isFinite(Number(entry.previousOccupied))
+                ? Number(entry.previousOccupied)
+                : null,
+
+        newOccupied:
+            Number.isFinite(Number(entry.newOccupied))
+                ? Number(entry.newOccupied)
+                : null,
+
+        car: {
+            brand: String(entry.car?.brand || ''),
+            model: String(entry.car?.model || '')
+        }
+    }));
         return res.json({
             success: true,
             total: entries.filter(Boolean).length,
