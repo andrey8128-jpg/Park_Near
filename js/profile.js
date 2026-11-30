@@ -631,25 +631,59 @@ async function loadUserParkingHistory() {
         container.innerHTML = '<div style="text-align:center;color:var(--red);">Не удалось загрузить историю. Проверьте подключение и попробуйте снова.</div>';
     }
 }
-// ---- Вспомогательная функция для отрисовки одной записи истории ----
+// Компактная запись личной истории
 function renderHistoryEntry(entry) {
-    const date = new Date(entry.timestamp);
-    const dateStr = date.toLocaleString('ru-RU', { day: '2-digit', month: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit' });
-    const actionText = entry.action === 'occupied' ? 'Занял' : 'Освободил';
-    const actionColor = entry.action === 'occupied' ? 'var(--history-occupied)' : 'var(--history-freed)';
-    const carStr = entry.car?.brand
-    ? `${escapeHtml(entry.car.brand)} ${escapeHtml(entry.car.model || '')}`
-    : 'без авто';
+    const date = new Date(Number(entry.timestamp));
+
+    const dateStr = Number.isFinite(date.getTime())
+        ? date.toLocaleString('ru-RU', {
+            day: '2-digit',
+            month: '2-digit',
+            year: 'numeric',
+            hour: '2-digit',
+            minute: '2-digit'
+        })
+        : 'Дата неизвестна';
+
+    const isOccupied = entry.action === 'occupied';
+
+    const actionText = isOccupied ? 'Занял' : 'Освободил';
+
+    const car = entry.car || {};
+
+    const carName = [car.brand, car.model]
+        .filter(Boolean)
+        .map(escapeHtml)
+        .join(' ');
+
+    const carText = carName || 'Автомобиль не указан';
+
+    const plate = car.plate
+        ? ` · ${escapeHtml(car.plate)}`
+        : '';
+
     return `
-        <div style="display: flex; justify-content: space-between; padding: 8px 0; border-bottom: 0.5px solid var(--border-color); font-size: 14px;">
-            <div>
-                <div style="font-weight: 500;">${escapeHtml(entry.parkingName)}</div>
-                <div style="color: var(--text-secondary); font-size: 12px;">${escapeHtml(entry.address)}</div>
+        <div class="pn-user-history-item">
+
+            <div class="pn-user-history-main">
+
+                <div class="pn-user-history-address">
+                    ${escapeHtml(entry.parkingName || 'Парковка')}
+                </div>
+
+                <div class="pn-user-history-action ${isOccupied ? 'occupied' : 'freed'}">
+                    ${actionText}
+                </div>
+
             </div>
-            <div style="text-align: right;">
-                <div style="color: ${actionColor}; font-weight: 600;">${actionText}</div>
-                <div style="color: var(--text-secondary); font-size: 12px;">${carStr}</div>
-                <div style="color: var(--text-secondary); font-size: 11px;">${dateStr}</div>
+
+            <div class="pn-user-history-details">
+
+                <div class="pn-user-history-car">
+                    ${window.pnIcon('car', {size:17})}
+                    <span>${carText}${plate}</span>
+                </div>
+                <time>${dateStr}</time>
             </div>
         </div>
     `;
