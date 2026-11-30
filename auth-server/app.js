@@ -1747,18 +1747,18 @@ app.get('/api/users/me/profile', requireAuth, async (req, res) => {
             });
         }
         const profileData = result.rows[0].data || {};
-        const allowedFields = [
-            'nickname',
-             'car',
-            'cityPreferences',
-            'parkingSettings',
-            'homeAddresses'
+const allowedFields = [
+    'nickname',
+    'car',
+    'cityPreferences',
+    'parkingSettings',
+    'homeAddresses',
+    'stats'
 ];
-        const safeProfile = {};
-
-        for (const field of allowedFields) {
-            if (Object.prototype.hasOwnProperty.call(profileData, field)) {
-                safeProfile[field] = profileData[field];
+const safeProfile = {};
+for (const field of allowedFields) {
+    if (Object.prototype.hasOwnProperty.call(profileData, field)) {
+        safeProfile[field] = profileData[field];
     }
 }
 return res.json({
