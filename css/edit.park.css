@@ -849,3 +849,100 @@
         -webkit-tap-highlight-color: transparent;
     }
 }
+/* =========================================
+   PARK NEAR — КОМПАКТНАЯ ИСТОРИЯ ПАРКОВКИ
+   ========================================= */
+
+#parkingHistoryPreview,
+#parkingHistoryAll {
+    display: flex;
+    flex-direction: column;
+    gap: 0;
+}
+
+#parkingHistoryPreview {
+    padding: 8px 12px;
+}
+
+#parkingHistoryAll {
+    margin-top: 6px;
+    padding: 8px 12px;
+    background: var(--bg-secondary);
+    border: 1px solid var(--card-border);
+    border-radius: 12px;
+    max-height: 320px;
+    overflow-y: auto;
+    -webkit-overflow-scrolling: touch;
+}
+
+.pn-parking-history-item {
+    display: flex;
+    flex-direction: column;
+    gap: 5px;
+    padding: 9px 0;
+    border-bottom: 1px solid var(--border-color);
+}
+
+.pn-parking-history-item:last-child {
+    border-bottom: none;
+}
+
+.pn-parking-history-top,
+.pn-parking-history-bottom {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    min-width: 0;
+}
+
+.pn-parking-history-top strong {
+    font-size: 13px;
+    font-weight: 650;
+}
+
+.pn-parking-history-top strong.occupied {
+    color: var(--history-occupied);
+}
+
+.pn-parking-history-top strong.freed {
+    color: var(--history-freed);
+}
+
+.pn-parking-history-count {
+    flex-shrink: 0;
+    color: var(--text-secondary);
+    font-size: 12px;
+}
+
+.pn-parking-history-car {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    min-width: 0;
+    color: var(--text-secondary);
+    font-size: 12px;
+}
+
+.pn-parking-history-car svg {
+    flex-shrink: 0;
+}
+
+.pn-parking-history-car span {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.pn-parking-history-bottom time {
+    flex-shrink: 0;
+    color: var(--text-secondary);
+    font-size: 11px;
+    white-space: nowrap;
+}
+
+.pn-parking-history-empty {
+    padding: 8px 0;
+    color: var(--text-secondary);
+    font-size: 13px;
+}
