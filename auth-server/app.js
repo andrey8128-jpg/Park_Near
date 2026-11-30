@@ -9,6 +9,63 @@ require('dotenv').config({
 const pool = require('./db');
 const webpush = require('web-push');
 // ============================================
+// ЗАПИСЬ ДНЯ ПОЛЕЗНОЙ АКТИВНОСТИ ПОЛЬЗОВАТЕЛЯ
+// ============================================
+async function recordUserActivity(client, userId) {
+    const today = new Date().toISOString().slice(0, 10);
+    const normalizedUserId = String(userId);
+    // Блокируем запись пользователя до завершения транзакции.
+    const result = await client.query(
+        `SELECT data #> '{stats,activeDates}' AS active_dates
+         FROM users
+         WHERE id = $1
+         FOR UPDATE`,
+        [normalizedUserId]
+    );
+    if (result.rowCount === 0) {
+        throw new Error(
+            `Пользователь ${normalizedUserId} не найден при записи активности`
+        );
+    }
+    const existingDates = Array.isArray(
+        result.rows[0].active_dates
+    )
+        ? result.rows[0].active_dates
+        : [];
+    // Одна дата может присутствовать только один раз.
+    const activeDates = [
+        ...new Set([
+            ...existingDates.filter(
+                date =>
+                    typeof date === 'string' &&
+                    /^\d{4}-\d{2}-\d{2}$/.test(date)
+            ),
+            today
+        ])
+    ]
+        .sort()
+        .slice(-365);
+    await client.query(
+        `UPDATE users
+         SET data = jsonb_set(
+             COALESCE(data, '{}'::jsonb),
+             '{stats}',
+             COALESCE(data->'stats', '{}'::jsonb)
+             || jsonb_build_object(
+                 'activeDates', $2::jsonb,
+                 'lastActive', $3::bigint
+             ),
+             true
+         )
+         WHERE id = $1`,
+        [
+            normalizedUserId,
+            JSON.stringify(activeDates),
+            Date.now()
+        ]
+    );
+}
+// ============================================
 // ПОДГОТОВКА СТРУКТУРЫ POSTGRESQL
 // ============================================
 async function initializeDatabase() {
@@ -1435,20 +1492,26 @@ app.post(
                     error: 'Парковка с таким идентификатором уже существует'
                 });
             }
-            // Отмечаем заявку одобренной
-            await client.query(
-                `UPDATE parking_moderation
-                 SET status = 'approved',
-                     reviewed_by = $2,
-                     review_comment = $3,
-                     reviewed_at = NOW()
-                 WHERE id = $1`,
-                [
-                    moderationId,
-                    req.authUser.id,
-                    comment
-                ]
-            );
+// Засчитываем создание только после публикации парковки.
+await client.query(
+    `UPDATE users
+     SET data = jsonb_set(
+         COALESCE(data, '{}'::jsonb),
+         '{stats}',
+         COALESCE(data->'stats', '{}'::jsonb)
+         || jsonb_build_object(
+             'parkingsCreated',
+             COALESCE(
+                 (data #>> '{stats,parkingsCreated}')::integer,
+                 0
+             ) + 1
+         ),
+         true
+     )
+     WHERE id = $1`,
+    [moderation.user_id]
+);
+await recordUserActivity(client, moderation.user_id);
             await client.query('COMMIT');
             await sendPushToUser(moderation.user_id, {
                title: 'Park Near',
@@ -2644,29 +2707,6 @@ const xpEventResult = await client.query(
 
 const parkingXpAwarded = xpEventResult.rows.length > 0;
 
-if (parkingXpAwarded) {
-    await client.query(
-        `UPDATE users
-         SET data = jsonb_set(
-             COALESCE(data, '{}'::jsonb),
-             '{stats}',
-             COALESCE(data->'stats', '{}'::jsonb)
-             || jsonb_build_object(
-                 'parkingSessionsCompleted',
-                 COALESCE(
-                     NULLIF(
-                         data #>> '{stats,parkingSessionsCompleted}',
-                         ''
-                     )::integer,
-                     0
-                 ) + 1
-             ),
-             true
-         )
-         WHERE id = $1`,
-        [userId]
-    );
-}
 const occupancyAfter = await getParkingOccupancyBreakdown(
     client,
     parkingId,
@@ -3241,6 +3281,10 @@ app.post('/api/parkings/:id/confirm', requireAuth, confirmRateLimiter, async (re
                 error: 'Автор парковки не найден'
             });
         }
+        
+// Активность записываем тому,
+// кто действительно подтвердил парковку.
+await recordUserActivity(client, userId);
         await client.query('COMMIT');
         return res.json({
             success: true,
@@ -3784,6 +3828,11 @@ if (totalSpots < occupancy.totalOccupied) {
              WHERE id = $1`,
             [req.authUser.id]
         );
+        // Засчитываем день активности автора.
+await recordUserActivity(
+    client,
+    req.authUser.id
+);
         await client.query('COMMIT');
         res.json({
             success: true,
@@ -3902,6 +3951,88 @@ app.patch('/api/parkings/:id', requireAuth, requireRegisteredUser, parkingManage
              RETURNING data`,
             [req.params.id, JSON.stringify(updates)]
         );
+        
+// Учитываем частичное редактирование.
+await client.query(
+    `UPDATE users
+     SET data = jsonb_set(
+         COALESCE(data, '{}'::jsonb),
+         '{stats}',
+         COALESCE(data->'stats', '{}'::jsonb)
+         || jsonb_build_object(
+             'parkingsUpdated',
+             COALESCE(
+                 (data #>> '{stats,parkingsUpdated}')::integer,
+                 0
+             ) + 1
+         ),
+         true
+     )
+     WHERE id = $1`,
+    [req.authUser.id]
+);
+
+await recordUserActivity(client, req.authUser.id);
+```
+
+Теперь оба типа редактирования будут учитываться одинаково.
+
+## 5. Исправляем завершение парковки
+
+Это важный участок.
+
+Найди обработчик:
+
+```javascript
+app.delete(
+    '/api/parking-sessions/active/:parkingId',
+```
+
+В нём уже есть код, который меняет:
+
+```javascript
+active: false,
+endedAt
+```
+
+Ниже найди запрос, который обновляет сессию:
+
+```javascript
+await client.query(
+    `UPDATE parking_sessions
+     SET data = $2::jsonb
+     WHERE id = $1`,
+    [
+        sessionRow.id,
+        JSON.stringify(updatedSession)
+    ]
+);
+```
+
+**Сразу после него добавь:**
+
+<CodeBlock language="javascript" editable>
+// Засчитываем именно завершённую парковочную сессию.
+await client.query(
+    `UPDATE users
+     SET data = jsonb_set(
+         COALESCE(data, '{}'::jsonb),
+         '{stats}',
+         COALESCE(data->'stats', '{}'::jsonb)
+         || jsonb_build_object(
+             'parkingSessionsCompleted',
+             COALESCE(
+                 (data #>> '{stats,parkingSessionsCompleted}')::integer,
+                 0
+             ) + 1
+         ),
+         true
+     )
+     WHERE id = $1`,
+    [userId]
+);
+// Завершение парковки считается полезной активностью.
+await recordUserActivity(client, userId);
         await client.query('COMMIT');
         transactionStarted = false;
         return res.json({
