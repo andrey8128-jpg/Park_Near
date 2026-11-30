@@ -252,7 +252,10 @@ function openAddPanelWithPolygon(coordinates, sizeCheck, restoreData = null) {
         }
         panel.classList.add('active');
         document.getElementById('panelTitle').textContent = 'Новая парковка';
-        const suggestedSpots = calculateParkingSpots(coordinates);
+        const suggestedSpots = calculateParkingSpots(
+    coordinates,
+    'lot'
+);
         const spotsPlaceholder = suggestedSpots > 0 ? `Например: ${suggestedSpots}` : 'Например: 10';
         panelContent.innerHTML = `
             <div class="form-group">
@@ -283,13 +286,46 @@ function openAddPanelWithPolygon(coordinates, sizeCheck, restoreData = null) {
                 <label>Номер дома</label>
                 <input type="text" id="parkHouseNumber" class="input-field" placeholder="15">
             </div>
-            <div class="form-group">
-                <label>Количество парковочных мест *</label>
-                <input type="number" id="parkSpots" class="input-field" placeholder="${spotsPlaceholder}" min="1" max="500">
-                <small style="color:var(--text-secondary); font-size:12px; display:block; margin-top:4px;">
-                    Автоматически рассчитано по площади зоны (можно изменить)
-                </small>
-            </div>
+           
+<div class="form-group">
+    <label>Тип парковочной зоны</label>
+
+    <select id="parkLayoutType" class="input-field">
+        <option value="lot" selected>
+            Отдельная парковочная площадка
+        </option>
+        <option value="yard">
+            Парковка во дворе
+        </option>
+        <option value="street">
+            Парковка вдоль улицы
+        </option>
+    </select>
+
+    <small style="color:var(--text-secondary); font-size:12px;">
+        Тип зоны влияет на автоматический расчёт вместимости
+    </small>
+</div>
+
+<div class="form-group">
+    <label>Количество парковочных мест *</label>
+
+    <input
+        type="number"
+        id="parkSpots"
+        class="input-field"
+        value="${suggestedSpots || ''}"
+        placeholder="${spotsPlaceholder}"
+        min="1"
+        max="500"
+    >
+    <small
+        id="parkingEstimateHint"
+        style="color:var(--text-secondary); font-size:12px; display:block; margin-top:4px;"
+    >
+        Предварительная оценка. Количество можно изменить вручную.
+    </small>
+</div>
             ${pendingOperation ? `
     <div class="form-group" style="padding:12px; border-radius:10px; background:var(--card-bg);">
         <strong>Найдена незавершённая парковка</strong>
@@ -321,8 +357,34 @@ function openAddPanelWithPolygon(coordinates, sizeCheck, restoreData = null) {
         `;
         setTimeout(() => {
     initMiniMap(coordinates);
+    const layoutInput = document.getElementById('parkLayoutType');
+    const spotsInput = document.getElementById('parkSpots');
+    const estimateHint = document.getElementById('parkingEstimateHint');
+    let manuallyChanged = false;
+    // Запоминаем, если пользователь сам изменил количество.
+    if (spotsInput) {
+        spotsInput.addEventListener('input', () => {
+            manuallyChanged = true;
+        });
+    }
+    // При изменении типа пересчитываем вместимость.
+    if (layoutInput) {
+        layoutInput.addEventListener('change', () => {
+            if (manuallyChanged || !spotsInput) {
+                return;
+            }
+            const estimated = calculateParkingSpots(
+                coordinates,
+                layoutInput.value
+            );
+            spotsInput.value = estimated > 0 ? estimated : '';
+            if (estimateHint) {
+                estimateHint.textContent =
+                    `Предварительно рассчитано: ${estimated} мест. Можно изменить вручную.`;
+            }
+        });
+    }
     if (pendingOperation) return;
-
     // Восстанавливаем сохранённые значения формы.
     if (restoreData) {
         const streetTypeInput = document.getElementById('parkStreetType');
