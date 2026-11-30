@@ -107,6 +107,81 @@ const loadProfileData = async () => {
         const favoritesCount = favorites.length;
         const activeDates = Array.isArray(stats.activeDates) ? stats.activeDates : [];
         const parkingSessionsCompleted = Number(stats.parkingSessionsCompleted || 0);
+// ===== АКТИВНОСТЬ ПО ДНЯМ =====
+// Преобразуем дату в формат YYYY-MM-DD
+const getActivityDateKey = (date) => {
+    if (typeof date === 'string') {
+        return date.slice(0, 10);
+    }
+    const d = new Date(date);
+    if (Number.isNaN(d.getTime())) return '';
+    const year = d.getFullYear();
+    const month = String(d.getMonth() + 1).padStart(2, '0');
+    const day = String(d.getDate()).padStart(2, '0');
+    return `${year}-${month}-${day}`;
+};
+// Список дат активности пользователя
+const activeDateSet = new Set(
+    activeDates
+        .map(getActivityDateKey)
+        .filter(Boolean)
+);
+// Сегодняшняя дата по локальному времени устройства
+const today = new Date();
+today.setHours(0, 0, 0, 0);
+const getLocalDateKey = (date) => {
+    const year = date.getFullYear();
+    const month = String(date.getMonth() + 1).padStart(2, '0');
+    const day = String(date.getDate()).padStart(2, '0');
+
+    return `${year}-${month}-${day}`;
+};
+const todayKey = getLocalDateKey(today);
+// Находим понедельник текущей недели
+const weekStart = new Date(today);
+const dayOfWeek = (today.getDay() + 6) % 7;
+weekStart.setDate(today.getDate() - dayOfWeek);
+// Формируем дни недели
+const weekDayNames = [
+    'Пн', 'Вт', 'Ср', 'Чт', 'Пт', 'Сб', 'Вс'
+];
+const activityWeekHtml = weekDayNames.map((dayName, index) => {
+    const date = new Date(weekStart);
+    date.setDate(weekStart.getDate() + index);
+    const dateKey = getLocalDateKey(date);
+    const isActive = activeDateSet.has(dateKey);
+    const isToday = dateKey === todayKey;
+    return `
+        <div class="pn-profile-activity-day
+            ${isActive ? 'is-active' : ''}
+            ${isToday ? 'is-today' : ''}"
+            aria-label="${dayName}: ${isActive ? 'активность была' : 'активности не было'}">
+
+            <span class="pn-profile-activity-day-name">
+                ${dayName}
+            </span>
+
+            <span class="pn-profile-activity-mark">
+                ${isActive ? '✓' : '○'}
+            </span>
+        </div>
+    `;
+}).join('');
+// Рассчитываем текущую серию дней подряд.
+// Если сегодня ещё не было активности,
+// учитываем серию до вчерашнего дня.
+let streak = 0;
+const streakDate = new Date(today);
+if (!activeDateSet.has(todayKey)) {
+    streakDate.setDate(streakDate.getDate() - 1);
+}
+while (activeDateSet.has(getLocalDateKey(streakDate))) {
+    streak++;
+    streakDate.setDate(streakDate.getDate() - 1);
+}
+const streakLabel = streak === 0
+    ? 'Начни сегодня'
+    : `${streak} ${streak === 1 ? 'день' : streak < 5 ? 'дня' : 'дней'} подряд`;
            const score =
     created * 25 +
     updated * 5 +
@@ -228,6 +303,22 @@ const loadProfileData = async () => {
                 : `Следующий уровень: ${nextLevel.xp} XP`
         }
     </div>
+<!-- АКТИВНОСТЬ ПО ДНЯМ -->
+<div class="pn-profile-activity">
+    <div class="pn-profile-activity-header">
+        <div class="pn-profile-activity-title">
+            ${window.pnIcon('calendar-days', {size:20})}
+            <strong>Активность по дням</strong>
+        </div>
+        <div class="pn-profile-streak">
+            <span>🔥</span>
+            <span>${streakLabel}</span>
+        </div>
+    </div>
+    <div class="pn-profile-activity-week">
+        ${activityWeekHtml}
+    </div>
+</div>
     <div class="pn-profile-stats pn-profile-progress-stats">
         <div>
             <strong>${created}</strong>
@@ -244,10 +335,6 @@ const loadProfileData = async () => {
         <div>
             <strong>${favoritesCount}</strong>
             <span>Избранное</span>
-        </div>
-        <div>
-            <strong>${activeDates.length}</strong>
-            <span>Дней активности</span>
         </div>
         <div>
             <strong>${parkingSessionsCompleted}</strong>
