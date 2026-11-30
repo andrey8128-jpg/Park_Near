@@ -1836,3 +1836,73 @@
         font-size: 12px;
     }
 }
+/* =========================================
+   PARK NEAR — КОМПАКТНАЯ ИСТОРИЯ ПРОФИЛЯ
+   ========================================= */
+
+.pn-user-history-item {
+    display: flex;
+    flex-direction: column;
+    gap: 5px;
+    padding: 10px 0;
+    border-bottom: 1px solid var(--border-color);
+}
+
+.pn-user-history-main,
+.pn-user-history-details {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    min-width: 0;
+}
+
+.pn-user-history-address {
+    min-width: 0;
+    font-size: 14px;
+    font-weight: 600;
+    color: var(--text-primary);
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.pn-user-history-action {
+    flex-shrink: 0;
+    font-size: 13px;
+    font-weight: 650;
+}
+
+.pn-user-history-action.occupied {
+    color: var(--history-occupied);
+}
+
+.pn-user-history-action.freed {
+    color: var(--history-freed);
+}
+
+.pn-user-history-car {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    min-width: 0;
+    color: var(--text-secondary);
+    font-size: 12px;
+}
+
+.pn-user-history-car svg {
+    flex-shrink: 0;
+}
+
+.pn-user-history-car span {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.pn-user-history-details time {
+    flex-shrink: 0;
+    color: var(--text-secondary);
+    font-size: 11px;
+    white-space: nowrap;
+}
