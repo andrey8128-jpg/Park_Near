@@ -641,62 +641,109 @@ function calculateParkingSpots(coordinates, layoutType = 'lot') {
     if (!Array.isArray(coordinates) || coordinates.length < 4) {
         return 0;
     }
+    // Переводим координаты в локальную метрическую систему.
+    const firstLat = Number(coordinates[0][0]);
+    const firstLng = Number(coordinates[0][1]);
+    if (!Number.isFinite(firstLat) || !Number.isFinite(firstLng)) {
+        return 0;
+    }
+    const points = coordinates
+        .filter(point =>
+            Array.isArray(point) &&
+            Number.isFinite(Number(point[0])) &&
+            Number.isFinite(Number(point[1]))
+        )
+        .map(point => ({
+            x: (Number(point[1]) - firstLng) *
+                111320 * Math.cos(firstLat * Math.PI / 180),
+            y: (Number(point[0]) - firstLat) * 111320
+        }));
+    // Удаляем повтор последней точки, если контур замкнут координатой.
+    if (points.length > 3) {
+        const first = points[0];
+        const last = points[points.length - 1];
+        if (
+            Math.hypot(first.x - last.x, first.y - last.y) < 0.01
+        ) {
+            points.pop();
+        }
+    }
+    if (points.length < 3) return 0;
     const area = calculatePolygonArea(coordinates);
     if (!Number.isFinite(area) || area <= 0) {
+        return 0;
+    }
+    // Центр полигона.
+    const center = points.reduce(
+        (result, point) => ({
+            x: result.x + point.x / points.length,
+            y: result.y + point.y / points.length
+        }),
+        { x: 0, y: 0 }
+    );
+    // Анализируем ориентацию всего полигона методом главных компонент.
+    let xx = 0;
+    let yy = 0;
+    let xy = 0;
+    for (const point of points) {
+        const dx = point.x - center.x;
+        const dy = point.y - center.y;
+        xx += dx * dx;
+        yy += dy * dy;
+        xy += dx * dy;
+    }
+    const angle = 0.5 * Math.atan2(2 * xy, xx - yy);
+    const axisX = Math.cos(angle);
+    const axisY = Math.sin(angle);
+    // Проецируем все точки на главную ось и поперечную ось.
+    const along = [];
+    const across = [];
+    for (const point of points) {
+        const dx = point.x - center.x;
+        const dy = point.y - center.y;
+        along.push(dx * axisX + dy * axisY);
+        across.push(-dx * axisY + dy * axisX);
+    }
+    const length =
+        Math.max(...along) - Math.min(...along);
+    const depth =
+        Math.max(...across) - Math.min(...across);
+    if (length <= 0 || depth <= 0) {
         return 0;
     }
     const settings = getUserParkingSettings() || {};
     const spotArea = Number(settings.spotArea) > 0
         ? Number(settings.spotArea)
         : 12.5;
-    // Перевод координат в локальные метры.
-    const firstLat = Number(coordinates[0][0]);
-    const firstLng = Number(coordinates[0][1]);
-    const points = coordinates.map(point => {
-        const lat = Number(point[0]);
-        const lng = Number(point[1]);
-        return {
-            x: (lng - firstLng) *
-                111320 * Math.cos(firstLat * Math.PI / 180),
-            y: (lat - firstLat) * 111320
-        };
-    });
-    // Ищем самую длинную сторону полигона.
-    let longestEdge = 0;
-    for (let i = 0; i < points.length; i++) {
-        const next = (i + 1) % points.length;
-        const dx = points[next].x - points[i].x;
-        const dy = points[next].y - points[i].y;
-        const length = Math.hypot(dx, dy);
-        longestEdge = Math.max(longestEdge, length);
-    }
-    if (longestEdge <= 0) {
-        return 0;
-    }
-    // Средняя глубина участка относительно длинной стороны.
-    const averageDepth = area / longestEdge;
     let spots = 0;
     switch (layoutType) {
-        // Уличная парковка: один ряд вдоль улицы.
+        // Параллельная парковка вдоль улицы.
         case 'street': {
-            if (averageDepth < 2.2) {
-                return 0;
-            }
-            // Ориентировочно 6 метров на один автомобиль.
-            spots = Math.floor(longestEdge / 6);
+            if (depth < 2.2) return 0;
+            const metersPerSpot = 6;
+            spots = Math.floor(length / metersPerSpot);
             break;
         }
-        // Парковка во дворе: учитываем проезды и маневрирование.
+        // Диагональная парковка под углом.
+        case 'angled': {
+            // Для диагональных мест требуется глубина
+            // примерно 5.3 м при угле около 45 градусов.
+            if (depth < 5.0) return 0;
+            // Ширина места 2.5 м, угол 45 градусов.
+            // Проекция одного места вдоль ряда ≈ 3.54 м.
+            const metersPerSpot = 3.6;
+            spots = Math.floor(length / metersPerSpot);
+            break;
+        }
+        // Парковка во дворе.
         case 'yard': {
-            const areaPerSpot = spotArea * 2.4;
-            spots = Math.floor(area / areaPerSpot);
+            spots = Math.floor(area / (spotArea * 2.4));
             break;
         }
-        // Отдельная парковочная площадка.
+        // Отдельная площадка.
         case 'lot':
         default: {
-            const areaPerSpot = spotArea * 2;
-            spots = Math.floor(area / areaPerSpot);
+            spots = Math.floor(area / (spotArea * 2));
             break;
         }
     }
