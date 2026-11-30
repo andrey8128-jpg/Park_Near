@@ -199,14 +199,15 @@ body.dark-theme {
     --status-full: #F0787C;
     --status-unknown: #A5B4BC;
 }
-
-/* ===== ЕДИНЫЙ ПОЛНОЭКРАННЫЙ VIEWPORT PARK NEAR ===== */
+/* ===== ЕДИНЫЙ АДАПТИВНЫЙ VIEWPORT PARK NEAR ===== */
 :root {
-    --pn-viewport-height: var(--app-height, 100vh);
+    /* Резерв для старых браузеров */
+    --pn-viewport-height: 100vh;
 }
+/* Современные браузеры Android и iOS */
 @supports (height: 100dvh) {
     :root {
-        --pn-viewport-height: var(--app-height, 100dvh);
+        --pn-viewport-height: 100dvh;
     }
 }
 html {
