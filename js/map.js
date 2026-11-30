@@ -71,6 +71,51 @@ function startParkingOccupancyRefresh() {
         });
     }
 }
+// Автоматическая синхронизация парковок с сервером
+function startParkingDataAutoRefresh() {
+    // Защита от создания нескольких таймеров
+    if (window.parkNearDataRefreshTimer) {
+        clearInterval(window.parkNearDataRefreshTimer);
+    }
+    async function refreshParkings() {
+        // Не выполняем запросы без интернета
+        if (!navigator.onLine) return;
+        // Не обновляем карту, если вкладка скрыта
+        if (document.hidden) return;
+        // Не запускаем новый запрос, пока предыдущий не завершился
+        if (parkingsLoadPromise) return;
+        try {
+            await loadAllParkings(currentCity || '', true);
+            console.log(
+                'Автоматическое обновление парковок выполнено'
+            );
+        } catch (error) {
+            console.warn(
+                'Не удалось автоматически обновить парковки:',
+                error
+            );
+        }
+    }
+    // Обновление каждые 30 секунд
+    window.parkNearDataRefreshTimer = setInterval(
+        refreshParkings,
+        30 * 1000
+    );
+    // Обновляем данные при возвращении во вкладку
+    if (!window.parkNearDataVisibilityHandler) {
+        window.parkNearDataVisibilityHandler = true;
+        document.addEventListener('visibilitychange', () => {
+            if (!document.hidden) {
+                refreshParkings();
+            }
+        });
+    }
+    // Обновляем данные после восстановления интернета
+    if (!window.parkNearDataOnlineHandler) {
+        window.parkNearDataOnlineHandler = true;
+        window.addEventListener('online', refreshParkings);
+    }
+}
 function initMap() {
     console.log('▶️ initMap вызвана');
     const mapContainer = document.getElementById('map');
