@@ -1742,3 +1742,97 @@
         font-size: 22px;
     }
 }
+/* =========================================
+   АКТИВНОСТЬ ПО ДНЯМ В ПРОФИЛЕ
+   ========================================= */
+.pn-profile-activity {
+    margin-top: 18px;
+    padding-top: 16px;
+    border-top: 1px solid var(--border-color);
+}
+.pn-profile-activity-header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    margin-bottom: 14px;
+    flex-wrap: wrap;
+}
+.pn-profile-activity-title {
+    display: flex;
+    align-items: center;
+    gap: 9px;
+    color: var(--text-primary);
+    font-size: 15px;
+}
+.pn-profile-activity-title svg {
+    flex-shrink: 0;
+}
+.pn-profile-streak {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    color: var(--text-primary);
+    font-size: 13px;
+    font-weight: 600;
+    white-space: nowrap;
+}
+.pn-profile-activity-week {
+    display: grid;
+    grid-template-columns: repeat(7, minmax(0, 1fr));
+    gap: 6px;
+}
+.pn-profile-activity-day {
+    min-width: 0;
+    min-height: 72px;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 6px;
+    background: var(--bg-secondary);
+    border: 1px solid var(--border-color);
+    border-radius: 14px;
+    color: var(--text-secondary);
+    transition:
+        background 0.2s ease,
+        border-color 0.2s ease;
+}
+.pn-profile-activity-day-name {
+    font-size: 13px;
+    font-weight: 600;
+}
+.pn-profile-activity-mark {
+    font-size: 23px;
+    line-height: 1;
+    font-weight: 700;
+}
+.pn-profile-activity-day.is-active {
+    background: rgba(22, 163, 74, 0.16);
+    border: 2px solid #16A34A;
+    color: #22C55E;
+}
+.pn-profile-activity-day.is-today:not(.is-active) {
+    border-color: var(--brand);
+}
+@media (max-width: 380px) {
+    .pn-profile-activity-week {
+        gap: 4px;
+    }
+    .pn-profile-activity-day {
+        min-height: 64px;
+        border-radius: 11px;
+    }
+    .pn-profile-activity-day-name {
+        font-size: 11px;
+    }
+    .pn-profile-activity-mark {
+        font-size: 20px;
+    }
+    .pn-profile-activity-title {
+        font-size: 13px;
+    }
+    .pn-profile-streak {
+        font-size: 12px;
+    }
+}
