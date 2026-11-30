@@ -2941,6 +2941,28 @@ const updatedParking = {
                     JSON.stringify(updatedParking)
                 ]
             );
+            
+await client.query(
+    `UPDATE users
+     SET data = jsonb_set(
+         COALESCE(data, '{}'::jsonb),
+         '{stats}',
+         COALESCE(data->'stats', '{}'::jsonb)
+         || jsonb_build_object(
+             'parkingSessionsCompleted',
+             COALESCE(
+                 (data #>> '{stats,parkingSessionsCompleted}')::integer,
+                 0
+             ) + 1
+         ),
+         true
+     )
+     WHERE id = $1`,
+    [userId]
+);
+
+await recordUserActivity(client, userId);
+
             await client.query('COMMIT');
             return res.json({
                 success: true,
