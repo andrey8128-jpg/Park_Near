@@ -3995,66 +3995,7 @@ await client.query(
 );
 
 await recordUserActivity(client, req.authUser.id);
-```
 
-Теперь оба типа редактирования будут учитываться одинаково.
-
-## 5. Исправляем завершение парковки
-
-Это важный участок.
-
-Найди обработчик:
-
-```javascript
-app.delete(
-    '/api/parking-sessions/active/:parkingId',
-```
-
-В нём уже есть код, который меняет:
-
-```javascript
-active: false,
-endedAt
-```
-
-Ниже найди запрос, который обновляет сессию:
-
-```javascript
-await client.query(
-    `UPDATE parking_sessions
-     SET data = $2::jsonb
-     WHERE id = $1`,
-    [
-        sessionRow.id,
-        JSON.stringify(updatedSession)
-    ]
-);
-```
-
-**Сразу после него добавь:**
-
-<CodeBlock language="javascript" editable>
-// Засчитываем именно завершённую парковочную сессию.
-await client.query(
-    `UPDATE users
-     SET data = jsonb_set(
-         COALESCE(data, '{}'::jsonb),
-         '{stats}',
-         COALESCE(data->'stats', '{}'::jsonb)
-         || jsonb_build_object(
-             'parkingSessionsCompleted',
-             COALESCE(
-                 (data #>> '{stats,parkingSessionsCompleted}')::integer,
-                 0
-             ) + 1
-         ),
-         true
-     )
-     WHERE id = $1`,
-    [userId]
-);
-// Завершение парковки считается полезной активностью.
-await recordUserActivity(client, userId);
         await client.query('COMMIT');
         transactionStarted = false;
         return res.json({
