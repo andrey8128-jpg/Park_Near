@@ -5211,6 +5211,14 @@ if (!map) {
     }
    // Инициализация обновления данных
 initPullToRefresh();
+    // Автоматическая синхронизация парковок каждые 30 секунд.
+if (typeof window.startParkingDataAutoRefresh === 'function') {
+    window.startParkingDataAutoRefresh();
+} else {
+    console.error(
+        'Функция автоматического обновления парковок не найдена'
+    );
+}
 if (currentUser) {
     showPanel('home');
 } else {
