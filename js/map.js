@@ -1231,6 +1231,10 @@ function showParkingsForCity(city) {
  function loadAllParkingsNoFilter() {
     return loadAllParkings('', true);
 }
-// Делаем загрузчик парковок доступным для app.js.
+
+// Делаем функции загрузки парковок доступными для app.js.
 window.loadAllParkings = loadAllParkings;
 window.loadAllParkingsNoFilter = loadAllParkingsNoFilter;
+
+// Делаем доступной функцию автоматического обновления.
+window.startParkingDataAutoRefresh = startParkingDataAutoRefresh;
