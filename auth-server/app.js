@@ -4187,6 +4187,11 @@ if (
     });
 }
 const now = Date.now();
+const username =
+    req.authUser.nickname ||
+    req.authUser.firstName ||
+    req.authUser.username ||
+    'Пользователь';
 const userProfileResult = await client.query(
     'SELECT data FROM users WHERE id = $1',
     [String(req.authUser.id)]
