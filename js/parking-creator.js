@@ -168,14 +168,20 @@ newParkingCoords = coordinates.map(c => [
         addBtn.textContent = '+';
     }
     isDrawingMode = false;
-const spots = calculateParkingSpots(newParkingCoords);
+const spots = calculateParkingSpots(
+    newParkingCoords,
+    'angled'
+);
 if (spots > 0) {
     showToast(
-        `🚗 Примерно ${spots} машино-мест в этой зоне`,
+        `🚗 Предварительно помещается около ${spots} мест`,
         3000
     );
 } else {
-    showToast('⚠️ Зона слишком мала для парковки', 2000);
+    showToast(
+        '⚠️ Не удалось определить вместимость зоны',
+        2500
+    );
 }
     openParkingForm();
 }
@@ -254,7 +260,7 @@ function openAddPanelWithPolygon(coordinates, sizeCheck, restoreData = null) {
         document.getElementById('panelTitle').textContent = 'Новая парковка';
         const suggestedSpots = calculateParkingSpots(
     coordinates,
-    'street'
+    'angled'
 );
         const spotsPlaceholder = suggestedSpots > 0 ? `Например: ${suggestedSpots}` : 'Например: 10';
         panelContent.innerHTML = `
@@ -289,19 +295,20 @@ function openAddPanelWithPolygon(coordinates, sizeCheck, restoreData = null) {
            
 <div class="form-group">
     <label>Тип парковочной зоны</label>
-
-   <select id="parkLayoutType" class="input-field">
+<select id="parkLayoutType" class="input-field">
     <option value="lot">
         Отдельная парковочная площадка
     </option>
     <option value="yard">
         Парковка во дворе
     </option>
-    <option value="street" selected>
-        Парковка вдоль улицы
+    <option value="street">
+        Параллельно улице
+    </option>
+    <option value="angled" selected>
+        Диагональная парковка
     </option>
 </select>
-
     <small style="color:var(--text-secondary); font-size:12px;">
         Тип зоны влияет на автоматический расчёт вместимости
     </small>
