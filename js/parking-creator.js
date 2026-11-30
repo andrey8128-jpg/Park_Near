@@ -170,7 +170,7 @@ newParkingCoords = coordinates.map(c => [
     isDrawingMode = false;
 const spots = calculateParkingSpots(
     newParkingCoords,
-    'angled'
+    'perpendicular'
 );
 if (spots > 0) {
     showToast(
@@ -258,10 +258,10 @@ function openAddPanelWithPolygon(coordinates, sizeCheck, restoreData = null) {
         }
         panel.classList.add('active');
         document.getElementById('panelTitle').textContent = 'Новая парковка';
-        const suggestedSpots = calculateParkingSpots(
-    coordinates,
-    'angled'
-);
+       const suggestedSpots = calculateParkingSpots(
+        coordinates,
+        'perpendicular'
+        );
         const spotsPlaceholder = suggestedSpots > 0 ? `Например: ${suggestedSpots}` : 'Например: 10';
         panelContent.innerHTML = `
             <div class="form-group">
@@ -305,8 +305,11 @@ function openAddPanelWithPolygon(coordinates, sizeCheck, restoreData = null) {
     <option value="street">
         Параллельно улице
     </option>
-    <option value="angled" selected>
+    <option value="angled">
         Диагональная парковка
+    </option>
+    <option value="perpendicular" selected>
+        Перпендикулярная парковка
     </option>
 </select>
     <small style="color:var(--text-secondary); font-size:12px;">
