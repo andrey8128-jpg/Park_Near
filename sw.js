@@ -63,7 +63,13 @@ self.addEventListener('fetch', event => {
     if (request.method !== 'GET' || url.origin !== self.location.origin) {
         return;
     }
-
+// Проверка версии всегда выполняется через сеть
+if (url.pathname.endsWith('/version.json')) {
+    event.respondWith(
+        fetch(request, { cache: 'no-store' })
+    );
+    return;
+}
     if (request.mode === 'navigate') {
         event.respondWith(
             fetch(request)
@@ -90,10 +96,24 @@ self.addEventListener('fetch', event => {
     const isAppFile = /\.(css|js|png|jpg|jpeg|svg|webp|woff2?|json)$/i.test(url.pathname);
     if (isAppFile) {
         event.respondWith(
-            caches.match(request).then(cached => {
-                if (cached) return cached;
+            (async () => {
+    try {
+        const response = await fetch(
+            request,
+            { cache: 'no-store' }
+        );
 
-                return fetch(request).then(response => {
+        if (response.ok && response.type !== 'opaque') {
+            const cache = await caches.open(CACHE_NAME);
+            await cache.put(request, response.clone());
+        }
+
+        return response;
+    } catch (error) {
+        const cached = await caches.match(request);
+        return cached || Response.error();
+    }
+})()
                     if (response.ok) {
                         const copy = response.clone();
                         caches.open(CACHE_NAME).then(cache => {
