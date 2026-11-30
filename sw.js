@@ -1,4 +1,4 @@
-const CACHE_NAME = 'parknear-shell-v89';
+const CACHE_NAME = 'parknear-shell-v90';
 const BASE_PATH = new URL('.', self.location.href).pathname;
 const DEFAULT_ICON = `${BASE_PATH}assets/images/logo.png`;
 
@@ -94,38 +94,26 @@ if (url.pathname.endsWith('/version.json')) {
         return;
     }
     const isAppFile = /\.(css|js|png|jpg|jpeg|svg|webp|woff2?|json)$/i.test(url.pathname);
-    if (isAppFile) {
-        event.respondWith(
-            (async () => {
-    try {
-        const response = await fetch(
-            request,
-            { cache: 'no-store' }
-        );
-
-        if (response.ok && response.type !== 'opaque') {
-            const cache = await caches.open(CACHE_NAME);
-            await cache.put(request, response.clone());
-        }
-
-        return response;
-    } catch (error) {
-        const cached = await caches.match(request);
-        return cached || Response.error();
-    }
-})()
-                    if (response.ok) {
-                        const copy = response.clone();
-                        caches.open(CACHE_NAME).then(cache => {
-                            cache.put(request, copy);
-                        });
-                    }
-                    return response;
+if (isAppFile) {
+    event.respondWith(
+        (async () => {
+            try {
+                const response = await fetch(request, {
+                    cache: 'no-store'
                 });
-            })
-        );
-    }
-});
+                if (response.ok && response.type !== 'opaque') {
+                    const cache = await caches.open(CACHE_NAME);
+                    await cache.put(request, response.clone());
+                }
+                return response;
+            } catch (error) {
+                const cached = await caches.match(request);
+                return cached || Response.error();
+            }
+        })()
+    );
+    return;
+}
 // Получение push-уведомления
 self.addEventListener('push', event => {
     if (!event.data) return;
