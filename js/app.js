@@ -1367,33 +1367,76 @@ async function getAddressByCoordinates(lat, lng) {
         const geo = result.geoObjects.get(0);
         if (!geo) return null;
         const address = geo.getAddressLine?.() || '';
-        const localities = typeof geo.getLocalities === 'function' ? geo.getLocalities() : [];
-        const areas = typeof geo.getAdministrativeAreas === 'function' ? geo.getAdministrativeAreas() : [];
-        let city = localities?.[localities.length - 1] || '';
-        let region = areas?.[areas.length - 1] || '';
-        let street = '';
-        let houseNumber = '';
-        const meta = geo.properties.get('metaDataProperty.GeocoderMetaData');
-        const components = meta?.Address?.Components || [];
-        components.forEach(component => {
-            const kind = component.kind;
-            const name = String(component.name || '').trim();
-            if (!name) return;
-            if (!city && (kind === 'locality' || kind === 'area')) city = name;
-            if (!region && (kind === 'province' || kind === 'region')) region = name;
-            if (!street && kind === 'street') street = name;
-            if (!houseNumber && kind === 'house') houseNumber = name;
-        });
-        if ((!city || !region || !street || !houseNumber) && address && typeof parseAddress === 'function') {
-            try {
-                const parsed = parseAddress(address) || {};
-                if (!city) city = String(parsed.city || '').trim();
-                if (!region) region = String(parsed.region || '').trim();
-                if (!street) street = String(parsed.street || '').trim();
-                if (!houseNumber) houseNumber = String(parsed.houseNumber || '').trim();
-            } catch (e) {}
+const meta = geo.properties.get(
+    'metaDataProperty.GeocoderMetaData'
+);
+const components = meta?.Address?.Components || [];
+let city = '';
+let region = '';
+let street = '';
+let houseNumber = '';
+// Сначала извлекаем населённый пункт из компонентов геокодера.
+for (const component of components) {
+    const kind = String(component.kind || '').toLowerCase();
+    const name = String(component.name || '').trim();
+    if (!name) continue;
+    if (!city && kind === 'locality') {
+        city = name;
+    }
+    if (
+        !region &&
+        ['province', 'region'].includes(kind)
+    ) {
+        region = name;
+    }
+    if (!street && kind === 'street') {
+        street = name;
+    }
+    if (!houseNumber && kind === 'house') {
+        houseNumber = name;
+    }
+}
+// Дополнительный источник города из Яндекс Геокодера.
+if (!city && typeof geo.getLocalities === 'function') {
+    const localities = geo.getLocalities() || [];
+    if (localities.length > 0) {
+        city = String(localities[0] || '').trim();
+    }
+}
+// Используем разбор полного адреса только как дополнительный источник.
+if (
+    (!city || !region || !street || !houseNumber) &&
+    address &&
+    typeof parseAddress === 'function'
+) {
+    try {
+        const parsed = parseAddress(address) || {};
+        if (!city) city = String(parsed.city || '').trim();
+        if (!region) region = String(parsed.region || '').trim();
+        if (!street) street = String(parsed.street || '').trim();
+        if (!houseNumber) {
+            houseNumber = String(parsed.houseNumber || '').trim();
         }
-        return { address, city, region, street, houseNumber };
+    } catch (error) {
+        console.warn('Не удалось разобрать адрес геокодера:', error);
+    }
+}
+console.log('Определён адрес парковки по координатам:', {
+    latitude,
+    longitude,
+    address,
+    city,
+    region,
+    street,
+    houseNumber
+});
+return {
+    address,
+    city,
+    region,
+    street,
+    houseNumber
+};
     } catch (error) {
     console.error('❌ Ошибка геокодирования:', {
         name: error?.name,
