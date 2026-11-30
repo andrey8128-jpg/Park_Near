@@ -5205,25 +5205,9 @@ if (!map) {
     // Регистрация Service Worker для PWA
     if ('serviceWorker' in navigator) {
         const swScope = new URL('.', window.location.href).pathname;
-        navigator.serviceWorker.register(
-    swScope + 'sw.js',
-    {
-        scope: swScope,
-        updateViaCache: 'none'
-    }
-)
-.then(registration => {
-    console.log('✅ SW зарегистрирован');
-    registration.update().catch(() => {});
-    setInterval(() => {
-        if (navigator.onLine) {
-            registration.update().catch(() => {});
-        }
-    }, 2 * 60 * 1000);
-})
-.catch(error => {
-    console.error('❌ Ошибка SW:', error);
-});
+        navigator.serviceWorker.register(swScope + 'sw.js', { scope: swScope })
+            .then(registration => console.log('✅ SW зарегистрирован'))
+            .catch(error => console.error('❌ Ошибка SW:', error));
     }
    // Инициализация обновления данных
 initPullToRefresh();
