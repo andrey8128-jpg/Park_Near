@@ -4187,18 +4187,26 @@ if (
     });
 }
 const now = Date.now();
-const username =
-    req.authUser.nickname ||
-    req.authUser.firstName ||
-    req.authUser.username ||
-    'Пользователь';
+const userProfileResult = await client.query(
+    'SELECT data FROM users WHERE id = $1',
+    [String(req.authUser.id)]
+);
+
+const userCar = userProfileResult.rows[0]?.data?.car || {};
+
+const carSnapshot = {
+    brand: String(userCar.brand || ''),
+    model: String(userCar.model || ''),
+    plate: String(userCar.plate || '')
+};
 const historyEntry = {
     action: delta < 0 ? 'freed' : 'occupied',
     timestamp: now,
-    userId: req.authUser.id,
+    userId: String(req.authUser.id),
     username,
     previousOccupied,
-    newOccupied
+    newOccupied,
+    car: carSnapshot
 };
 const previousHistory = Array.isArray(parking.history)
     ? parking.history
