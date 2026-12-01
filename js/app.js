@@ -2641,63 +2641,6 @@ if (hasOccupancy) {
         form.style.display = isHidden ? 'block' : 'none';
     };
 // ============================================
-// ИСТОРИЯ ВСЕХ ПОЛЬЗОВАТЕЛЕЙ КОНКРЕТНОЙ ПАРКОВКИ
-// ============================================
-
-async function loadHistoryPreview(parkingId) {
-    const previewBox = document.getElementById('parkingHistoryPreview');
-    const fullBox = document.getElementById('parkingHistoryAll');
-
-    if (!previewBox || !fullBox || !parkingId) return;
-
-    previewBox.innerHTML = 'Загрузка истории...';
-    fullBox.innerHTML = '';
-
-    try {
-        const response = await fetch(
-            `${window.PARKNEAR_API_URL}/api/parkings/${encodeURIComponent(parkingId)}/history?limit=100`,
-            { cache: 'no-store' }
-        );
-
-        const result = await response.json();
-
-        if (!response.ok || !result.success) {
-            throw new Error(
-                result.error || 'Не удалось загрузить историю'
-            );
-        }
-
-        const entries = Array.isArray(result.history)
-            ? result.history
-            : [];
-
-        if (!entries.length) {
-            previewBox.innerHTML =
-                '<div class="pn-parking-history-empty">История пока пуста</div>';
-
-            return;
-        }
-
-        // Последние 5 событий
-        const previewEntries = entries.slice(0, 5);
-
-        previewBox.innerHTML = previewEntries
-            .map(renderParkingHistoryEntry)
-            .join('');
-
-        // Полная история
-        fullBox.innerHTML = entries
-            .map(renderParkingHistoryEntry)
-            .join('');
-
-    } catch (error) {
-        console.error('Ошибка загрузки истории парковки:', error);
-
-        previewBox.textContent = 'Не удалось загрузить историю';
-        fullBox.innerHTML = '';
-    }
-}
-// ============================================
 // ОТОБРАЖЕНИЕ ОДНОГО СОБЫТИЯ ПАРКОВКИ
 // ============================================
 function renderParkingHistoryEntry(entry) {
@@ -2765,9 +2708,7 @@ function renderParkingHistoryEntry(entry) {
 // ============================================
 // МОДАЛЬНОЕ ОКНО ИСТОРИИ ПАРКОВКИ
 // ============================================
-
 window.openParkingHistoryModal = async function(parkingId) {
-
     const modal = document.getElementById(
         'parkingHistoryModal'
     );
@@ -3053,7 +2994,7 @@ async function changeOccupancy(delta, parkingId) {
             refreshParkingClusters();
         }
         if (document.getElementById('historyList')) {
-            loadHistoryPreview(id);
+            loadHistory(id);
         }
     } catch (error) {
         console.error('Ошибка обновления занятости:', error);
