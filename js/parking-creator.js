@@ -834,7 +834,7 @@ if (pendingOperation) {
 
             // Город берём из выбранного города карты.
             // Яндекс Геокодер не определяет город парковки.
-            const detectedCity = String(currentCity || '').trim();
+            detectedCity = String(currentCity || '').trim();
 
             if (!detectedCity) {
                 throw new Error(
