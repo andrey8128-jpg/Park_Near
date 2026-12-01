@@ -2770,7 +2770,10 @@ const updatedParking = {
     status,
     lastUpdatedAt: startedAt,
     lastUpdatedBy: username,
-    history: [...previousHistory, historyEntry]
+    history: pruneParkingHistory([
+    ...previousHistory,
+    historyEntry
+])
 };
 await client.query(
     `UPDATE parkings
@@ -2956,7 +2959,10 @@ const updatedParking = {
     status,
     lastUpdatedAt: endedAt,
     lastUpdatedBy: username,
-    history: [...previousHistory, historyEntry]
+    history: pruneParkingHistory([
+    ...previousHistory,
+    historyEntry
+])
 };
             // Обновляем количество занятых мест и историю.
             await client.query(
@@ -3177,9 +3183,8 @@ app.get('/api/parkings/:id/history', async (req, res) => {
             });
         }
         const history = result.rows[0].data?.history || [];
-        const entries = Array.isArray(history)
-            ? history
-            : Object.values(history);
+
+const entries = pruneParkingHistory(history);
         const limit = Math.min(
             100,
             Math.max(1, Number(req.query.limit) || 10)
@@ -3199,7 +3204,6 @@ const toTimestampMs = (value) => {
 };
         // Публичная история: без персональных данных и госномеров
 const publicHistory = entries
-    .filter(Boolean)
     .sort((a, b) =>
         toTimestampMs(b.timestamp) - toTimestampMs(a.timestamp)
     )
@@ -4257,7 +4261,10 @@ const updatedParking = {
     status,
     lastUpdatedAt: now,
     lastUpdatedBy: username,
-    history: [...previousHistory, historyEntry]
+    history: pruneParkingHistory([
+    ...previousHistory,
+    historyEntry
+])
 };
         await client.query(
             'UPDATE parkings SET data = $2::jsonb WHERE id = $1',
@@ -4326,6 +4333,96 @@ app.use((error, req, res, next) => {
     });
 });
 // ============================================
+// ХРАНЕНИЕ ИСТОРИИ ПАРКОВОК: 7 ДНЕЙ
+// ============================================
+const PARKING_HISTORY_RETENTION_MS =
+    7 * 24 * 60 * 60 * 1000;
+
+function getHistoryTimestampMs(entry) {
+    const value = entry?.timestamp;
+
+    if (typeof value === 'number' && Number.isFinite(value)) {
+        return value;
+    }
+
+    if (typeof value === 'string') {
+        if (/^[0-9]+(\.[0-9]+)?$/.test(value)) {
+            return Number(value);
+        }
+
+        const parsed = Date.parse(value);
+
+        return Number.isFinite(parsed) ? parsed : 0;
+    }
+
+    return 0;
+}
+
+function pruneParkingHistory(history) {
+    const entries = Array.isArray(history)
+        ? history
+        : Object.values(history || {});
+
+    const cutoff = Date.now() - PARKING_HISTORY_RETENTION_MS;
+
+    return entries.filter(entry => {
+        const timestamp = getHistoryTimestampMs(entry);
+
+        return timestamp >= cutoff;
+    });
+}
+
+// Физическая очистка старой истории в PostgreSQL
+async function cleanupExpiredParkingHistory() {
+    const result = await pool.query(
+        `SELECT id, data
+         FROM parkings
+         WHERE data ? 'history'`
+    );
+
+    let cleanedCount = 0;
+
+    for (const row of result.rows) {
+        const originalData = row.data || {};
+        const oldHistory = Array.isArray(originalData.history)
+            ? originalData.history
+            : Object.values(originalData.history || {});
+
+        const newHistory = pruneParkingHistory(oldHistory);
+
+        if (newHistory.length === oldHistory.length) {
+            continue;
+        }
+
+        // Не перезаписываем парковку, если параллельно
+        // кто-то изменил её данные или добавил событие.
+        const updateResult = await pool.query(
+            `UPDATE parkings
+             SET data = jsonb_set(
+                 COALESCE(data, '{}'::jsonb),
+                 '{history}',
+                 $2::jsonb,
+                 true
+             )
+             WHERE id = $1
+               AND data = $3::jsonb`,
+            [
+                row.id,
+                JSON.stringify(newHistory),
+                JSON.stringify(originalData)
+            ]
+        );
+        cleanedCount += updateResult.rowCount;
+    }
+    if (cleanedCount > 0) {
+        console.log(
+            'Очищена история старше 7 дней:',
+            cleanedCount,
+            'парковок'
+        );
+    }
+}
+// ============================================
 // ОЧИСТКА УСТАРЕВШИХ ЗАПИСЕЙ RATE LIMITS
 // ============================================
 async function cleanupExpiredRateLimits() {
@@ -4352,10 +4449,13 @@ async function cleanupExpiredRateLimits() {
 // ============================================
 async function startServer() {
     try {
-        await initializeDatabase();
+ await initializeDatabase();
 
+// Первоначальная очистка при запуске
 await cleanupExpiredRateLimits();
+await cleanupExpiredParkingHistory();
 
+// Очистка лимитов каждые 6 часов
 const rateLimitCleanupTimer = setInterval(() => {
     cleanupExpiredRateLimits().catch(error => {
         console.error('Ошибка очистки лимитов:', error.message);
@@ -4363,6 +4463,15 @@ const rateLimitCleanupTimer = setInterval(() => {
 }, 6 * 60 * 60 * 1000);
 
 rateLimitCleanupTimer.unref();
+
+// Очистка истории каждые 24 часа
+const parkingHistoryCleanupTimer = setInterval(() => {
+    cleanupExpiredParkingHistory().catch(error => {
+        console.error('Ошибка очистки истории парковок:', error.message);
+    });
+}, 24 * 60 * 60 * 1000);
+
+parkingHistoryCleanupTimer.unref();
 
 app.listen(PORT, '0.0.0.0', () => {
             console.log(
