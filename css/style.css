@@ -283,14 +283,7 @@ body {
     font-size: 12px;
     color: var(--text-secondary);
 }
-/* === ТЁМНАЯ ТЕМА ДЛЯ КАРТЫ (фильтр) === */
-body.dark-theme #map {
-    filter: invert(0.82) hue-rotate(180deg) brightness(0.95) contrast(0.9) saturate(0.85);
-}
-body.dark-theme #map .ymaps-2-1-79-map-pane img,
-body.dark-theme #map .ymaps-2-1-79-ground-pane img {
-    filter: invert(1) hue-rotate(180deg);
-}
+/* Карта Яндекса сохраняет оригинальные цвета и не инвертируется тёмной темой интерфейса. */
 /* === ПЕРЕКЛЮЧАТЕЛЬ СЛОЁВ === */
 /* Кнопка выбора типа карты */
 .layer-switcher {
