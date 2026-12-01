@@ -472,6 +472,7 @@ ${canModerate ? `
                 <strong>Модерация парковок</strong>
                 <small>Проверка новых заявок пользователей</small>
             </span>
+            <span id="moderationQueueCount" class="pn-moderation-count" hidden></span>
             <span class="pn-profile-row-arrow">›</span>
         </button>
     </section>
@@ -720,6 +721,11 @@ async function loadModerationQueue() {
             throw new Error(result.error || 'Не удалось загрузить заявки');
         }
         const items = Array.isArray(result.items) ? result.items : [];
+        const countBadge = document.getElementById('moderationQueueCount');
+        if (countBadge) {
+            countBadge.textContent = items.length > 99 ? '99+' : String(items.length);
+            countBadge.hidden = items.length === 0;
+        }
         if (!items.length) {
             container.textContent = 'Новых заявок на модерацию нет.';
             return;
@@ -741,83 +747,29 @@ async function loadModerationQueue() {
             );
 return `
     <article class="pn-moderation-card">
-        <div class="pn-moderation-card-header">
-            <div class="pn-moderation-card-title">
-                ${safeName}
+        <div class="pn-moderation-card-main">
+            <div class="pn-moderation-card-header">
+                <div class="pn-moderation-card-title">${safeName}</div>
+                <span class="pn-moderation-card-status">Новая заявка</span>
             </div>
-            <span class="pn-moderation-card-status">
-                Новая заявка
-            </span>
-        </div>
-
-        <div class="pn-moderation-card-details">
-            <div class="pn-moderation-card-detail">
+            <div class="pn-moderation-card-address">
                 <span class="pn-moderation-card-icon">⌖</span>
-                <div>
-                    <span class="pn-moderation-card-label">Адрес</span>
-                    <span class="pn-moderation-card-value">
-                        ${safeAddress}
-                    </span>
-                </div>
+                <span class="pn-moderation-card-value">${safeAddress}</span>
             </div>
-
-            <div class="pn-moderation-card-detail">
-                <span class="pn-moderation-card-icon">P</span>
-                <div>
-                    <span class="pn-moderation-card-label">Вместимость</span>
-                    <span class="pn-moderation-card-value">
-                        ${Number(data.totalSpots) || 0} мест
-                    </span>
-                </div>
-            </div>
-
-            <div class="pn-moderation-card-detail">
-                <span class="pn-moderation-card-icon">👤</span>
-                <div>
-                    <span class="pn-moderation-card-label">Автор заявки</span>
-                    <span class="pn-moderation-card-value">
-                        ${safeAuthor}
-                    </span>
-                </div>
+            <div class="pn-moderation-card-meta">
+                <span><b>P</b> ${Number(data.totalSpots) || 0} мест</span>
+                <span><b>●</b> ${safeAuthor}</span>
             </div>
         </div>
-
         <div class="pn-moderation-card-actions">
-            <button
-                type="button"
-                class="pn-moderation-action"
-                data-moderation-id="${safeId}"
-                data-moderation-action="view"
-            >
-                Посмотреть
-            </button>
-
-            <button
-                type="button"
-                class="pn-moderation-action"
-                data-moderation-id="${safeId}"
-                data-moderation-action="edit"
-            >
-                Исправить
-            </button>
-
-            <button
-                type="button"
-                class="pn-moderation-action pn-moderation-action-approve"
-                data-moderation-id="${safeId}"
-                data-moderation-action="approve"
-            >
-                Одобрить
-            </button>
-
-            <button
-                type="button"
-                class="pn-moderation-action pn-moderation-action-reject"
-                data-moderation-id="${safeId}"
-                data-moderation-action="reject"
-            >
-                Отклонить
-            </button>
+            <button type="button" class="pn-moderation-action"
+                data-moderation-id="${safeId}" data-moderation-action="view">Посмотреть</button>
+            <button type="button" class="pn-moderation-action"
+                data-moderation-id="${safeId}" data-moderation-action="edit">Исправить</button>
+            <button type="button" class="pn-moderation-action pn-moderation-action-approve"
+                data-moderation-id="${safeId}" data-moderation-action="approve">Одобрить</button>
+            <button type="button" class="pn-moderation-action pn-moderation-action-reject"
+                data-moderation-id="${safeId}" data-moderation-action="reject">Отклонить</button>
         </div>
     </article>
 `;
