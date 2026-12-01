@@ -5243,9 +5243,14 @@ async function initApp() {
     } else {
         await initAuth();
     }
-    // Восстановление выбранного города.
-    // Для авторизованного пользователя приоритет имеет PostgreSQL.
+    // Восстанавливаем предпочтения пользователя отдельно от города карты.
+    // Последний явно выбранный город карты имеет приоритет над профилем.
+    const selectedMapCity = String(
+        localStorage.getItem('selectedCity') || ''
+    ).trim();
+
     let restoredCityPrefs = null;
+
     if (currentUser) {
         try {
             const profile = await requestUserProfile('GET');
@@ -5263,13 +5268,16 @@ async function initApp() {
             );
         }
     }
+
     // Если серверные предпочтения недоступны,
-    // используем локальное сохранение.
+    // используем локальные предпочтения пользователя.
     if (!restoredCityPrefs) {
-        const savedCity = localStorage.getItem('parknear_city');
-        if (savedCity) {
+        const savedUserCity = localStorage.getItem('parknear_city');
+
+        if (savedUserCity) {
             try {
-                const prefs = JSON.parse(savedCity);
+                const prefs = JSON.parse(savedUserCity);
+
                 if (prefs?.city && prefs?.region) {
                     restoredCityPrefs = prefs;
                 }
@@ -5281,31 +5289,65 @@ async function initApp() {
             }
         }
     }
+
     if (restoredCityPrefs) {
-    userCityPrefs = {
-        ...userCityPrefs,
-        ...restoredCityPrefs
-    };
-    currentCity = restoredCityPrefs.city;
-    // Синхронизируем город карты с настройками профиля.
-    mapCity = {
-        region: restoredCityPrefs.region,
-        city: restoredCityPrefs.city
-    };
-    localStorage.setItem(
-        'parknear_city',
-        JSON.stringify(restoredCityPrefs)
-    );
-    localStorage.setItem(
-        'selectedCity',
-        restoredCityPrefs.city
-    );
-    localStorage.setItem(
-        'parknear_map_city',
-        JSON.stringify(mapCity)
-    );
+        userCityPrefs = {
+            ...userCityPrefs,
+            ...restoredCityPrefs
+        };
+
+        localStorage.setItem(
+            'parknear_city',
+            JSON.stringify(restoredCityPrefs)
+        );
+    }
+
+    if (selectedMapCity) {
+        // Не позволяем настройкам профиля заменить город карты.
+        let savedMapPrefs = {};
+
+        try {
+            savedMapPrefs = JSON.parse(
+                localStorage.getItem('parknear_map_city') || '{}'
+            );
+        } catch (error) {
+            console.warn(
+                'Ошибка восстановления настроек города карты:',
+                error
+            );
+        }
+
+        currentCity = selectedMapCity;
+        mapCity = {
+            city: selectedMapCity,
+            region: savedMapPrefs.city === selectedMapCity
+                ? (savedMapPrefs.region || '')
+                : (
+                    restoredCityPrefs?.city === selectedMapCity
+                        ? restoredCityPrefs.region
+                        : ''
+                )
+        };
+    } else if (restoredCityPrefs) {
+        // Если город карты ещё не выбирали, используем предпочтения
+        // как первоначальный город и сохраняем его отдельно.
+        currentCity = restoredCityPrefs.city;
+        mapCity = {
+            region: restoredCityPrefs.region,
+            city: restoredCityPrefs.city
+        };
+
+        localStorage.setItem(
+            'selectedCity',
+            restoredCityPrefs.city
+        );
+        localStorage.setItem(
+            'parknear_map_city',
+            JSON.stringify(mapCity)
+        );
+    }
+
     updateCityDisplay();
-}
     const savedCoords = localStorage.getItem('parknear_city_coords');
     if (savedCoords) {
         try {
