@@ -832,24 +832,44 @@ if (pendingOperation) {
                 btn.textContent = 'Определяем адрес...';
             }
            // 4. Пытаемся определить адрес через Яндекс Геокодер.
+
 const geoData = await getAddressByCoordinates(
     centerLat,
     centerLng
 );
-// Город определяем исключительно по координатам полигона.
-detectedCity = String(geoData?.city || '').trim();
+
+// Сначала используем город, определённый по координатам.
+detectedCity = String(
+    geoData?.city || ''
+).trim();
+
+// Если Яндекс Геокодер недоступен,
+// просим пользователя указать город вручную.
 if (!detectedCity) {
-    console.error('Город не определён по координатам:', {
-        latitude: centerLat,
-        longitude: centerLng,
-        geoData
-    });
-    throw new Error(
-        'Не удалось определить город по координатам парковки. ' +
-        'Проверьте интернет-соединение и повторите попытку.'
+    console.warn(
+        'Автоматическое определение города не удалось:',
+        {
+            latitude: centerLat,
+            longitude: centerLng,
+            geoData
+        }
     );
+
+    const manualCity = window.prompt(
+        'Не удалось автоматически определить город парковки.\n' +
+        'Введите город, в котором находится нарисованная парковка:'
+    );
+
+    detectedCity = String(manualCity || '').trim();
+
+    if (!detectedCity) {
+        throw new Error(
+            'Город не указан. Парковка не сохранена.'
+        );
+    }
 }
-// Регион также берём из геокодера.
+// Регион берём только из геокодера.
+// Если его нет, оставляем пустым.
 const detectedRegion = String(
     geoData?.region || ''
 ).trim();
