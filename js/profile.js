@@ -1004,6 +1004,7 @@ function viewModerationRequest(item) {
             viewMap = new ymaps.Map(mapContainer, {
                 center: [lat, lng],
                 zoom: 18,
+                type: 'yandex#hybrid',
                 controls: ['zoomControl']
             });
             if (validPolygon) {
