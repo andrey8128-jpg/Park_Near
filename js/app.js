@@ -29,22 +29,10 @@ async function patchParkingInPostgres(parkingId, updates) {
     const isDark = darkTheme === '1';
     if (isDark) {
         document.body.classList.add('dark-theme');
-        if (!document.getElementById('dark-map-style')) {
-            const mapStyle = document.createElement('style');
-            mapStyle.id = 'dark-map-style';
-            mapStyle.textContent = `
-                .dark-theme #map .ymaps-2-1-game-layer,
-                .dark-theme #map [class*="ymaps-2-1-17-events-pane"] {
-                    filter: invert(0.9)
-                            hue-rotate(180deg)
-                            brightness(0.9)
-                            contrast(0.9)
-                            saturate(0.8) !important;
-                }
-            `;
-            document.head.appendChild(mapStyle);
-        }
     }
+    // Удаляем остатки старого фильтра карты, если они сохранились в DOM.
+    const legacyMapStyle = document.getElementById('dark-map-style');
+    if (legacyMapStyle) legacyMapStyle.remove();
     const toggle1 =
         document.getElementById('settingsThemeToggle');
     const toggle2 =
@@ -4775,32 +4763,26 @@ function syncThemeToggles() {
     if (toggle1) toggle1.checked = isDark;
     if (toggle2) toggle2.checked = isDark;
 }
+function clearLegacyMapColorFilter() {
+    const mapEl = document.getElementById('map');
+    if (mapEl) mapEl.style.removeProperty('filter');
+
+    const legacyMapStyle = document.getElementById('dark-map-style');
+    if (legacyMapStyle) legacyMapStyle.remove();
+}
 function toggleTheme() {
     const isDark = document.body.classList.toggle('dark-theme');
     localStorage.setItem('darkTheme', isDark ? '1' : '0');
-    const mapEl = document.getElementById('map');
-    if (mapEl && map) {
-        const currentType = map.getType ? map.getType() : 'yandex#map';
-        if (isDark && currentType === 'yandex#map') {
-            mapEl.style.filter = 'invert(0.82) hue-rotate(180deg) brightness(0.95) contrast(0.9) saturate(0.85)';
-        } else {
-            mapEl.style.filter = 'none';
-        }
-    }
+    // Тема интерфейса не должна менять цвета подложки Яндекс Карт.
+    clearLegacyMapColorFilter();
+
     const tabBar = document.querySelector('.tabBar');
     if (tabBar) tabBar.style.background = '';
     syncThemeToggles();
 }
 function updateMapTheme() {
-    const mapEl = document.getElementById('map');
-    if (!mapEl || !map) return;
-    const isDark = document.body.classList.contains('dark-theme');
-    const currentType = map.getType ? map.getType() : 'yandex#map';
-    if (isDark && currentType === 'yandex#map') {
-        mapEl.style.filter = 'invert(0.82) hue-rotate(180deg) brightness(0.95) contrast(0.9) saturate(0.85)';
-    } else {
-        mapEl.style.filter = 'none';
-    }
+    // Смена слоя карты также не должна включать цветовые фильтры.
+    clearLegacyMapColorFilter();
 }
     function showToast(message, duration = 3000) {
         const toast = document.getElementById('toast');
