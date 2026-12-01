@@ -831,48 +831,31 @@ if (pendingOperation) {
             if (btn) {
                 btn.textContent = 'Определяем адрес...';
             }
-           // 4. Пытаемся определить адрес через Яндекс Геокодер.
 
-const geoData = await getAddressByCoordinates(
-    centerLat,
-    centerLng
-);
+            // Город берём из выбранного города карты.
+            // Яндекс Геокодер не определяет город парковки.
+            const detectedCity = String(currentCity || '').trim();
 
-// Сначала используем город, определённый по координатам.
-detectedCity = String(
-    geoData?.city || ''
-).trim();
+            if (!detectedCity) {
+                throw new Error(
+                    'Сначала выберите город на карте. Парковка не сохранена.'
+                );
+            }
 
-// Если Яндекс Геокодер недоступен,
-// просим пользователя указать город вручную.
-if (!detectedCity) {
-    console.warn(
-        'Автоматическое определение города не удалось:',
-        {
-            latitude: centerLat,
-            longitude: centerLng,
-            geoData
-        }
-    );
+            // Регион берём из настроек выбранного города.
+            const detectedRegion = String(
+                mapCity?.region || userCityPrefs?.region || ''
+            ).trim();
 
-    const manualCity = window.prompt(
-        'Не удалось автоматически определить город парковки.\n' +
-        'Введите город, в котором находится нарисованная парковка:'
-    );
-
-    detectedCity = String(manualCity || '').trim();
-
-    if (!detectedCity) {
-        throw new Error(
-            'Город не указан. Парковка не сохранена.'
-        );
-    }
-}
-// Регион берём только из геокодера.
-// Если его нет, оставляем пустым.
-const detectedRegion = String(
-    geoData?.region || ''
-).trim();
+            // Геокодер используем только для адресных данных.
+            // Его недоступность не должна мешать сохранению парковки.
+            const geoData = await getAddressByCoordinates(
+                centerLat,
+                centerLng
+            ).catch(error => {
+                console.warn('Не удалось получить адрес:', error);
+                return null;
+            });
             const detectedAddress = String(
                 geoData?.address || ''
             ).trim();
