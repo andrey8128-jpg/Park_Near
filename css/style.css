@@ -2935,3 +2935,10 @@ body.dark-theme #donateBtn {
         transition: none;
     }
 }
+
+/* iOS PWA: растягиваем карту под нижнюю safe area, чтобы не оставалась пустая полоса */
+@media (display-mode: standalone) {
+    #map {
+        height: calc(var(--pn-viewport-height) + env(safe-area-inset-bottom, 0px));
+    }
+}
