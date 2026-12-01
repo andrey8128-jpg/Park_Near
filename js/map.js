@@ -260,33 +260,33 @@ map.events.add('zoomchange', function() {
                 // Кластер показывает суммарное количество свободных мест
 clusterIconLayout: ymaps.templateLayoutFactory.createClass(
     '<div style="' +
-        'width:76px;' +
-        'height:76px;' +
+        'width:64px;' +
+        'height:64px;' +
         'box-sizing:border-box;' +
         'display:flex;' +
         'flex-direction:column;' +
         'align-items:center;' +
         'justify-content:center;' +
-        'gap:2px;' +
+        'gap:1px;' +
         'border-radius:50%;' +
         'background:radial-gradient(circle at 35% 28%,rgba(38,57,76,0.98),rgba(8,20,34,0.98));' +
-        'border:4px solid {{ properties.clusterColor }};' +
-        'box-shadow:0 0 0 5px {{ properties.clusterGlow }},0 4px 12px rgba(0,0,0,0.48);' +
+        'border:3px solid {{ properties.clusterColor }};' +
+        'box-shadow:0 0 0 3px {{ properties.clusterGlow }},0 3px 9px rgba(0,0,0,0.48);' +
         'color:#FFFFFF;' +
         'font-family:Arial,sans-serif;' +
         'line-height:1;' +
         'text-align:center;' +
         'white-space:nowrap;' +
         '">' +
-        '<span style="font-size:22px;font-weight:800;">{{ properties.parkingCount }}</span>' +
-        '<span style="font-size:12px;font-weight:750;color:{{ properties.clusterColor }};">{{ properties.clusterOccupancyLabel }}</span>' +
+        '<span style="font-size:19px;font-weight:800;">{{ properties.parkingCount }}</span>' +
+        '<span style="font-size:11px;font-weight:750;color:{{ properties.clusterColor }};">{{ properties.clusterOccupancyLabel }}</span>' +
     '</div>'
 ),
 
 clusterIconShape: {
     type: 'Circle',
     coordinates: [0, 0],
-    radius: 40
+    radius: 33
 },
 
                 clusterBalloonContentLayout:
