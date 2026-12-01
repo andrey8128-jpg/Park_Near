@@ -579,6 +579,7 @@ function initMiniMap(coords) {
     const miniMap = new ymaps.Map(container, {
         center: coords[0],
         zoom: 17,
+        type: 'yandex#hybrid',
         controls: []
     });
     _miniMapInstance = miniMap;
