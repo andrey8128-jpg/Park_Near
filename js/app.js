@@ -2922,7 +2922,6 @@ async function saveParkingDetails() {
         if (typeof refreshParkingClusters === 'function') {
             refreshParkingClusters();
         }
-        closePanel();
         showMap();
         showToast('Парковка обновлена', 2000);
     } catch (error) {
@@ -3089,7 +3088,7 @@ async function centerMapOnAddress(lat, lng) {
     }
     lat = Number(lat);
     lng = Number(lng);
-    closePanel();
+    showMap();
     if (!map || typeof ymaps === 'undefined') return;
     map.setCenter([lat, lng], 17, { duration: 500 });
     if (window._addressPreviewMarker) {
@@ -4172,7 +4171,7 @@ function focusMap(lat, lng, parkingId) {
                 marker.options.set({ fillColor: origFillColor, strokeColor: origStrokeColor });
             }, 3000);
         }
-        closePanel();
+        showMap();
     }
 // ===================== ФИЛЬТР И ГРУППИРОВКА ПАРКОВОК =====================
 
@@ -4515,8 +4514,6 @@ function showPanel(type, keepFilter = false) {
     if (donateBtn) {
     donateBtn.style.display = 'flex';
 }
-    document.querySelectorAll('.tab').forEach(t => t.classList.remove('active'));
-    document.querySelectorAll('.tab')[1].classList.add('active');
     currentParkingId = null;
     currentParkingData = null;
     // Если мы редактируем полигон существующей парковки – сбрасываем
