@@ -2640,6 +2640,7 @@ if (hasOccupancy) {
         const isHidden = getComputedStyle(form).display === 'none';
         form.style.display = isHidden ? 'block' : 'none';
     };
+}
 // ============================================
 // ОТОБРАЖЕНИЕ ОДНОГО СОБЫТИЯ ПАРКОВКИ
 // ============================================
