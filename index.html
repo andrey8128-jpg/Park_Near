@@ -297,6 +297,42 @@
             <div id="centerSheetContent"></div>
         </div>
     </div>
+    <!-- История изменений парковки -->
+<div
+    class="pn-history-modal"
+    id="parkingHistoryModal"
+    aria-hidden="true"
+>
+    <div
+        class="pn-history-modal-backdrop"
+        onclick="closeParkingHistoryModal()"
+    ></div>
+    <div
+        class="pn-history-modal-dialog"
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="parkingHistoryModalTitle"
+    >
+        <div class="pn-history-modal-header">
+            <h2 id="parkingHistoryModalTitle">
+                История изменений
+            </h2>
+            <button
+                type="button"
+                onclick="closeParkingHistoryModal()"
+                aria-label="Закрыть историю"
+            >
+                ✕
+            </button>
+        </div>
+        <div
+            id="parkingHistoryModalList"
+            class="pn-history-modal-list"
+        >
+            <span>Загрузка истории...</span>
+        </div>
+    </div>
+</div>
     <!-- Route Card -->
     <div class="route-card" id="routeCard">
       <button
