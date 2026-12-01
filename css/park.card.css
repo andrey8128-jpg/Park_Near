@@ -969,13 +969,13 @@
     width: auto;
     min-width: 0;
     margin: 0;
-    padding: 8px 10px;
+    padding: 10px 14px;
     border: none;
     border-radius: 12px;
     background: var(--btn-primary-bg);
     color: var(--btn-primary-text);
-    min-height: 48px;
-    font-size: 14px;
+    min-height: 54px;
+    font-size: 15px;
     font-weight: 800;
     white-space: nowrap;
 }
@@ -988,9 +988,9 @@
     display: flex;
     align-items: center;
     justify-content: center;
-    flex: 0 0 42px;
-    width: 42px;
-    height: 42px;
+    flex: 0 0 48px;
+    width: 48px;
+    height: 48px;
     padding: 0;
     border: 1px solid var(--card-border);
     border-radius: 12px;
@@ -1003,6 +1003,10 @@
 }
 .pn-card-route-icon {
     background: var(--bg-primary);
+}
+.pn-card-history-icon {
+    background: var(--bg-primary);
+    color: var(--text-primary);
 }
 .pn-card-refresh-icon {
     background: var(--bg-primary);
@@ -1017,16 +1021,17 @@
     .pn-card-bottom-actions {
         gap: 7px;
     }
-    .pn-card-bottom-actions .pn-card-park-btn {
-        min-height: 44px;
-        font-size: 13px;
-     }
-    .pn-card-icon-btn {
-        flex-basis: 40px;
-        width: 40px;
-        height: 40px;
-        font-size: 19px;
-    }
+   .pn-card-bottom-actions .pn-card-park-btn {
+    min-height: 54px;
+    font-size: 14px;
+}
+
+.pn-card-icon-btn {
+    flex-basis: 48px;
+    width: 48px;
+    height: 48px;
+    font-size: 21px;
+}
     .pn-card-name {
         font-size: 16px;
     }
@@ -1224,4 +1229,95 @@
 #homeParkingList .pn-home-parking-update {
     color: var(--text-secondary);
     font-size: 10px;
+}
+/* =========================================
+   PARK NEAR — ОТДЕЛЬНОЕ ОКНО ИСТОРИИ
+   ========================================= */
+
+.pn-history-modal {
+    display: none;
+    position: fixed;
+    inset: 0;
+    z-index: 10000;
+    align-items: flex-end;
+    justify-content: center;
+}
+
+.pn-history-modal.is-open {
+    display: flex;
+}
+
+.pn-history-modal-backdrop {
+    position: absolute;
+    inset: 0;
+    background: rgba(0, 0, 0, .65);
+    backdrop-filter: blur(5px);
+    -webkit-backdrop-filter: blur(5px);
+}
+
+.pn-history-modal-dialog {
+    position: relative;
+    width: 100%;
+    max-width: 560px;
+    max-height: 82vh;
+    max-height: 82dvh;
+    display: flex;
+    flex-direction: column;
+    padding: 20px;
+    background: var(--bg-secondary);
+    border: 1px solid var(--card-border);
+    border-radius: 24px 24px 0 0;
+    color: var(--text-primary);
+    overflow: hidden;
+}
+
+.pn-history-modal-header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    margin-bottom: 16px;
+}
+.pn-history-modal-header h2 {
+    margin: 0;
+    font-size: 19px;
+    font-weight: 750;
+}
+.pn-history-modal-header button {
+    width: 42px;
+    height: 42px;
+    flex-shrink: 0;
+    border: 1px solid var(--card-border);
+    border-radius: 50%;
+    background: var(--bg-primary);
+    color: var(--text-primary);
+    font-size: 22px;
+    cursor: pointer;
+}
+.pn-history-modal-list {
+    min-height: 0;
+    overflow-y: auto;
+    -webkit-overflow-scrolling: touch;
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    padding-bottom: env(safe-area-inset-bottom);
+}
+.pn-history-modal-list > span {
+    padding: 20px 0;
+    color: var(--text-secondary);
+    text-align: center;
+}
+body.pn-history-modal-open {
+    overflow: hidden;
+}
+@media (min-width: 600px) {
+    .pn-history-modal {
+        align-items: center;
+        padding: 20px;
+    }
+    .pn-history-modal-dialog {
+        border-radius: 24px;
+        max-height: 80vh;
+    }
 }
