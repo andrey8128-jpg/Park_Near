@@ -724,10 +724,17 @@ case 'street': {
     spots = Math.floor(length / metersPerSpot);
     break;
 }
-// Диагональная парковка под углом.
+// Диагональная парковка под углом 45 градусов.
 case 'angled': {
-    if (depth < 5.0) return 0;
-    const metersPerSpot = 3.6;
+    const parkingAngle = 45 * Math.PI / 180;
+    const vehicleWidth = 2.5;
+    const vehicleLength = 5.0;
+    // Шаг вдоль ряда и глубина места с учётом угла постановки.
+    const metersPerSpot = vehicleWidth / Math.sin(parkingAngle);
+    const requiredDepth =
+        vehicleLength * Math.sin(parkingAngle) +
+        vehicleWidth * Math.cos(parkingAngle);
+    if (depth < requiredDepth) return 0;
     spots = Math.floor(length / metersPerSpot);
     break;
 }
