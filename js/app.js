@@ -1355,7 +1355,9 @@ async function getAddressByCoordinates(lat, lng) {
     const longitude = Number(lng);
     if (
         !Number.isFinite(latitude) ||
-        !Number.isFinite(longitude)
+        !Number.isFinite(longitude) ||
+        latitude < -90 || latitude > 90 ||
+        longitude < -180 || longitude > 180
     ) {
         console.error('Некорректные координаты:', lat, lng);
         return null;
@@ -1369,90 +1371,65 @@ async function getAddressByCoordinates(lat, lng) {
     }
     try {
         await new Promise(resolve => ymaps.ready(resolve));
-        // 1. Сначала определяем именно населённый пункт.
-        const localityResult = await ymaps.geocode(
+        // Один обычный запрос вместо обязательного kind: locality.
+        const response = await ymaps.geocode(
             [latitude, longitude],
-            {
-                kind: 'locality',
-                results: 1
-            }
+            { results: 1 }
         );
-        const localityGeo = localityResult.geoObjects.get(0);
-        if (!localityGeo) {
-            console.warn('Населённый пункт не найден по координатам');
+        const geo = response?.geoObjects?.get(0);
+        if (!geo) {
+            console.error('Геокодер не вернул объект адреса', {
+                latitude,
+                longitude
+            });
             return null;
         }
-        const localities =
-            localityGeo.getLocalities?.() || [];
-        let city = String(
-            localities[0] || ''
+        const address = String(
+            geo.getAddressLine?.() || ''
         ).trim();
-        // Дополнительное получение города из метаданных.
-        const localityMeta =
-            localityGeo.properties?.get?.(
-                'metaDataProperty.GeocoderMetaData'
-            );
-        const localityComponents =
-            localityMeta?.Address?.Components || [];
-        for (const component of localityComponents) {
-            if (
-                !city &&
-                component.kind === 'locality'
-            ) {
-                city = String(component.name || '').trim();
-            }
-        }
-        if (!city) {
-            console.error(
-                'Геокодер не вернул название населённого пункта',
-                { latitude, longitude, localityGeo }
-            );
-            return null;
-        }
-        // 2. Отдельно пытаемся получить улицу и дом.
-        let address = '';
+        const localities = geo.getLocalities?.() || [];
+        const meta = geo.properties?.get?.(
+            'metaDataProperty.GeocoderMetaData'
+        );
+        const components =
+            meta?.Address?.Components || [];
+        let city = String(localities[0] || '').trim();
         let region = '';
         let street = '';
         let houseNumber = '';
-        try {
-            const addressResult = await ymaps.geocode(
-                [latitude, longitude],
-                { results: 1 }
-            );
-            const geo = addressResult.geoObjects.get(0);
-            if (geo) {
-                address = geo.getAddressLine?.() || '';
-                const meta =
-                    geo.properties?.get?.(
-                        'metaDataProperty.GeocoderMetaData'
-                    );
-                const components =
-                    meta?.Address?.Components || [];
-                for (const component of components) {
-                    const kind = component.kind;
-                    const name = String(
-                        component.name || ''
-                    ).trim();
-                    if (!name) continue;
-                    if (!region && (
-                        kind === 'province' ||
-                        kind === 'region'
-                    )) {
-                        region = name;
-                    }
-                    if (!street && kind === 'street') {
-                        street = name;
-                    }
-                    if (!houseNumber && kind === 'house') {
-                        houseNumber = name;
-                    }
-                }
+        for (const component of components) {
+            const kind = String(component.kind || '').toLowerCase();
+            const name = String(component.name || '').trim();
+            if (!name) continue;
+            if (!city && kind === 'locality') {
+                city = name;
             }
-        } catch (addressError) {
-            console.warn(
-                'Не удалось получить улицу и дом:',
-                addressError
+            if (
+                !region &&
+                ['province', 'region'].includes(kind)
+            ) {
+                region = name;
+            }
+            if (!street && kind === 'street') {
+                street = name;
+            }
+            if (!houseNumber && kind === 'house') {
+                houseNumber = name;
+            }
+        }
+        // Не подменяем город выбранным городом приложения.
+        if (!city) {
+            console.error(
+                'В ответе геокодера не найден населённый пункт',
+                {
+                    latitude,
+                    longitude,
+                    address,
+                    localities,
+                    components
+                }
             );
+            return null;
         }
         const result = {
             address,
@@ -1462,13 +1439,16 @@ async function getAddressByCoordinates(lat, lng) {
             houseNumber
         };
         console.log(
-            'Город определён по координатам полигона:',
+            'Город определён по координатам парковки:',
             result,
-            { latitude, longitude }
+            {
+                latitude,
+                longitude
+            }
         );
         return result;
     } catch (error) {
-        console.error('Ошибка обратного геокодирования:', {
+        console.error('Ошибка Яндекс Геокодера:', {
             name: error?.name,
             message: error?.message,
             latitude,
