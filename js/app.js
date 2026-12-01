@@ -2001,17 +2001,33 @@ if (hasOccupancy) {
                 </div>
             </div>
    <!-- Нижний ряд кнопок -->
-        <div class="pn-card-bottom-actions">
-            ${parkingSessionButton}
+<div class="pn-card-bottom-actions">
+
+    ${parkingSessionButton}
+
+    <!-- Маршрут -->
     <button
+        type="button"
         class="pn-card-icon-btn pn-card-route-icon"
         onclick="buildRouteToParking('${safeId}')"
         aria-label="Построить маршрут"
         title="Маршрут"
     >
-        ➤
+        ${window.pnIcon('navigation', {size:22})}
     </button>
-            </div>
+
+    <!-- История -->
+    <button
+        type="button"
+        class="pn-card-icon-btn pn-card-history-icon"
+        onclick="openParkingHistoryModal('${safeId}')"
+        aria-label="История парковки"
+        title="История"
+    >
+        ${window.pnIcon('history', {size:22})}
+    </button>
+
+</div>
         </div>
     `;
     // ===================== ОТКРЫТИЕ КАРТОЧКИ =====================
@@ -2616,25 +2632,6 @@ if (hasOccupancy) {
                     ${isFavorite ? 'Убрать из избранного' : 'Добавить в избранное'}
                 </button>
             </div>
-            <div class="pn-manage-section">
-                <div class="pn-manage-section-title">
-                    <span>${window.pnIcon('clock', {size:18})}</span>
-                    <div><strong>История изменений</strong><small>Изменения информации о парковке</small></div>
-                </div>
-                <div id="parkingHistoryPreview" class="pn-manage-history">
-                    <span>Загрузка истории...</span>
-                </div>
-                <div id="parkingHistoryAll" style="display:none"></div>
-              <button
-    type="button"
-    id="toggleParkingHistoryBtn"
-    class="pn-manage-action"
-    onclick="window.showAllHistory()"
->
-    <span>Показать всю историю</span>
-    <span>›</span>
-</button>
-            </div>
         </div>
     `;
     window.toggleParkingEditor = function () {
@@ -2643,23 +2640,6 @@ if (hasOccupancy) {
         const isHidden = getComputedStyle(form).display === 'none';
         form.style.display = isHidden ? 'block' : 'none';
     };
-    window.showAllHistory = function () {
-    const historyAll = document.getElementById('parkingHistoryAll');
-    const button = document.getElementById('toggleParkingHistoryBtn');
-
-    if (!historyAll || !button) return;
-
-    const isHidden = historyAll.style.display === 'none';
-
-    historyAll.style.display = isHidden ? 'block' : 'none';
-
-    button.querySelector('span:first-child').textContent =
-        isHidden ? 'Скрыть историю' : 'Показать всю историю';
-};
-    if (currentUser && currentParkingId && typeof loadHistoryPreview === 'function') {
-        loadHistoryPreview(currentParkingId);
-    }
-}
 // ============================================
 // ИСТОРИЯ ВСЕХ ПОЛЬЗОВАТЕЛЕЙ КОНКРЕТНОЙ ПАРКОВКИ
 // ============================================
@@ -2720,7 +2700,6 @@ async function loadHistoryPreview(parkingId) {
 // ============================================
 // ОТОБРАЖЕНИЕ ОДНОГО СОБЫТИЯ ПАРКОВКИ
 // ============================================
-
 function renderParkingHistoryEntry(entry) {
     const date = parseHistoryTimestamp(entry.timestamp);
 
@@ -2783,6 +2762,74 @@ function renderParkingHistoryEntry(entry) {
         </div>
     `;
 }
+// ============================================
+// МОДАЛЬНОЕ ОКНО ИСТОРИИ ПАРКОВКИ
+// ============================================
+
+window.openParkingHistoryModal = async function(parkingId) {
+
+    const modal = document.getElementById(
+        'parkingHistoryModal'
+    );
+
+    const list = document.getElementById(
+        'parkingHistoryModalList'
+    );
+
+    if (!modal || !list || !parkingId) return;
+    modal.classList.add('is-open');
+    modal.setAttribute('aria-hidden', 'false');
+    document.body.classList.add('pn-history-modal-open');
+    list.innerHTML = '<span>Загрузка истории...</span>';
+
+    try {
+        const response = await fetch(
+            `${window.PARKNEAR_API_URL}/api/parkings/${encodeURIComponent(parkingId)}/history?limit=100`,
+            { cache: 'no-store' }
+        );
+        const result = await response.json();
+        if (!response.ok || !result.success) {
+            throw new Error(
+                result.error || 'Не удалось загрузить историю'
+            );
+        }
+        const entries = Array.isArray(result.history)
+            ? result.history
+            : [];
+        if (!entries.length) {
+            list.innerHTML = `
+                <div class="pn-parking-history-empty">
+                    История пока пуста
+                </div>
+            `;
+            return;
+        }
+        list.innerHTML = entries
+            .map(renderParkingHistoryEntry)
+            .join('');
+    } catch (error) {
+        console.error(
+            'Ошибка загрузки истории парковки:',
+            error
+        );
+        list.innerHTML = `
+            <div class="pn-parking-history-empty">
+                Не удалось загрузить историю.
+                Проверьте подключение и попробуйте снова.
+            </div>
+        `;
+    }
+};
+// Закрытие истории
+window.closeParkingHistoryModal = function() {
+    const modal = document.getElementById(
+        'parkingHistoryModal'
+    );
+    if (!modal) return;
+    modal.classList.remove('is-open');
+    modal.setAttribute('aria-hidden', 'true');
+    document.body.classList.remove('pn-history-modal-open');
+};
 async function loadHistory(parkingId, limit = 10, days = 3) {
     const container = document.getElementById('historyList');
     const countEl = document.getElementById('historyCount');
