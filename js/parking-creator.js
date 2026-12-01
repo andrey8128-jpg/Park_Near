@@ -258,9 +258,10 @@ function openAddPanelWithPolygon(coordinates, sizeCheck, restoreData = null) {
         }
         panel.classList.add('active');
         document.getElementById('panelTitle').textContent = 'Новая парковка';
-       const suggestedSpots = calculateParkingSpots(
-        coordinates,
-        'perpendicular'
+        const defaultLayoutType = 'perpendicular';
+        const suggestedSpots = calculateParkingSpots(
+            coordinates,
+            defaultLayoutType
         );
         const spotsPlaceholder = suggestedSpots > 0 ? `Например: ${suggestedSpots}` : 'Например: 10';
         panelContent.innerHTML = `
