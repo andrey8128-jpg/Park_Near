@@ -223,6 +223,12 @@
             <path d="M12 9v5m0 3h.01"/>
         `,
 
+        calendarDays: `
+            <rect x="3" y="4" width="18" height="18" rx="2"/>
+            <path d="M16 2v4M8 2v4M3 10h18"/>
+            <path d="M8 14h.01M12 14h.01M16 14h.01M8 18h.01M12 18h.01M16 18h.01"/>
+        `,
+
         parkingCircle: `
             <circle cx="12" cy="12" r="9"/>
             <path d="M10 17V7h4a3 3 0 0 1 0 6h-4"/>
@@ -237,6 +243,8 @@
             .replace(/</g, '&lt;')
             .replace(/>/g, '&gt;');
     }
+
+    icons['calendar-days'] = icons.calendarDays;
 
     window.pnIcon = function (name, options = {}) {
         const path = icons[name];
