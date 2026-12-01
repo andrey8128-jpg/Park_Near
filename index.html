@@ -975,7 +975,7 @@
 <script src="js/icons.js?v=20261201-2"></script>
 <script src="js/map.js?v=20261201-5"></script>
 <script src="js/city-selector.js?v=20261118-2"></script>
-<script src="js/app.js?v=20261201-5"></script>
+<script src="js/app.js?v=20261201-6"></script>
 <script src="js/push-notifications.js"></script>
 <script src="js/navigation.js?v=20261128-1"></script>
 <script src="js/car-selector.js"></script>
@@ -1011,6 +1011,22 @@ async function startParkNear() {
         }
 
         await initApp();
+
+        // Не скрываем загрузочный экран, пока не загрузились начальные данные парковок.
+        if (typeof window.loadAllParkings === 'function') {
+            try {
+                await window.loadAllParkings(
+                    typeof currentCity !== 'undefined' ? currentCity : '',
+                    true
+                );
+            } catch (error) {
+                // Приложение остаётся доступным даже при временной ошибке сервера.
+                console.warn('Не удалось загрузить начальные данные парковок:', error);
+            }
+        }
+
+        // Даём браузеру отрисовать интерфейс перед скрытием заставки.
+        await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
 
         parkNearStarted = true;
         console.log('Park Near успешно запущен');
