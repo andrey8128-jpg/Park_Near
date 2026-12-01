@@ -260,47 +260,33 @@ map.events.add('zoomchange', function() {
                 // Кластер показывает суммарное количество свободных мест
 clusterIconLayout: ymaps.templateLayoutFactory.createClass(
     '<div style="' +
-        'width:92px;' +
-        'height:48px;' +
+        'width:76px;' +
+        'height:76px;' +
         'box-sizing:border-box;' +
-        'padding:0 10px;' +
         'display:flex;' +
+        'flex-direction:column;' +
         'align-items:center;' +
         'justify-content:center;' +
-        'gap:7px;' +
-        'border-radius:26px;' +
-        'background:linear-gradient(145deg,{{ properties.clusterColor }},{{ properties.clusterColorDark }});' +
-        'border:3px solid rgba(255,255,255,0.95);' +
-        'box-shadow:0 0 13px {{ properties.clusterGlow }},0 4px 10px rgba(0,0,0,0.4);' +
+        'gap:2px;' +
+        'border-radius:50%;' +
+        'background:radial-gradient(circle at 35% 28%,rgba(38,57,76,0.98),rgba(8,20,34,0.98));' +
+        'border:4px solid {{ properties.clusterColor }};' +
+        'box-shadow:0 0 0 5px {{ properties.clusterGlow }},0 4px 12px rgba(0,0,0,0.48);' +
         'color:#FFFFFF;' +
         'font-family:Arial,sans-serif;' +
-        'font-size:19px;' +
-        'font-weight:800;' +
         'line-height:1;' +
+        'text-align:center;' +
         'white-space:nowrap;' +
         '">' +
-        '<span style="' +
-            'width:24px;' +
-            'height:24px;' +
-            'box-sizing:border-box;' +
-            'display:flex;' +
-            'align-items:center;' +
-            'justify-content:center;' +
-            'border:2px solid #FFFFFF;' +
-            'border-radius:5px;' +
-            'font-size:17px;' +
-            'font-weight:800;' +
-        '">P</span>' +
-        '<span>{{ properties.parkingCount }}</span>' +
+        '<span style="font-size:22px;font-weight:800;">{{ properties.parkingCount }}</span>' +
+        '<span style="font-size:12px;font-weight:750;color:{{ properties.clusterColor }};">{{ properties.clusterOccupancyLabel }}</span>' +
     '</div>'
 ),
 
 clusterIconShape: {
-    type: 'Rectangle',
-    coordinates: [
-        [-46, -24],
-        [46, 24]
-    ]
+    type: 'Circle',
+    coordinates: [0, 0],
+    radius: 40
 },
 
                 clusterBalloonContentLayout:
@@ -377,18 +363,18 @@ clusterer.createCluster = function(center, geoObjects) {
         clusterColor = '#64748B';
         clusterColorDark = '#475569';
         clusterGlow = 'rgba(100,116,139,0.30)';
-    } else if (occupancyPercent < 35) {
+    } else if (occupancyPercent <= 40) {
         clusterColor = '#20C982';
-        clusterColorDark = '#087F59';
         clusterGlow = 'rgba(32,201,130,0.30)';
-    } else if (occupancyPercent < 70) {
+    } else if (occupancyPercent <= 70) {
         clusterColor = '#F5CE45';
-        clusterColorDark = '#C18B16';
         clusterGlow = 'rgba(245,206,69,0.30)';
+    } else if (occupancyPercent <= 90) {
+        clusterColor = '#FF982F';
+        clusterGlow = 'rgba(255,152,47,0.32)';
     } else {
-        clusterColor = '#FF554F';
-        clusterColorDark = '#C62828';
-        clusterGlow = 'rgba(255,85,79,0.30)';
+        clusterColor = '#FF4655';
+        clusterGlow = 'rgba(255,70,85,0.34)';
     }
     // Сохраняем свойства до первой отрисовки кластера.
     clusterPlacemark.properties.set(
@@ -415,13 +401,18 @@ clusterer.createCluster = function(center, geoObjects) {
         'occupancyPercent',
         occupancyPercent
     );
+    // Если часть парковок не передала актуальную занятость, помечаем процент как приблизительный.
+    const clusterOccupancyLabel = occupancyPercent === null
+        ? '—'
+        : (unknownParkingCount > 0 ? '~' : '') +
+            Math.round(occupancyPercent) + '%';
+    clusterPlacemark.properties.set(
+        'clusterOccupancyLabel',
+        clusterOccupancyLabel
+    );
     clusterPlacemark.properties.set(
         'clusterColor',
         clusterColor
-    );
-    clusterPlacemark.properties.set(
-        'clusterColorDark',
-        clusterColorDark
     );
    clusterPlacemark.properties.set(
     'clusterGlow',
