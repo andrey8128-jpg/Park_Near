@@ -1070,13 +1070,19 @@ if (parkingsLoadPromise) {
         const url = new URL('/api/parkings', window.PARKNEAR_API_URL);
         url.searchParams.set('limit', String(pageSize));
         url.searchParams.set('offset', String(offset));
-        const response = await fetch(url.toString(), {
-            method: 'GET',
-            cache: 'no-store',
-            headers: {
-                'Accept': 'application/json'
-            }
-        });
+        const controller = new AbortController();
+        const timeoutId = setTimeout(() => controller.abort(), 6000);
+        let response;
+        try {
+            response = await fetch(url.toString(), {
+                method: 'GET',
+                cache: 'no-store',
+                headers: { 'Accept': 'application/json' },
+                signal: controller.signal
+            });
+        } finally {
+            clearTimeout(timeoutId);
+        }
         const responseText = await response.text();
         let result;
         try {
@@ -1180,13 +1186,8 @@ if (parkingsLoadPromise) {
     console.warn('Не удалось загрузить парковки из PostgreSQL:', error);
     // При обязательном сохранении кэша нельзя подтверждать resync через офлайн-кэш.
     if (requireCachePersistence) throw error;
-    const browserReportsOffline =
-        typeof navigator !== 'undefined' &&
-        navigator.onLine === false;
-    if (!browserReportsOffline) {
-        window.isOfflineMode = false;
-        throw error;
-    }
+    // navigator.onLine может оставаться true при блокировке или обрывах мобильной сети.
+    // При любой ошибке запроса пробуем показать последнюю сохранённую копию.
     window.isOfflineMode = true;
     try {
         let cachedParkings = {};
@@ -1213,7 +1214,7 @@ if (parkingsLoadPromise) {
             Object.keys(cachedParkings).length
         );
         if (typeof showToast === 'function') {
-            showToast('Нет интернета. Показаны сохранённые парковки.');
+            showToast('Нет связи с сервером. Показаны сохранённые парковки.');
         }
         return true;
     } catch (cacheError) {
