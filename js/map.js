@@ -96,10 +96,10 @@ function startParkingDataAutoRefresh() {
             );
         }
     }
-    // Обновление каждые 30 секунд
+    // Обновляем полный список парковок раз в пять минут.
     window.parkNearDataRefreshTimer = setInterval(
         refreshParkings,
-        30 * 1000
+        5 * 60 * 1000
     );
     // Обновляем данные при возвращении во вкладку
     if (!window.parkNearDataVisibilityHandler) {
