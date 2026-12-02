@@ -2073,16 +2073,24 @@ async function getUserActiveParkingSession() {
     const token = localStorage.getItem('parkNearSessionToken');
     if (!token || !currentUser?.id) return undefined;
     try {
-        const response = await fetch(
-            `${window.PARKNEAR_API_URL}/api/parking-sessions/active`,
-            {
-                method: 'GET',
-                headers: {
-                    'Authorization': `Bearer ${token}`
-                },
-                cache: 'no-store'
-            }
-        );
+        const controller = new AbortController();
+        const timeoutId = setTimeout(() => controller.abort(), 4000);
+        let response;
+        try {
+            response = await fetch(
+                `${window.PARKNEAR_API_URL}/api/parking-sessions/active`,
+                {
+                    method: 'GET',
+                    headers: {
+                        'Authorization': `Bearer ${token}`
+                    },
+                    cache: 'no-store',
+                    signal: controller.signal
+                }
+            );
+        } finally {
+            clearTimeout(timeoutId);
+        }
         if (!response.ok) {
             throw new Error(`Ошибка сервера: ${response.status}`);
         }
