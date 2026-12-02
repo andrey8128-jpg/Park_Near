@@ -1174,6 +1174,8 @@ if (parkingsLoadPromise) {
 })()
 .catch(async error => {
     console.warn('Не удалось загрузить парковки из PostgreSQL:', error);
+    // При обязательном сохранении кэша нельзя подтверждать resync через офлайн-кэш.
+    if (requireCachePersistence) throw error;
     const browserReportsOffline =
         typeof navigator !== 'undefined' &&
         navigator.onLine === false;
