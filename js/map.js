@@ -1324,6 +1324,26 @@ async function syncParkingChanges() {
         await window.ParkNearOffline.saveUserData('parkingChangesCursor', nextCursor);
         lastDataRefresh = Date.now();
         if (map && changedIds.size) updateTotalFreeCircle();
+
+        // Обновляем открытую карточку, если синхронизация изменила её парковку.
+        const activeParkingId = String(currentParkingId || '');
+        const centerSheet = document.getElementById('centerSheet');
+        if (
+            activeParkingId &&
+            changedIds.has(activeParkingId) &&
+            centerSheet &&
+            centerSheet.classList.contains('active') &&
+            typeof window.openCenterSheet === 'function' &&
+            parkingDataCache[activeParkingId]
+        ) {
+            window.openCenterSheet(
+                activeParkingId,
+                parkingDataCache[activeParkingId]
+            ).catch(error => {
+                console.warn('Не удалось обновить открытую карточку парковки:', error);
+            });
+        }
+
         console.log('Инкрементальная синхронизация парковок:', changedIds.size);
     }
     return true;
