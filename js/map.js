@@ -85,6 +85,10 @@ function startParkingDataAutoRefresh() {
         // Не запускаем новый запрос, пока предыдущий не завершился
         if (parkingsLoadPromise) return;
         try {
+            // Если первоначальная загрузка не удалась и кэш пуст, сначала восстанавливаем полный список.
+            if (Object.keys(parkingDataCache).length === 0) {
+                await loadAllParkings('', true);
+            }
             await syncParkingChanges();
             console.log(
                 'Автоматическое обновление парковок выполнено'
