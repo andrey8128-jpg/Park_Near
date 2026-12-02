@@ -1036,6 +1036,26 @@ let markerCount = 0;
         });
         return true;
     }
+
+    // Сразу восстанавливаем последний локальный снимок, не дожидаясь ответа сервера.
+    if (Object.keys(parkingDataCache).length === 0) {
+        try {
+            const savedCache = localStorage.getItem('parkingCache');
+            if (savedCache) {
+                const parsedCache = JSON.parse(savedCache);
+                if (parsedCache.data && typeof parsedCache.data === 'object') {
+                    parkingDataCache = parsedCache.data;
+                    lastDataRefresh = Number(parsedCache.timestamp) || 0;
+                }
+            }
+        } catch (error) {
+            console.warn('Не удалось прочитать локальный кэш парковок:', error);
+        }
+    }
+    if (Object.keys(parkingDataCache).length > 0) {
+        renderMarkers(parkingDataCache);
+    }
+
     // Если загрузка уже выполняется, используем тот же запрос.
 if (parkingsLoadPromise) {
     return parkingsLoadPromise.then(() => {
@@ -1070,13 +1090,19 @@ if (parkingsLoadPromise) {
         const url = new URL('/api/parkings', window.PARKNEAR_API_URL);
         url.searchParams.set('limit', String(pageSize));
         url.searchParams.set('offset', String(offset));
-        const response = await fetch(url.toString(), {
-            method: 'GET',
-            cache: 'no-store',
-            headers: {
-                'Accept': 'application/json'
-            }
-        });
+        const controller = new AbortController();
+        const timeoutId = setTimeout(() => controller.abort(), 6000);
+        let response;
+        try {
+            response = await fetch(url.toString(), {
+                method: 'GET',
+                cache: 'no-store',
+                headers: { 'Accept': 'application/json' },
+                signal: controller.signal
+            });
+        } finally {
+            clearTimeout(timeoutId);
+        }
         const responseText = await response.text();
         let result;
         try {
@@ -1180,21 +1206,20 @@ if (parkingsLoadPromise) {
     console.warn('Не удалось загрузить парковки из PostgreSQL:', error);
     // При обязательном сохранении кэша нельзя подтверждать resync через офлайн-кэш.
     if (requireCachePersistence) throw error;
-    const browserReportsOffline =
-        typeof navigator !== 'undefined' &&
-        navigator.onLine === false;
-    if (!browserReportsOffline) {
-        window.isOfflineMode = false;
-        throw error;
-    }
+    // navigator.onLine может оставаться true при блокировке или обрывах мобильной сети.
+    // При любой ошибке запроса пробуем показать последнюю сохранённую копию.
     window.isOfflineMode = true;
     try {
         let cachedParkings = {};
         // Сначала пробуем восстановить парковки из IndexedDB.
         if (window.ParkNearOffline) {
-            cachedParkings = await window.ParkNearOffline.getParkings();
+            try {
+                cachedParkings = await window.ParkNearOffline.getParkings();
+            } catch (storageError) {
+                console.warn('IndexedDB недоступна, пробуем localStorage:', storageError);
+            }
         }
-        // Если IndexedDB пуста, используем localStorage.
+        // Если IndexedDB пуста или недоступна, используем localStorage.
         if (!Object.keys(cachedParkings).length) {
             const savedCache = localStorage.getItem('parkingCache');
             if (savedCache) {
@@ -1213,7 +1238,7 @@ if (parkingsLoadPromise) {
             Object.keys(cachedParkings).length
         );
         if (typeof showToast === 'function') {
-            showToast('Нет интернета. Показаны сохранённые парковки.');
+            showToast('Нет связи с сервером. Показаны сохранённые парковки.');
         }
         return true;
     } catch (cacheError) {

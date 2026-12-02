@@ -20,7 +20,7 @@
     <link rel="icon" type="image/png" href="assets/images/logo.png">
     <link rel="apple-touch-icon" sizes="180x180" href="assets/images/logo.png">
     <!-- Yandex Maps -->
-    <script src="https://api-maps.yandex.ru/2.1/?apikey=75eb2fa2-7ab4-4322-9fa3-d7581badafd2&lang=ru_RU"></script> 
+    <script async src="https://api-maps.yandex.ru/2.1/?apikey=75eb2fa2-7ab4-4322-9fa3-d7581badafd2&lang=ru_RU" onload="window.dispatchEvent(new Event('parknear:maps-api-ready'))"></script> 
 <!-- Стили -->
 <link rel="stylesheet" href="css/style.css?v=20261201-3">
 <link rel="stylesheet" href="css/splash.css?v=20261127-1">
@@ -973,9 +973,9 @@
 
 <script src="js/offline-storage.js?v=20261202-2"></script>
 <script src="js/icons.js?v=20261201-2"></script>
-<script src="js/map.js?v=20261202-4"></script>
+<script src="js/map.js?v=20261202-5"></script>
 <script src="js/city-selector.js?v=20261118-2"></script>
-<script src="js/app.js?v=20261201-7"></script>
+<script src="js/app.js?v=20261202-1"></script>
 <script src="js/push-notifications.js"></script>
 <script src="js/navigation.js?v=20261128-1"></script>
 <script src="js/car-selector.js"></script>
@@ -1000,10 +1000,19 @@ function forceHideSplash() {
 let parkNearStarted = false;
 let parkNearStarting = false;
 
+function registerParkNearServiceWorker() {
+    if (!('serviceWorker' in navigator)) return;
+    const swScope = new URL('.', window.location.href).pathname;
+    navigator.serviceWorker.register(swScope + 'sw.js', { scope: swScope })
+        .then(() => console.log('Service Worker зарегистрирован'))
+        .catch(error => console.error('Ошибка Service Worker:', error));
+}
+
 async function startParkNear() {
     if (parkNearStarted || parkNearStarting) return;
 
     parkNearStarting = true;
+    registerParkNearServiceWorker();
 
     try {
         if (typeof initApp !== 'function') {
@@ -1012,17 +1021,14 @@ async function startParkNear() {
 
         await initApp();
 
-        // Не скрываем загрузочный экран, пока не загрузились начальные данные парковок.
+        // Загрузка парковок идёт в фоне и не задерживает запуск интерфейса.
         if (typeof window.loadAllParkings === 'function') {
-            try {
-                await window.loadAllParkings(
-                    typeof currentCity !== 'undefined' ? currentCity : '',
-                    true
-                );
-            } catch (error) {
-                // Приложение остаётся доступным даже при временной ошибке сервера.
+            window.loadAllParkings(
+                typeof currentCity !== 'undefined' ? currentCity : '',
+                true
+            ).catch(error => {
                 console.warn('Не удалось загрузить начальные данные парковок:', error);
-            }
+            });
         }
 
         // Даём браузеру отрисовать интерфейс перед скрытием заставки.
@@ -1055,16 +1061,19 @@ async function startParkNear() {
 }
 function tryInitializeMap() {
     if (typeof ymaps === 'undefined') {
-        console.log('API Яндекс.Карт пока недоступен');
+        console.log('API Яндекс.Карт пока недоступен. Приложение продолжит работу без карты.');
         return;
     }
     ymaps.ready(() => {
-        if (typeof initMap === 'function' && (typeof map === 'undefined' || !map)) {
-            try {
-                initMap();
-            } catch (error) {
-                console.error('Ошибка повторной инициализации карты:', error);
+        try {
+            if (typeof initMap === 'function' && (typeof map === 'undefined' || !map)) initMap();
+            if (typeof window.loadAllParkings === 'function') {
+                window.loadAllParkings('', false).catch(error => {
+                    console.warn('Не удалось отобразить сохранённые парковки:', error);
+                });
             }
+        } catch (error) {
+            console.error('Ошибка инициализации карты:', error);
         }
     });
 }
@@ -1074,6 +1083,7 @@ if (document.readyState === 'loading') {
     startParkNear();
 }
 tryInitializeMap();
+window.addEventListener('parknear:maps-api-ready', tryInitializeMap);
 
 window.addEventListener('online', () => {
     console.log('Интернет восстановлен. Повторно проверяем карту.');

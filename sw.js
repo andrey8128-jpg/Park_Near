@@ -1,4 +1,4 @@
-const CACHE_NAME = 'parknear-shell-v111';
+const CACHE_NAME = 'parknear-shell-v112';
 const BASE_PATH = new URL('.', self.location.href).pathname;
 const DEFAULT_ICON = `${BASE_PATH}assets/images/logo.png`;
 
@@ -20,8 +20,8 @@ const APP_FILES = [
 
     // JavaScript
     './js/offline-storage.js?v=20261202-2',
-    './js/map.js?v=20261202-4',
-    './js/app.js?v=20261201-7',
+    './js/map.js?v=20261202-5',
+    './js/app.js?v=20261202-1',
     './js/push-notifications.js',
     './js/navigation.js?v=20261128-1',
     './js/city-selector.js?v=20261118-2',
@@ -37,11 +37,40 @@ const APP_FILES = [
 ];
 
 self.addEventListener('install', event => {
-    event.waitUntil(
-        caches.open(CACHE_NAME)
-            .then(cache => cache.addAll(APP_FILES))
-            .then(() => self.skipWaiting())
-    );
+    event.waitUntil((async () => {
+        const cache = await caches.open(CACHE_NAME);
+        // Все файлы оболочки обязательны для офлайн-запуска, кроме необязательных push-уведомлений.
+        const optionalFiles = new Set(['./js/push-notifications.js']);
+        const criticalFiles = APP_FILES.filter(file => !optionalFiles.has(file));
+
+        // Ошибка одного дополнительного ресурса не должна отменять весь офлайн-кэш.
+        const results = await Promise.allSettled(APP_FILES.map(async file => {
+            const controller = new AbortController();
+            const timeoutId = setTimeout(() => controller.abort(), 8000);
+            try {
+                const response = await fetch(file, {
+                    cache: 'reload',
+                    signal: controller.signal
+                });
+                if (!response.ok) throw new Error('HTTP ' + response.status + ': ' + file);
+                await cache.put(file, response);
+            } finally {
+                clearTimeout(timeoutId);
+            }
+        }));
+
+        const missingCritical = [];
+        for (const file of criticalFiles) {
+            if (!await cache.match(file)) missingCritical.push(file);
+        }
+        if (missingCritical.length) {
+            throw new Error('Не сохранены обязательные файлы ParkNear: ' + missingCritical.join(', '));
+        }
+
+        const failed = results.filter(item => item.status === 'rejected').length;
+        if (failed) console.warn('Не удалось закэшировать дополнительных файлов:', failed);
+        await self.skipWaiting();
+    })());
 });
 
 self.addEventListener('activate', event => {
@@ -65,26 +94,22 @@ self.addEventListener('fetch', event => {
     }
 
     if (request.mode === 'navigate') {
-        event.respondWith(
-            fetch(request)
-                .then(response => {
-                    if (response.ok) {
-                        const copy = response.clone();
-                        caches.open(CACHE_NAME).then(cache => {
-                            cache.put('./index.html', copy);
-                        });
-                    }
-                    return response;
-                })
-                .catch(async () => {
-                    const cache = await caches.open(CACHE_NAME);
-                    return await cache.match('./index.html') ||
-                        new Response('Park Near временно недоступен. Откройте приложение при подключении к интернету.', {
-                            status: 503,
-                            headers: { 'Content-Type': 'text/plain; charset=utf-8' }
-                        });
-                })
-        );
+        event.respondWith((async () => {
+            const cache = await caches.open(CACHE_NAME);
+            const shellUrl = new URL('./index.html', self.registration.scope).href;
+            const cachedShell = await cache.match(shellUrl) || await cache.match(request);
+            if (cachedShell) return cachedShell;
+            try {
+                const response = await fetch(request);
+                if (response.ok) await cache.put(shellUrl, response.clone());
+                return response;
+            } catch (error) {
+                return new Response(
+                    'ParkNear ещё не сохранён на этом устройстве. Откройте приложение при подключении к интернету.',
+                    { status: 503, headers: { 'Content-Type': 'text/plain; charset=utf-8' } }
+                );
+            }
+        })());
         return;
     }
     const isAppFile = /\.(css|js|png|jpg|jpeg|svg|webp|woff2?|json)$/i.test(url.pathname);
