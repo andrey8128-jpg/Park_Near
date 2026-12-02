@@ -1079,6 +1079,43 @@ function renderOfflineParkingView(data) {
                 font-size: 14px;
                 line-height: 1.5;
             }
+            #parkNearOfflineView .pn-offline-plot {
+                position: relative;
+                height: 210px;
+                margin-top: 16px;
+                overflow: hidden;
+                border: 1px solid rgba(20,40,50,.1);
+                border-radius: 16px;
+                background-color: #e4ece9;
+                background-image: linear-gradient(rgba(255,255,255,.75) 1px, transparent 1px), linear-gradient(90deg, rgba(255,255,255,.75) 1px, transparent 1px);
+                background-size: 25% 25%;
+            }
+            #parkNearOfflineView .pn-offline-dot {
+                position: absolute;
+                display: grid;
+                place-items: center;
+                width: 25px;
+                height: 25px;
+                border: 2px solid #fff;
+                border-radius: 50%;
+                background: #0c9b83;
+                color: #fff;
+                font-size: 10px;
+                font-weight: 800;
+                box-shadow: 0 2px 7px rgba(0,0,0,.25);
+                transform: translate(-50%, -50%);
+            }
+            #parkNearOfflineView .pn-offline-plot-note {
+                margin: 6px 0 0;
+                color: #596873;
+                font-size: 11px;
+            }
+            body.dark-theme #parkNearOfflineView .pn-offline-plot {
+                border-color: rgba(255,255,255,.1);
+                background-color: #293b3a;
+                background-image: linear-gradient(rgba(255,255,255,.08) 1px, transparent 1px), linear-gradient(90deg, rgba(255,255,255,.08) 1px, transparent 1px);
+            }
+            body.dark-theme #parkNearOfflineView .pn-offline-plot-note { color: #aebbc5; }
             body.dark-theme #parkNearOfflineView {
                 color: #f4f6f8;
                 background-color: #151c22;
@@ -1144,6 +1181,32 @@ function renderOfflineParkingView(data) {
     count.className = 'pn-offline-count';
     count.textContent = 'Сохранено мест: ' + entries.length;
 
+    const plot = document.createElement('div');
+    plot.className = 'pn-offline-plot';
+    plot.setAttribute('role', 'img');
+    plot.setAttribute('aria-label', 'Схематичное расположение сохранённых парковок без дорожной подложки');
+    if (entries.length) {
+        const minLat = Math.min(...entries.map(item => item.lat));
+        const maxLat = Math.max(...entries.map(item => item.lat));
+        const minLng = Math.min(...entries.map(item => item.lng));
+        const maxLng = Math.max(...entries.map(item => item.lng));
+        const latRange = maxLat - minLat || 1;
+        const lngRange = maxLng - minLng || 1;
+        entries.forEach((entry, index) => {
+            const dot = document.createElement('span');
+            dot.className = 'pn-offline-dot';
+            dot.textContent = String(index + 1);
+            dot.style.left = (8 + ((entry.lng - minLng) / lngRange) * 84) + '%';
+            dot.style.top = (92 - ((entry.lat - minLat) / latRange) * 84) + '%';
+            dot.title = entry.parking.name || ('Парковка ' + entry.id);
+            plot.appendChild(dot);
+        });
+    }
+
+    const plotNote = document.createElement('p');
+    plotNote.className = 'pn-offline-plot-note';
+    plotNote.textContent = 'Схема расположения точек по координатам. Дороги и масштабируемая подложка недоступны офлайн.';
+
     const list = document.createElement('ul');
     list.className = 'pn-offline-list';
 
@@ -1168,7 +1231,7 @@ function renderOfflineParkingView(data) {
 
     panel.append(heading, caption, count);
     if (entries.length) {
-        panel.appendChild(list);
+        panel.append(plot, plotNote, list);
     } else {
         const empty = document.createElement('p');
         empty.className = 'pn-offline-empty';
