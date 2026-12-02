@@ -983,7 +983,7 @@ function clearAllMarkers() {
         updateTotalFreeCircle();
     }
 }
-function loadAllParkings(city = '', force = false) {
+function loadAllParkings(city = '', force = false, requireCachePersistence = false) {
     const selectedCity = String(
         city || currentCity || ''
     ).trim();
@@ -1151,16 +1151,19 @@ if (parkingsLoadPromise) {
         console.warn('Не удалось сохранить кэш парковок:', error);
     }
     if (window.ParkNearOffline) {
-        window.ParkNearOffline.saveParkings(newCache)
-            .then(() => {
-                console.log(
-                    'Парковки сохранены в IndexedDB:',
-                    Object.keys(newCache).length
-                );
-            })
-            .catch(error => {
-                console.warn('Ошибка сохранения парковок в IndexedDB:', error);
-            });
+        try {
+            // Дожидаемся завершения транзакции IndexedDB до подтверждения полной синхронизации.
+            await window.ParkNearOffline.saveParkings(newCache);
+            console.log(
+                'Парковки сохранены в IndexedDB:',
+                Object.keys(newCache).length
+            );
+        } catch (error) {
+            console.warn('Ошибка сохранения парковок в IndexedDB:', error);
+            if (requireCachePersistence) throw error;
+        }
+    } else if (requireCachePersistence) {
+        throw new Error('IndexedDB недоступна: полный кэш парковок не сохранён');
     }
     renderMarkers(newCache);
     console.log(
@@ -1246,7 +1249,7 @@ async function syncParkingChanges() {
                 BigInt(result.snapshotCursor) > 9223372036854775807n) {
                 throw new Error('Сервер вернул некорректный курсор полной синхронизации');
             }
-            await loadAllParkings('', true);
+            await loadAllParkings('', true, true);
             await window.ParkNearOffline.saveUserData(
                 'parkingChangesCursor',
                 String(result.snapshotCursor)
