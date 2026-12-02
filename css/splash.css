@@ -6,8 +6,8 @@
 #splashScreen {
     position: fixed;
     inset: 0;
-    width: 100%;
-    height: var(--pn-viewport-height, 100dvh);
+    width: auto;
+    height: auto;
     min-height: 0;
     margin: 0;
     padding: 0;
