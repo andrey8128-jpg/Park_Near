@@ -5253,7 +5253,11 @@ async function initApp() {
 
     if (currentUser) {
         try {
-            const profile = await requestUserProfile('GET');
+            // Не блокируем запуск приложения зависшим запросом профиля.
+            const profile = await Promise.race([
+                requestUserProfile('GET'),
+                new Promise(resolve => setTimeout(() => resolve(null), 3000))
+            ]);
 
             if (
                 profile?.cityPreferences?.city &&
