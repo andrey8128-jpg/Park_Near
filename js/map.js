@@ -206,39 +206,33 @@ clearMapInitError();
 if (typeof window.clearParkNearInitError === 'function') {
     window.clearParkNearInitError();
 }
-// Автоматическое определение местоположения при запуске приложения
-setTimeout(() => {
-    if (typeof getUserLocation !== 'function') {
-        console.error('Функция getUserLocation не найдена');
-        return;
-    }
-    getUserLocation()
+// Центрируем карту на пользователе; парковки за пределами экрана не скрываем.
+window.centerMapOnUserLocation = function() {
+    if (!map || typeof getUserLocation !== 'function') return Promise.resolve(false);
+    return getUserLocation()
         .then(coords => {
-            if (!map) return;
-
+            if (!map) return false;
             if (myLocationPlacemark) {
                 map.geoObjects.remove(myLocationPlacemark);
             }
             myLocationPlacemark = new ymaps.Placemark(
                 [coords.lat, coords.lng],
-                {
-                    hintContent: 'Вы здесь'
-                },
-                {
-                    preset: 'islands#blueCircleDotIcon'
-                }
+                { hintContent: 'Вы здесь' },
+                { preset: 'islands#blueCircleDotIcon' }
             );
             map.geoObjects.add(myLocationPlacemark);
-            map.setCenter(
-                [coords.lat, coords.lng],
-                16,
-                { duration: 500 }
-            );
+            // Zoom 17 даёт на мобильном экране обзор ближайшего района (~500 м).
+            map.setCenter([coords.lat, coords.lng], 17, { duration: 500 });
+            return true;
         })
         .catch(error => {
-            console.warn('Не удалось определить геолокацию:', error);
+            console.warn('Не удалось определить геолокацию. Оставляем выбранный город:', error);
+            return false;
         });
-}, 500);
+};
+
+// Первый запрос при создании карты. Браузер сам запомнит разрешение пользователя.
+setTimeout(() => window.centerMapOnUserLocation(), 500);
         // ===== АВТОМАТИЧЕСКОЕ ОТОБРАЖЕНИЕ ПОЛИГОНОВ ПРИ ЗУМЕ >= 18 =====
 map.events.add('zoomchange', function() {
     if (!map) return;
