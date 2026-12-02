@@ -53,9 +53,18 @@ self.addEventListener('install', event => {
 
         // Ошибка одного дополнительного ресурса не должна отменять весь офлайн-кэш.
         const results = await Promise.allSettled(APP_FILES.map(async file => {
-            const response = await fetch(file, { cache: 'reload' });
-            if (!response.ok) throw new Error('HTTP ' + response.status + ': ' + file);
-            await cache.put(file, response);
+            const controller = new AbortController();
+            const timeoutId = setTimeout(() => controller.abort(), 8000);
+            try {
+                const response = await fetch(file, {
+                    cache: 'reload',
+                    signal: controller.signal
+                });
+                if (!response.ok) throw new Error('HTTP ' + response.status + ': ' + file);
+                await cache.put(file, response);
+            } finally {
+                clearTimeout(timeoutId);
+            }
         }));
 
         const missingCritical = [];
@@ -93,25 +102,15 @@ self.addEventListener('fetch', event => {
     }
 
     if (request.mode === 'navigate') {
-        const cachePromise = caches.open(CACHE_NAME);
-        const shellUrl = new URL('./index.html', self.registration.scope).href;
-        const updateShell = fetch(request).then(async response => {
-            if (response.ok) {
-                const cache = await cachePromise;
-                await cache.put(shellUrl, response.clone());
-            }
-            return response;
-        });
-        // waitUntil вызывается синхронно в обработчике fetch.
-        event.waitUntil(updateShell.catch(error => {
-            console.warn('Не удалось обновить оболочку ParkNear:', error);
-        }));
         event.respondWith((async () => {
-            const cache = await cachePromise;
+            const cache = await caches.open(CACHE_NAME);
+            const shellUrl = new URL('./index.html', self.registration.scope).href;
             const cachedShell = await cache.match(shellUrl) || await cache.match(request);
             if (cachedShell) return cachedShell;
             try {
-                return await updateShell;
+                const response = await fetch(request);
+                if (response.ok) await cache.put(shellUrl, response.clone());
+                return response;
             } catch (error) {
                 return new Response(
                     'ParkNear ещё не сохранён на этом устройстве. Откройте приложение при подключении к интернету.',
