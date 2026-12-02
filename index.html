@@ -1021,17 +1021,14 @@ async function startParkNear() {
 
         await initApp();
 
-        // Не скрываем загрузочный экран, пока не загрузились начальные данные парковок.
+        // Загрузка парковок идёт в фоне и не задерживает запуск интерфейса.
         if (typeof window.loadAllParkings === 'function') {
-            try {
-                await window.loadAllParkings(
-                    typeof currentCity !== 'undefined' ? currentCity : '',
-                    true
-                );
-            } catch (error) {
-                // Приложение остаётся доступным даже при временной ошибке сервера.
+            window.loadAllParkings(
+                typeof currentCity !== 'undefined' ? currentCity : '',
+                true
+            ).catch(error => {
                 console.warn('Не удалось загрузить начальные данные парковок:', error);
-            }
+            });
         }
 
         // Даём браузеру отрисовать интерфейс перед скрытием заставки.
