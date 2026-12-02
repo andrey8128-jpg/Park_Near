@@ -211,6 +211,7 @@ body.dark-theme {
     }
 }
 html {
+    background: var(--pn-system-bg, #0D1720);
     width: 100%;
     height: 100%;
     margin: 0;
