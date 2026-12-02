@@ -123,10 +123,26 @@ async function initializeDatabase() {
         )
         `,
         `
+        CREATE OR REPLACE FUNCTION parknear_lock_parking_changes()
+        RETURNS TRIGGER AS $parknear_lock$
+        BEGIN
+            PERFORM pg_advisory_xact_lock(72419031);
+            RETURN NULL;
+        END;
+        $parknear_lock$ LANGUAGE plpgsql
+        `,
+        `
+        DROP TRIGGER IF EXISTS trg_parknear_parking_changes_lock ON parkings
+        `,
+        `
+        CREATE TRIGGER trg_parknear_parking_changes_lock
+        BEFORE INSERT OR UPDATE OR DELETE ON parkings
+        FOR EACH STATEMENT EXECUTE FUNCTION parknear_lock_parking_changes()
+        `,
+        `
         CREATE OR REPLACE FUNCTION parknear_log_parking_change()
         RETURNS TRIGGER AS $parknear$
         BEGIN
-            PERFORM pg_advisory_xact_lock(72419031);
             IF TG_OP = 'DELETE' THEN
                 INSERT INTO parking_changes (parking_id, operation, data)
                 VALUES (OLD.id, 'delete', NULL);
