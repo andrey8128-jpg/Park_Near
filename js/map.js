@@ -1242,7 +1242,7 @@ async function syncParkingChanges() {
             throw new Error(result.error || `Ошибка синхронизации: HTTP ${response.status}`);
         }
         if (result.resyncRequired === true) {
-            if (!/^\\d{1,19}$/.test(String(result.snapshotCursor)) ||
+            if (!/^\d{1,19}$/.test(String(result.snapshotCursor)) ||
                 BigInt(result.snapshotCursor) > 9223372036854775807n) {
                 throw new Error('Сервер вернул некорректный курсор полной синхронизации');
             }
