@@ -987,6 +987,200 @@ function clearAllMarkers() {
         updateTotalFreeCircle();
     }
 }
+
+function renderOfflineParkingView(data) {
+    const container = document.getElementById('map');
+    if (!container) return false;
+
+    let styles = document.getElementById('parkNearOfflineMapStyles');
+    if (!styles) {
+        styles = document.createElement('style');
+        styles.id = 'parkNearOfflineMapStyles';
+        styles.textContent = `
+            #parkNearOfflineView {
+                position: absolute;
+                inset: 0;
+                overflow-y: auto;
+                -webkit-overflow-scrolling: touch;
+                box-sizing: border-box;
+                padding: calc(76px + env(safe-area-inset-top, 0px)) 14px calc(24px + env(safe-area-inset-bottom, 0px));
+                color: #17212b;
+                background-color: #eef2f3;
+                background-image: linear-gradient(rgba(255,255,255,.48) 1px, transparent 1px), linear-gradient(90deg, rgba(255,255,255,.48) 1px, transparent 1px);
+                background-size: 28px 28px;
+            }
+            #parkNearOfflineView .pn-offline-panel {
+                max-width: 680px;
+                margin: 0 auto;
+                padding: 18px;
+                border: 1px solid rgba(20,40,50,.08);
+                border-radius: 20px;
+                background: rgba(255,255,255,.94);
+                box-shadow: 0 8px 28px rgba(20,40,50,.08);
+            }
+            #parkNearOfflineView .pn-offline-heading {
+                margin: 0;
+                font-size: 20px;
+                line-height: 1.25;
+                font-weight: 750;
+            }
+            #parkNearOfflineView .pn-offline-caption {
+                margin: 7px 0 0;
+                color: #596873;
+                font-size: 13px;
+                line-height: 1.45;
+            }
+            #parkNearOfflineView .pn-offline-count {
+                display: inline-flex;
+                margin-top: 14px;
+                padding: 6px 10px;
+                border-radius: 999px;
+                background: #e5f5f1;
+                color: #087b68;
+                font-size: 12px;
+                font-weight: 700;
+            }
+            #parkNearOfflineView .pn-offline-list {
+                display: grid;
+                gap: 10px;
+                margin: 16px 0 0;
+                padding: 0;
+                list-style: none;
+            }
+            #parkNearOfflineView .pn-offline-item {
+                padding: 13px 14px;
+                border: 1px solid rgba(20,40,50,.08);
+                border-radius: 14px;
+                background: #fff;
+            }
+            #parkNearOfflineView .pn-offline-name {
+                margin: 0;
+                color: #17212b;
+                font-size: 15px;
+                font-weight: 700;
+                overflow-wrap: anywhere;
+            }
+            #parkNearOfflineView .pn-offline-meta {
+                margin: 5px 0 0;
+                color: #596873;
+                font-size: 12px;
+                line-height: 1.45;
+                overflow-wrap: anywhere;
+            }
+            #parkNearOfflineView .pn-offline-empty {
+                margin: 16px 0 0;
+                padding: 16px;
+                border-radius: 14px;
+                background: #fff;
+                color: #596873;
+                font-size: 14px;
+                line-height: 1.5;
+            }
+            body.dark-theme #parkNearOfflineView {
+                color: #f4f6f8;
+                background-color: #151c22;
+                background-image: linear-gradient(rgba(255,255,255,.035) 1px, transparent 1px), linear-gradient(90deg, rgba(255,255,255,.035) 1px, transparent 1px);
+            }
+            body.dark-theme #parkNearOfflineView .pn-offline-panel,
+            body.dark-theme #parkNearOfflineView .pn-offline-item,
+            body.dark-theme #parkNearOfflineView .pn-offline-empty {
+                border-color: rgba(255,255,255,.08);
+                background: #202a32;
+                color: #e8edf1;
+            }
+            body.dark-theme #parkNearOfflineView .pn-offline-name { color: #f4f6f8; }
+            body.dark-theme #parkNearOfflineView .pn-offline-caption,
+            body.dark-theme #parkNearOfflineView .pn-offline-meta,
+            body.dark-theme #parkNearOfflineView .pn-offline-empty { color: #aebbc5; }
+            body.dark-theme #parkNearOfflineView .pn-offline-count { background: #153c35; color: #7de0c8; }
+        `;
+        document.head.appendChild(styles);
+    }
+
+    const root = document.createElement('section');
+    root.id = 'parkNearOfflineView';
+    root.setAttribute('aria-label', 'Сохранённые парковки в автономном режиме');
+
+    const panel = document.createElement('div');
+    panel.className = 'pn-offline-panel';
+
+    const heading = document.createElement('h2');
+    heading.className = 'pn-offline-heading';
+    heading.textContent = 'Сохранённые парковки';
+
+    const caption = document.createElement('p');
+    caption.className = 'pn-offline-caption';
+    caption.textContent = 'Автономный режим. Подложка карты недоступна без картографического сервиса, но сохранённые места и координаты доступны.';
+
+    const entries = Object.entries(data || {}).filter(([id, parking]) => {
+        if (!parking || typeof parking !== 'object') return false;
+        if (selectedOfflineCity() && normalizeCity(getParkingCity(parking)) !== normalizeCity(selectedOfflineCity())) return false;
+        return true;
+    }).map(([id, parking]) => {
+        let lat = Number(parking.lat);
+        let lng = Number(parking.lng);
+        if ((!Number.isFinite(lat) || !Number.isFinite(lng)) && Array.isArray(parking.coordinates)) {
+            const points = parking.coordinates.filter(point =>
+                Array.isArray(point) && point.length >= 2 &&
+                Number.isFinite(Number(point[0])) && Number.isFinite(Number(point[1]))
+            );
+            if (points.length) {
+                lat = points.reduce((sum, point) => sum + Number(point[0]), 0) / points.length;
+                lng = points.reduce((sum, point) => sum + Number(point[1]), 0) / points.length;
+            }
+        }
+        return { id, parking, lat, lng };
+    }).filter(item =>
+        Number.isFinite(item.lat) && Math.abs(item.lat) <= 90 &&
+        Number.isFinite(item.lng) && Math.abs(item.lng) <= 180
+    ).sort((a, b) =>
+        String(a.parking.name || a.id).localeCompare(String(b.parking.name || b.id), 'ru')
+    );
+
+    const count = document.createElement('span');
+    count.className = 'pn-offline-count';
+    count.textContent = 'Сохранено мест: ' + entries.length;
+
+    const list = document.createElement('ul');
+    list.className = 'pn-offline-list';
+
+    entries.forEach(({ id, parking, lat, lng }) => {
+        const item = document.createElement('li');
+        item.className = 'pn-offline-item';
+
+        const name = document.createElement('h3');
+        name.className = 'pn-offline-name';
+        name.textContent = parking.name || ('Парковка ' + id);
+
+        const city = getParkingCity(parking);
+        const coords = document.createElement('p');
+        coords.className = 'pn-offline-meta';
+        coords.textContent =
+            (city ? city + ' · ' : '') +
+            lat.toFixed(6) + ', ' + lng.toFixed(6);
+
+        item.append(name, coords);
+        list.appendChild(item);
+    });
+
+    panel.append(heading, caption, count);
+    if (entries.length) {
+        panel.appendChild(list);
+    } else {
+        const empty = document.createElement('p');
+        empty.className = 'pn-offline-empty';
+        empty.textContent = 'На этом устройстве пока нет сохранённых парковок с координатами. Подключитесь к интернету, откройте приложение и дождитесь загрузки данных.';
+        panel.appendChild(empty);
+    }
+    root.appendChild(panel);
+    container.replaceChildren(root);
+    return true;
+}
+
+function selectedOfflineCity() {
+    return typeof currentCity !== 'undefined' ? String(currentCity || '').trim() : '';
+}
+
 function loadAllParkings(city = '', force = false, requireCachePersistence = false) {
     const selectedCity = String(
         city || currentCity || ''
@@ -996,9 +1190,9 @@ function loadAllParkings(city = '', force = false, requireCachePersistence = fal
         // Маркеры будут добавлены после повторного вызова функции.
         if (!map) {
             console.warn(
-                'Карта ещё не инициализирована. Данные сохранены в кэше.'
+                'Яндекс Карты недоступны. Показываем сохранённые парковки в автономном списке.'
             );
-            return false;
+            return renderOfflineParkingView(data);
         }
         clearAllMarkers();
         const entries = Object.entries(data || {});
