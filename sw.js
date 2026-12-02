@@ -93,23 +93,23 @@ self.addEventListener('fetch', event => {
     }
 
     if (request.mode === 'navigate') {
-        event.respondWith((async () => {
-            const cache = await caches.open(CACHE_NAME);
-            const shellUrl = new URL('./index.html', self.registration.scope).href;
-            const cachedShell = await cache.match(shellUrl) || await cache.match(request);
-            const updateShell = fetch(request).then(async response => {
-                if (response.ok) await cache.put(shellUrl, response.clone());
-                return response;
-            });
-
-            // Сохранённая оболочка открывается сразу, сеть обновляет её в фоне.
-            if (cachedShell) {
-                event.waitUntil(updateShell.catch(error => {
-                    console.warn('Не удалось обновить оболочку ParkNear:', error);
-                }));
-                return cachedShell;
+        const cachePromise = caches.open(CACHE_NAME);
+        const shellUrl = new URL('./index.html', self.registration.scope).href;
+        const updateShell = fetch(request).then(async response => {
+            if (response.ok) {
+                const cache = await cachePromise;
+                await cache.put(shellUrl, response.clone());
             }
-
+            return response;
+        });
+        // waitUntil вызывается синхронно в обработчике fetch.
+        event.waitUntil(updateShell.catch(error => {
+            console.warn('Не удалось обновить оболочку ParkNear:', error);
+        }));
+        event.respondWith((async () => {
+            const cache = await cachePromise;
+            const cachedShell = await cache.match(shellUrl) || await cache.match(request);
+            if (cachedShell) return cachedShell;
             try {
                 return await updateShell;
             } catch (error) {
