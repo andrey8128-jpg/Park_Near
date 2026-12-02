@@ -45,6 +45,8 @@ async function patchParkingInPostgres(parkingId, updates) {
     let currentCity = null; // или 'Москва' по умолчанию
     let currentUser = null;
     let lastKnownLocation = null;
+    let userLocationRequestPromise = null;
+    let lastUserLocationAt = 0;
     let mapMarkers = {};
     let myLocationPlacemark = null;
     let addressPreviewMarker = null;
@@ -1206,31 +1208,38 @@ async function initAuth() {
 })();
     // ===================== ГЕОЛОКАЦИЯ =====================
     function getUserLocation() {
-    return new Promise((resolve, reject) => {
-        if (!navigator.geolocation) {
-            return reject(
-                new Error(
-                    'Геолокация не поддерживается вашим устройством'
-                )
-            );
-        }
+    if (lastKnownLocation && Date.now() - lastUserLocationAt < 60000) {
+        return Promise.resolve(lastKnownLocation);
+    }
+    if (userLocationRequestPromise) {
+        return userLocationRequestPromise;
+    }
+    if (!navigator.geolocation) {
+        return Promise.reject(
+            new Error('Геолокация не поддерживается вашим устройством')
+        );
+    }
+    userLocationRequestPromise = new Promise((resolve, reject) => {
         navigator.geolocation.getCurrentPosition(
             position => {
-                resolve({
+                lastKnownLocation = {
                     lat: position.coords.latitude,
                     lng: position.coords.longitude
-                });
+                };
+                lastUserLocationAt = Date.now();
+                resolve(lastKnownLocation);
             },
-            error => {
-                reject(error);
-            },
-             {
-            enableHighAccuracy: false,
-            timeout: 30000,
-            maximumAge: 60000
+            reject,
+            {
+                enableHighAccuracy: false,
+                timeout: 20000,
+                maximumAge: 120000
             }
         );
+    }).finally(() => {
+        userLocationRequestPromise = null;
     });
+    return userLocationRequestPromise;
 }
 async function detectCityByUserLocation() {
     if (currentCity) return currentCity;
@@ -4542,6 +4551,9 @@ function showPanel(type, keepFilter = false) {
     closePanel();
     document.querySelectorAll('.tab').forEach(t => t.classList.remove('active'));
     document.querySelectorAll('.tab')[1].classList.add('active');
+    if (typeof window.centerMapOnUserLocation === 'function') {
+        window.centerMapOnUserLocation();
+    }
 }
     function resetHighlightedParkings() {
         Object.keys(highlightedParkings).forEach(id => {
