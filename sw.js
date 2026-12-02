@@ -39,17 +39,9 @@ const APP_FILES = [
 self.addEventListener('install', event => {
     event.waitUntil((async () => {
         const cache = await caches.open(CACHE_NAME);
-        const criticalFiles = [
-            './',
-            './index.html',
-            './manifest.json',
-            './assets/images/logo.png',
-            './css/style.css?v=20261201-3',
-            './css/splash.css?v=20261127-1',
-            './js/offline-storage.js?v=20261202-2',
-            './js/map.js?v=20261202-5',
-            './js/app.js?v=20261202-1'
-        ];
+        // Все файлы оболочки обязательны для офлайн-запуска, кроме необязательных push-уведомлений.
+        const optionalFiles = new Set(['./js/push-notifications.js']);
+        const criticalFiles = APP_FILES.filter(file => !optionalFiles.has(file));
 
         // Ошибка одного дополнительного ресурса не должна отменять весь офлайн-кэш.
         const results = await Promise.allSettled(APP_FILES.map(async file => {
