@@ -1341,7 +1341,7 @@ body.pn-history-modal-open {
         var(--tab-bar-height) +
         var(--tab-bar-bottom) +
         env(safe-area-inset-bottom, 0px) +
-        12px
+        8px
     );
     padding: 0;
     background: transparent;
