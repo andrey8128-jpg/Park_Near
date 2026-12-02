@@ -1238,8 +1238,24 @@ async function syncParkingChanges() {
             headers: { 'Accept': 'application/json' }
         });
         const result = await response.json();
-        if (!response.ok || !result.success || !Array.isArray(result.changes)) {
+        if (!response.ok || !result.success) {
             throw new Error(result.error || `Ошибка синхронизации: HTTP ${response.status}`);
+        }
+        if (result.resyncRequired === true) {
+            if (!/^\d{1,19}$/.test(String(result.snapshotCursor)) ||
+                BigInt(result.snapshotCursor) > 9223372036854775807n) {
+                throw new Error('Сервер вернул некорректный курсор полной синхронизации');
+            }
+            await loadAllParkings('', true);
+            await window.ParkNearOffline.saveUserData(
+                'parkingChangesCursor',
+                String(result.snapshotCursor)
+            );
+            console.log('Кэш парковок полностью восстановлен после устаревшего курсора');
+            return true;
+        }
+        if (!Array.isArray(result.changes)) {
+            throw new Error('Сервер вернул некорректный список изменений');
         }
         for (const change of result.changes) {
             const id = String(change.parkingId || '');

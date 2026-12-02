@@ -123,6 +123,22 @@ async function initializeDatabase() {
         )
         `,
         `
+        CREATE TABLE IF NOT EXISTS parking_changes_retention (
+            id SMALLINT PRIMARY KEY CHECK (id = 1),
+            min_available_cursor BIGINT NOT NULL DEFAULT 0,
+            updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+        )
+        `,
+        `
+        INSERT INTO parking_changes_retention (id, min_available_cursor)
+        VALUES (1, 0)
+        ON CONFLICT (id) DO NOTHING
+        `,
+        `
+        CREATE INDEX IF NOT EXISTS idx_parking_changes_created_id
+        ON parking_changes (created_at, id)
+        `,
+        `
         CREATE OR REPLACE FUNCTION parknear_lock_parking_changes()
         RETURNS TRIGGER AS $parknear_lock$
         BEGIN
@@ -3530,6 +3546,27 @@ app.get('/api/parking-changes', parkingListRateLimiter, async (req, res) => {
         client = await pool.connect();
         await client.query('BEGIN');
         await client.query('SELECT pg_advisory_xact_lock(72419031)');
+        const retentionResult = await client.query(
+            `SELECT min_available_cursor
+             FROM parking_changes_retention
+             WHERE id = 1`
+        );
+        const minAvailableCursor = String(
+            retentionResult.rows[0]?.min_available_cursor ?? '0'
+        );
+        if (BigInt(cursorRaw) < BigInt(minAvailableCursor)) {
+            const snapshotResult = await client.query(
+                'SELECT COALESCE(MAX(id), 0)::text AS cursor FROM parking_changes'
+            );
+            const snapshotCursor = snapshotResult.rows[0].cursor;
+            await client.query('COMMIT');
+            return res.json({
+                success: true,
+                resyncRequired: true,
+                minAvailableCursor,
+                snapshotCursor
+            });
+        }
         const result = await client.query(
             `SELECT id, parking_id, operation, data
              FROM parking_changes
@@ -4551,6 +4588,66 @@ async function cleanupExpiredParkingHistory() {
         );
     }
 }
+// Очистка журнала изменений включается только явной настройкой Timeweb.
+const PARKING_CHANGES_RETENTION_DAYS = Number(
+    process.env.PARKING_CHANGES_RETENTION_DAYS || 0
+);
+async function cleanupExpiredParkingChanges() {
+    if (
+        !Number.isInteger(PARKING_CHANGES_RETENTION_DAYS) ||
+        PARKING_CHANGES_RETENTION_DAYS < 1 ||
+        PARKING_CHANGES_RETENTION_DAYS > 3650
+    ) {
+        return;
+    }
+    const client = await pool.connect();
+    let deletedTotal = 0;
+    try {
+        await client.query('BEGIN');
+        await client.query('SELECT pg_advisory_xact_lock(72419031)');
+        while (true) {
+            const result = await client.query(
+                `WITH expired AS (
+                    SELECT id
+                    FROM parking_changes
+                    WHERE created_at < NOW() - ($1::integer * INTERVAL '1 day')
+                    ORDER BY id
+                    LIMIT 5000
+                )
+                DELETE FROM parking_changes AS changes
+                USING expired
+                WHERE changes.id = expired.id
+                RETURNING changes.id`,
+                [PARKING_CHANGES_RETENTION_DAYS]
+            );
+            if (!result.rowCount) break;
+            const deletedMaxId = result.rows.reduce(
+                (max, row) => BigInt(row.id) > max ? BigInt(row.id) : max,
+                0n
+            );
+            await client.query(
+                `UPDATE parking_changes_retention
+                 SET min_available_cursor = GREATEST(min_available_cursor, $1::bigint),
+                     updated_at = NOW()
+                 WHERE id = 1`,
+                [deletedMaxId.toString()]
+            );
+            deletedTotal += result.rowCount;
+            if (result.rowCount < 5000) break;
+        }
+        await client.query('COMMIT');
+        if (deletedTotal) {
+            console.log('Очищено старых изменений парковок:', deletedTotal);
+        }
+    } catch (error) {
+        try { await client.query('ROLLBACK'); } catch (rollbackError) {
+            console.error('Ошибка отката очистки журнала парковок:', rollbackError.message);
+        }
+        throw error;
+    } finally {
+        client.release();
+    }
+}
 // ============================================
 // ОЧИСТКА УСТАРЕВШИХ ЗАПИСЕЙ RATE LIMITS
 // ============================================
@@ -4583,6 +4680,7 @@ async function startServer() {
 // Первоначальная очистка при запуске
 await cleanupExpiredRateLimits();
 await cleanupExpiredParkingHistory();
+await cleanupExpiredParkingChanges();
 
 // Очистка лимитов каждые 6 часов
 const rateLimitCleanupTimer = setInterval(() => {
@@ -4601,6 +4699,15 @@ const parkingHistoryCleanupTimer = setInterval(() => {
 }, 24 * 60 * 60 * 1000);
 
 parkingHistoryCleanupTimer.unref();
+
+// Очистка журнала изменений каждые 24 часа, если задан срок хранения.
+const parkingChangesCleanupTimer = setInterval(() => {
+    cleanupExpiredParkingChanges().catch(error => {
+        console.error('Ошибка очистки журнала изменений парковок:', error.message);
+    });
+}, 24 * 60 * 60 * 1000);
+
+parkingChangesCleanupTimer.unref();
 
 app.listen(PORT, '0.0.0.0', () => {
             console.log(
