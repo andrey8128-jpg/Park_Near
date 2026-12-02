@@ -85,7 +85,7 @@ function startParkingDataAutoRefresh() {
         // Не запускаем новый запрос, пока предыдущий не завершился
         if (parkingsLoadPromise) return;
         try {
-            await loadAllParkings(currentCity || '', true);
+            await syncParkingChanges();
             console.log(
                 'Автоматическое обновление парковок выполнено'
             );
@@ -96,7 +96,7 @@ function startParkingDataAutoRefresh() {
             );
         }
     }
-    // Обновляем полный список парковок раз в пять минут.
+    // Проверяем только изменения парковок раз в пять минут.
     window.parkNearDataRefreshTimer = setInterval(
         refreshParkings,
         5 * 60 * 1000
@@ -943,6 +943,21 @@ function refreshParkingClusters() {
         clusterer.add(markers);
     }
 }
+function removeParkingMarker(id) {
+    const placemark = mapMarkers[id];
+    if (!placemark || !map) return;
+    const polygon = placemark.properties.get('polygon');
+    if (polygon) {
+        map.geoObjects.remove(polygon);
+        if (activePolygon === polygon) activePolygon = null;
+    }
+    if (clusterer) {
+        clusterer.remove(placemark);
+    } else {
+        map.geoObjects.remove(placemark);
+    }
+    delete mapMarkers[id];
+}
 function clearAllMarkers() {
     if (clusterer) {
         clusterer.removeAll();
@@ -1201,6 +1216,92 @@ if (parkingsLoadPromise) {
         parkingsLoadPromise = null;
     });
     return parkingsLoadPromise;
+}
+async function syncParkingChanges() {
+    if (!navigator.onLine || !window.PARKNEAR_API_URL || parkingsLoadPromise) return;
+    if (!window.ParkNearOffline) return;
+    let cursor = await window.ParkNearOffline.getUserData('parkingChangesCursor');
+    if (cursor === null || cursor === undefined) {
+        cursor = '0';
+        await window.ParkNearOffline.saveUserData('parkingChangesCursor', cursor);
+    }
+    let nextCursor = String(cursor);
+    let hasMore = true;
+    const changedIds = new Set();
+    while (hasMore) {
+        const url = new URL('/api/parking-changes', window.PARKNEAR_API_URL);
+        url.searchParams.set('cursor', nextCursor);
+        url.searchParams.set('limit', '500');
+        const response = await fetch(url.toString(), {
+            method: 'GET',
+            cache: 'no-store',
+            headers: { 'Accept': 'application/json' }
+        });
+        const result = await response.json();
+        if (!response.ok || !result.success || !Array.isArray(result.changes)) {
+            throw new Error(result.error || `Ошибка синхронизации: HTTP ${response.status}`);
+        }
+        for (const change of result.changes) {
+            const id = String(change.parkingId || '');
+            if (!id) continue;
+            if (change.operation === 'delete') {
+                delete parkingDataCache[id];
+                removeParkingMarker(id);
+                changedIds.add(id);
+                continue;
+            }
+            const node = change.parking;
+            if (!node) continue;
+            const lat = Number(node.lat);
+            const lng = Number(node.lng);
+            if (!Number.isFinite(lat) || !Number.isFinite(lng) ||
+                Math.abs(lat) > 90 || Math.abs(lng) > 180) {
+                delete parkingDataCache[id];
+                removeParkingMarker(id);
+                changedIds.add(id);
+                continue;
+            }
+            const totalSpots = Math.max(0, Number(node.totalSpots) || 0);
+            const occupiedSpots = Math.min(
+                totalSpots,
+                Math.max(0, Number(node.occupiedSpots) || 0)
+            );
+            const parking = {
+                ...node,
+                id,
+                lat,
+                lng,
+                totalSpots,
+                occupiedSpots,
+                _dbPath: null
+            };
+            parkingDataCache[id] = parking;
+            const visible = !currentCity ||
+                normalizeCity(getParkingCity(parking)) === normalizeCity(currentCity);
+            if (visible && map) {
+                addMarkerToMap(id, parking);
+            } else {
+                removeParkingMarker(id);
+            }
+            changedIds.add(id);
+        }
+        nextCursor = String(result.nextCursor ?? nextCursor);
+        hasMore = Boolean(result.hasMore);
+        if (result.changes.length === 0) hasMore = false;
+    }
+    if (nextCursor !== String(cursor)) {
+        localStorage.setItem('parkingCache', JSON.stringify({
+            city: 'all',
+            data: parkingDataCache,
+            timestamp: Date.now()
+        }));
+        await window.ParkNearOffline.saveParkings(parkingDataCache);
+        await window.ParkNearOffline.saveUserData('parkingChangesCursor', nextCursor);
+        lastDataRefresh = Date.now();
+        if (map && changedIds.size) updateTotalFreeCircle();
+        console.log('Инкрементальная синхронизация парковок:', changedIds.size);
+    }
+    return true;
 }
 function showParkingsForCity(city) {
     if (!map || !city) return;

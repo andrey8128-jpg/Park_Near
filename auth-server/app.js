@@ -114,6 +114,59 @@ async function initializeDatabase() {
         )
         `,
          `
+        CREATE TABLE IF NOT EXISTS parking_changes (
+            id BIGSERIAL PRIMARY KEY,
+            parking_id TEXT NOT NULL,
+            operation TEXT NOT NULL CHECK (operation IN ('upsert', 'delete')),
+            data JSONB,
+            created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+        )
+        `,
+        `
+        CREATE OR REPLACE FUNCTION parknear_lock_parking_changes()
+        RETURNS TRIGGER AS $parknear_lock$
+        BEGIN
+            PERFORM pg_advisory_xact_lock(72419031);
+            RETURN NULL;
+        END;
+        $parknear_lock$ LANGUAGE plpgsql
+        `,
+        `
+        DROP TRIGGER IF EXISTS trg_parknear_parking_changes_lock ON parkings
+        `,
+        `
+        CREATE TRIGGER trg_parknear_parking_changes_lock
+        BEFORE INSERT OR UPDATE OR DELETE ON parkings
+        FOR EACH STATEMENT EXECUTE FUNCTION parknear_lock_parking_changes()
+        `,
+        `
+        CREATE OR REPLACE FUNCTION parknear_log_parking_change()
+        RETURNS TRIGGER AS $parknear$
+        BEGIN
+            IF TG_OP = 'DELETE' THEN
+                INSERT INTO parking_changes (parking_id, operation, data)
+                VALUES (OLD.id, 'delete', NULL);
+                RETURN OLD;
+            END IF;
+            IF TG_OP = 'UPDATE' AND
+               (OLD.data - 'views') IS NOT DISTINCT FROM (NEW.data - 'views') THEN
+                RETURN NEW;
+            END IF;
+            INSERT INTO parking_changes (parking_id, operation, data)
+            VALUES (NEW.id, 'upsert', NEW.data);
+            RETURN NEW;
+        END;
+        $parknear$ LANGUAGE plpgsql
+        `,
+        `
+        DROP TRIGGER IF EXISTS trg_parknear_parking_changes ON parkings
+        `,
+        `
+        CREATE TRIGGER trg_parknear_parking_changes
+        AFTER INSERT OR UPDATE OR DELETE ON parkings
+        FOR EACH ROW EXECUTE FUNCTION parknear_log_parking_change()
+        `,
+        `
         CREATE TABLE IF NOT EXISTS parking_confirmations (
             parking_id TEXT NOT NULL,
             user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
@@ -3458,6 +3511,82 @@ const parkings = result.rows.map(row => {
             success: false,
             error: 'Не удалось загрузить парковки'
         });
+    }
+});
+// Инкрементальная синхронизация изменений парковок.
+app.get('/api/parking-changes', parkingListRateLimiter, async (req, res) => {
+    const cursorRaw = String(req.query.cursor ?? '0');
+    const limitRaw = Number(req.query.limit ?? 500);
+    if (!/^\\d{1,19}$/.test(cursorRaw) ||
+        BigInt(cursorRaw) > 9223372036854775807n ||
+        !Number.isInteger(limitRaw) || limitRaw < 1 || limitRaw > 500) {
+        return res.status(400).json({
+            success: false,
+            error: 'Некорректный курсор или лимит'
+        });
+    }
+    let client;
+    try {
+        client = await pool.connect();
+        await client.query('BEGIN');
+        await client.query('SELECT pg_advisory_xact_lock(72419031)');
+        const result = await client.query(
+            `SELECT id, parking_id, operation, data
+             FROM parking_changes
+             WHERE id > $1::bigint
+             ORDER BY id
+             LIMIT $2`,
+            [cursorRaw, limitRaw]
+        );
+        const fields = [
+            'name', 'description', 'address', 'city', 'addressCity',
+            'regionCity', 'region', 'street', 'addressStreet',
+            'houseNumber', 'house', 'lat', 'lng', 'latitude',
+            'longitude', 'coords', 'coordinates', 'totalSpots',
+            'occupiedSpots', 'isPaid', 'status', 'lastUpdatedAt',
+            'timestamp', 'authorId'
+        ];
+        const changes = result.rows.map(row => {
+            let parking = null;
+            if (row.operation === 'upsert' && row.data) {
+                parking = {};
+                for (const field of fields) {
+                    if (Object.prototype.hasOwnProperty.call(row.data, field)) {
+                        parking[field] = row.data[field];
+                    }
+                }
+                parking.id = row.parking_id;
+            }
+            return {
+                cursor: String(row.id),
+                parkingId: row.parking_id,
+                operation: row.operation,
+                parking
+            };
+        });
+        const nextCursor = changes.length
+            ? changes[changes.length - 1].cursor
+            : cursorRaw;
+        await client.query('COMMIT');
+        return res.json({
+            success: true,
+            changes,
+            nextCursor,
+            hasMore: changes.length === limitRaw
+        });
+    } catch (error) {
+        if (client) {
+            try { await client.query('ROLLBACK'); } catch (rollbackError) {
+                console.error('Ошибка отката синхронизации парковок:', rollbackError);
+            }
+        }
+        console.error('Ошибка получения изменений парковок:', error.message);
+        return res.status(500).json({
+            success: false,
+            error: 'Не удалось получить изменения парковок'
+        });
+    } finally {
+        if (client) client.release();
     }
 });
 // ============================================
