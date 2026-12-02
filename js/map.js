@@ -1213,9 +1213,13 @@ if (parkingsLoadPromise) {
         let cachedParkings = {};
         // Сначала пробуем восстановить парковки из IndexedDB.
         if (window.ParkNearOffline) {
-            cachedParkings = await window.ParkNearOffline.getParkings();
+            try {
+                cachedParkings = await window.ParkNearOffline.getParkings();
+            } catch (storageError) {
+                console.warn('IndexedDB недоступна, пробуем localStorage:', storageError);
+            }
         }
-        // Если IndexedDB пуста, используем localStorage.
+        // Если IndexedDB пуста или недоступна, используем localStorage.
         if (!Object.keys(cachedParkings).length) {
             const savedCache = localStorage.getItem('parkingCache');
             if (savedCache) {
