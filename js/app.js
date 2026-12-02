@@ -40,6 +40,16 @@ async function patchParkingInPostgres(parkingId, updates) {
     if (toggle1) toggle1.checked = isDark;
     if (toggle2) toggle2.checked = isDark;
 })();
+
+// Синхронизируем цвет системных областей браузера с текущей темой приложения.
+function syncSystemChromeTheme() {
+    const background = getComputedStyle(document.body)
+        .getPropertyValue('--bg-primary').trim() || '#0D1720';
+    document.documentElement.style.setProperty('--pn-system-bg', background);
+    const themeMeta = document.querySelector('meta[name="theme-color"]');
+    if (themeMeta) themeMeta.setAttribute('content', background);
+}
+syncSystemChromeTheme();
     // ===================== ГЛОБАЛЬНЫЕ ПЕРЕМЕННЫЕ =====================
     let map = null;
     let currentCity = null; // или 'Москва' по умолчанию
@@ -4799,6 +4809,7 @@ function clearLegacyMapColorFilter() {
 function toggleTheme() {
     const isDark = document.body.classList.toggle('dark-theme');
     localStorage.setItem('darkTheme', isDark ? '1' : '0');
+    syncSystemChromeTheme();
     // Тема интерфейса не должна менять цвета подложки Яндекс Карт.
     clearLegacyMapColorFilter();
 
