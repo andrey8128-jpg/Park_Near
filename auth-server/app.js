@@ -124,7 +124,7 @@ async function initializeDatabase() {
         `,
         `
         CREATE OR REPLACE FUNCTION parknear_log_parking_change()
-        RETURNS TRIGGER AS $
+        RETURNS TRIGGER AS $parknear$
         BEGIN
             PERFORM pg_advisory_xact_lock(72419031);
             IF TG_OP = 'DELETE' THEN
@@ -140,7 +140,7 @@ async function initializeDatabase() {
             VALUES (NEW.id, 'upsert', NEW.data);
             RETURN NEW;
         END;
-        $ LANGUAGE plpgsql
+        $parknear$ LANGUAGE plpgsql
         `,
         `
         DROP TRIGGER IF EXISTS trg_parknear_parking_changes ON parkings
