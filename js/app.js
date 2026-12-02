@@ -974,16 +974,22 @@ async function restorePostgresSession() {
         return false;
     }
     try {
-        const response = await fetch(
-            `${window.PARKNEAR_API_URL}/auth/me`,
-            {
-                method: 'GET',
-                headers: {
-                    'Authorization': `Bearer ${sessionToken}`
-                },
-                cache: 'no-store'
-            }
-        );
+        const controller = new AbortController();
+        const timeoutId = setTimeout(() => controller.abort(), 5000);
+        let response;
+        try {
+            response = await fetch(
+                `${window.PARKNEAR_API_URL}/auth/me`,
+                {
+                    method: 'GET',
+                    headers: { 'Authorization': `Bearer ${sessionToken}` },
+                    cache: 'no-store',
+                    signal: controller.signal
+                }
+            );
+        } finally {
+            clearTimeout(timeoutId);
+        }
         // Токен действительно недействителен.
         // Только в этом случае очищаем локальную авторизацию.
         if (response.status === 401 || response.status === 403) {
@@ -5354,36 +5360,16 @@ async function initApp() {
             else startDrawingMode();
         };
     }
-    // Ждём полной готовности API Яндекс.Карт
-if (typeof ymaps === 'undefined') {
-    throw new Error('API Яндекс.Карт не загружен');
-}
-await new Promise((resolve, reject) => {
-    const timeout = setTimeout(() => {
-        reject(new Error(
-            'Истекло время ожидания API Яндекс.Карт'
-        ));
-    }, 15000);
-    ymaps.ready(() => {
-        clearTimeout(timeout);
-        resolve();
-    });
-});
-// Создаём карту только после готовности API
-if (!map) {
-    initMap();
-}
-if (!map) {
-    throw new Error(
-        'Карта не создана. Проверьте ошибку initMap в консоли.'
-    );
-}
-    // Регистрация Service Worker для PWA
-    if ('serviceWorker' in navigator) {
-        const swScope = new URL('.', window.location.href).pathname;
-        navigator.serviceWorker.register(swScope + 'sw.js', { scope: swScope })
-            .then(registration => console.log('✅ SW зарегистрирован'))
-            .catch(error => console.error('❌ Ошибка SW:', error));
+    // Карта не должна блокировать запуск приложения.
+    if (typeof ymaps !== 'undefined' && typeof ymaps.ready === 'function') {
+        ymaps.ready(() => {
+            if (!map && typeof initMap === 'function') {
+                try { initMap(); }
+                catch (error) { console.error('Не удалось инициализировать карту:', error); }
+            }
+        });
+    } else {
+        console.warn('API Яндекс.Карт недоступен. Продолжаем запуск без карты.');
     }
    // Инициализация обновления данных
 initPullToRefresh();
