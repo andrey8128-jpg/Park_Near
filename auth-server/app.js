@@ -3501,7 +3501,8 @@ const parkings = result.rows.map(row => {
 app.get('/api/parking-changes', parkingListRateLimiter, async (req, res) => {
     const cursorRaw = String(req.query.cursor ?? '0');
     const limitRaw = Number(req.query.limit ?? 500);
-    if (!/^\d{1,18}$/.test(cursorRaw) ||
+    if (!/^\\d{1,19}$/.test(cursorRaw) ||
+        BigInt(cursorRaw) > 9223372036854775807n ||
         !Number.isInteger(limitRaw) || limitRaw < 1 || limitRaw > 500) {
         return res.status(400).json({
             success: false,
