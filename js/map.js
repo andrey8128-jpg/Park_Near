@@ -1036,6 +1036,26 @@ let markerCount = 0;
         });
         return true;
     }
+
+    // Сразу восстанавливаем последний локальный снимок, не дожидаясь ответа сервера.
+    if (Object.keys(parkingDataCache).length === 0) {
+        try {
+            const savedCache = localStorage.getItem('parkingCache');
+            if (savedCache) {
+                const parsedCache = JSON.parse(savedCache);
+                if (parsedCache.data && typeof parsedCache.data === 'object') {
+                    parkingDataCache = parsedCache.data;
+                    lastDataRefresh = Number(parsedCache.timestamp) || 0;
+                }
+            }
+        } catch (error) {
+            console.warn('Не удалось прочитать локальный кэш парковок:', error);
+        }
+    }
+    if (Object.keys(parkingDataCache).length > 0) {
+        renderMarkers(parkingDataCache);
+    }
+
     // Если загрузка уже выполняется, используем тот же запрос.
 if (parkingsLoadPromise) {
     return parkingsLoadPromise.then(() => {
