@@ -288,3 +288,13 @@
         transform: none;
     }
 }
+
+
+/* В установленной PWA заставка также должна заходить под нижнюю safe area. */
+@media (display-mode: standalone), (display-mode: fullscreen) {
+    #splashScreen {
+        top: 0;
+        bottom: calc(-1 * env(safe-area-inset-bottom, 0px));
+        height: auto;
+    }
+}
