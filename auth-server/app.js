@@ -2060,7 +2060,8 @@ app.patch('/api/users/me/profile', requireAuth, profileUpdateRateLimiter, async 
                 'city',
                 'street',
                 'houseNumber',
-                'timestamp'
+                'timestamp',
+                'createdAt'
             ];
             for (const [addressId, address] of addressEntries) {
                 if (
@@ -2119,6 +2120,15 @@ app.patch('/api/users/me/profile', requireAuth, profileUpdateRateLimiter, async 
                     )
                 ) {
                     return invalid('Некорректная дата домашнего адреса.');
+                }
+                if (
+                    address.createdAt !== undefined &&
+                    (
+                        !isText(address.createdAt, 40) ||
+                        !Number.isFinite(Date.parse(address.createdAt))
+                    )
+                ) {
+                    return invalid('Некорректная дата создания домашнего адреса.');
                 }
             }
         }
