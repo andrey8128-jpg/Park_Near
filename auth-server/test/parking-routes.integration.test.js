@@ -470,6 +470,12 @@ test('parking deletion does not wait for a session row lock', async () => {
             await deletePromise;
         }
     }
+
+    const finishResponse = await request(
+        `/api/parking-sessions/active/${parking.id}`,
+        { token: user.token, method: 'DELETE' }
+    );
+    assert.equal(finishResponse.status, 200);
 });
 
 test('concurrent session starts for one user create only one active session', async () => {
@@ -506,4 +512,10 @@ test('concurrent session starts for one user create only one active session', as
         [parking.id]
     );
     assert.equal(storedParking.rows[0].data.occupiedSpots, 1);
+
+    const finishResponse = await request(
+        `/api/parking-sessions/active/${parking.id}`,
+        { token: user.token, method: 'DELETE' }
+    );
+    assert.equal(finishResponse.status, 200);
 });
