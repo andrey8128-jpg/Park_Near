@@ -12,6 +12,27 @@ on:
 jobs:
   syntax-check:
     runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_USER: parknear_test
+          POSTGRES_PASSWORD: parknear_test
+          POSTGRES_DB: parknear_test
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U parknear_test -d parknear_test"
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 5
+    env:
+      NODE_ENV: test
+      PGUSER: parknear_test
+      PGPASSWORD: parknear_test
+      PGDATABASE: parknear_test
+      PGHOST: 127.0.0.1
+      PGPORT: 5432
 
     steps:
       - name: Checkout repository
