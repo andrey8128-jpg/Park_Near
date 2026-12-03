@@ -346,8 +346,20 @@ function renderParkingItem(parking, userCoords, compactHome = false) {
         occupied: 'Мест нет',
         unknown: 'Нет данных'
     };
-    const lat = Number(parking.lat);
-    const lng = Number(parking.lng);
+    const hasRawCoordinates =
+        parking.lat !== null &&
+        parking.lat !== undefined &&
+        String(parking.lat).trim() !== '' &&
+        parking.lng !== null &&
+        parking.lng !== undefined &&
+        String(parking.lng).trim() !== '';
+    const lat = hasRawCoordinates ? Number(parking.lat) : NaN;
+    const lng = hasRawCoordinates ? Number(parking.lng) : NaN;
+    const hasValidCoordinates =
+        Number.isFinite(lat) &&
+        Number.isFinite(lng) &&
+        Math.abs(lat) <= 90 &&
+        Math.abs(lng) <= 180;
 
     let distanceHtml = '';
 
@@ -385,8 +397,8 @@ function renderParkingItem(parking, userCoords, compactHome = false) {
 
     const parkingId = String(parking.id ?? '');
     const safeParkingId = escapeHtml(parkingId);
-    const safeLat = Number.isFinite(lat) ? String(lat) : '';
-    const safeLng = Number.isFinite(lng) ? String(lng) : '';
+    const safeLat = hasValidCoordinates ? String(lat) : '';
+    const safeLng = hasValidCoordinates ? String(lng) : '';
     // Компактный вид только для вкладки Главная
     if (compactHome) {
         const hasCount =
@@ -600,10 +612,12 @@ function renderGroupedParkingList(container, parkings, userCoords) {
             const id = this.dataset.parkingId;
             if (
                 id &&
-                latValue !== '' &&
-                lngValue !== '' &&
+                latValue.trim() !== '' &&
+                lngValue.trim() !== '' &&
                 Number.isFinite(lat) &&
-                Number.isFinite(lng)
+                Number.isFinite(lng) &&
+                Math.abs(lat) <= 90 &&
+                Math.abs(lng) <= 180
             ) {
                 focusMap(lat, lng, id);
             }
