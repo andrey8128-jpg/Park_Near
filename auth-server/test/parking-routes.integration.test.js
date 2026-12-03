@@ -297,11 +297,8 @@ test('moderator can edit a pending create proposal and server preserves its stat
 });
 
 test('moderator endpoint rejects client-supplied workflow fields', async () => {
-    const moderator = await createUser(
-        'moderator',
-        { nickname: 'Модератор' },
-        process.env.PARKNEAR_MODERATOR_USER_ID
-    );
+    const moderator = await createUser('moderator', { nickname: 'Модератор' });
+    process.env.PARKNEAR_MODERATOR_USER_ID = moderator.id;
     const response = await request('/api/moderation/some-id', {
         token: moderator.token,
         method: 'PATCH',
