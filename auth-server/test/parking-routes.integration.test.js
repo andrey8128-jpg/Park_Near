@@ -255,11 +255,8 @@ test('parking edit endpoints reject missing authentication', async () => {
 });
 
 test('moderator can edit a pending create proposal and server preserves its state', async () => {
-    const moderator = await createUser(
-        'moderator',
-        { nickname: 'Модератор' },
-        process.env.PARKNEAR_MODERATOR_USER_ID
-    );
+    const moderator = await createUser('moderator', { nickname: 'Модератор' });
+    process.env.PARKNEAR_MODERATOR_USER_ID = moderator.id;
     const submitter = await createUser('user');
     const moderationId = `integration-moderation-${crypto.randomUUID()}`;
     const proposedData = {
