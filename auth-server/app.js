@@ -1228,6 +1228,12 @@ app.patch(
         try {
             const moderationId = String(req.params.id || '').trim();
             const body = req.body;
+            if (!moderationId) {
+                return res.status(400).json({
+                    success: false,
+                    error: 'Некорректные данные заявки'
+                });
+            }
             const validation = validateModerationEditBody(body);
             if (validation.error) {
                 return res.status(400).json({
