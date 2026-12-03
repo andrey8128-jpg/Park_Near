@@ -593,10 +593,18 @@ function renderGroupedParkingList(container, parkings, userCoords) {
         '.parking-item[data-action="focus-parking"]'
     ).forEach(function(element) {
         element.addEventListener('click', function() {
-            const lat = Number(this.dataset.lat);
-            const lng = Number(this.dataset.lng);
+            const latValue = this.dataset.lat;
+            const lngValue = this.dataset.lng;
+            const lat = Number(latValue);
+            const lng = Number(lngValue);
             const id = this.dataset.parkingId;
-            if (id && Number.isFinite(lat) && Number.isFinite(lng)) {
+            if (
+                id &&
+                latValue !== '' &&
+                lngValue !== '' &&
+                Number.isFinite(lat) &&
+                Number.isFinite(lng)
+            ) {
                 focusMap(lat, lng, id);
             }
         });
