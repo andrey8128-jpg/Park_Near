@@ -130,12 +130,16 @@ function renderSettingsInline() {
     </div>`;
         if (!isGuest) {
             const car = currentUser.car || {};
+            const carName = escapeHtml(
+                [car.brand, car.model].filter(Boolean).join(' ') || 'Не указан'
+            );
+            const nickname = escapeHtml(currentUser.nickname || 'Не указан');
             html += `<div class="settings-section">
             <div class="settings-section-header">Автомобиль</div>
             <div class="settings-row">
                 <span class="settings-label">Моё авто</span>
                 <span class="settings-value">
-                    ${(car.brand || car.model) ? `${car.brand || ''} ${car.model || ''}` : 'Не указан'}
+                    ${carName}
                    <button class="settings-edit-btn" onclick="event.stopPropagation(); editCarDataFromSettings()">
                     ${window.pnIcon('edit', {size:16})}
                    </button>
@@ -147,7 +151,7 @@ function renderSettingsInline() {
             <div class="settings-row">
                 <span class="settings-label">Никнейм</span>
                 <span class="settings-value">
-                    ${currentUser.nickname || 'Не указан'}
+                    ${nickname}
                     <button class="settings-edit-btn" onclick="event.stopPropagation(); editNickname()">
                     ${window.pnIcon('edit', {size:16})}
                     </button>
