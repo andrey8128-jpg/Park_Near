@@ -5043,7 +5043,7 @@ function renderHomeContent(content, coords) {
         if (container) {
             container.innerHTML = `
                 <div class="empty-state">
-                    <p>😕 Нет парковок в городе <strong>${currentCity || 'не выбран'}</strong></p>
+                    <p>😕 Нет парковок в городе <strong>${escapeHtml(currentCity || 'не выбран')}</strong></p>
                     <p style="font-size:13px; margin-top:8px; color:var(--text-secondary);">
                         Попробуйте изменить город в настройках профиля
                     </p>
