@@ -74,14 +74,22 @@ function openDB() {
         });
     }
     async function addToQueue(operation) {
-        if (!operation || !operation.type || !operation.payload) {
-            throw new Error('Некорректная операция для очереди');
+        if (
+            !operation ||
+            !operation.type ||
+            !operation.payload ||
+            operation.userId === undefined ||
+            operation.userId === null ||
+            !String(operation.userId).trim()
+        ) {
+            throw new Error('Некорректная операция для очереди или не указан пользователь');
         }
         const db = await openDB();
         return new Promise((resolve, reject) => {
             const transaction = db.transaction('syncQueue', 'readwrite');
             const request = transaction.objectStore('syncQueue').add({
                 type: operation.type,
+                userId: String(operation.userId),
                 payload: operation.payload,
                 createdAt: Date.now(),
                 attempts: 0,
@@ -91,13 +99,20 @@ function openDB() {
             request.onerror = () => reject(request.error);
         });
     }
-    async function getQueue() {
+    async function getQueue(userId) {
+        const ownerId = String(userId ?? '').trim();
+        if (!ownerId) {
+            throw new Error('Для чтения очереди необходимо указать пользователя');
+        }
         const db = await openDB();
         return new Promise((resolve, reject) => {
             const request = db.transaction('syncQueue', 'readonly')
                 .objectStore('syncQueue').getAll();
             request.onsuccess = () => {
-                resolve(request.result.sort((a, b) => a.createdAt - b.createdAt));
+                const userQueue = request.result
+                    .filter(item => String(item.userId ?? '') === ownerId)
+                    .sort((a, b) => a.createdAt - b.createdAt);
+                resolve(userQueue);
             };
             request.onerror = () => reject(request.error);
         });
