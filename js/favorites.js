@@ -1,6 +1,6 @@
 // ===================== ИЗБРАННОЕ: POSTGRESQL =====================
-async function favoritesRequest(path = '', method = 'GET') {
-    const token = localStorage.getItem('parkNearSessionToken');
+async function favoritesRequest(path = '', method = 'GET', sessionToken = null) {
+    const token = sessionToken ?? localStorage.getItem('parkNearSessionToken');
     if (!token) {
         throw new Error('Необходимо войти в аккаунт');
     }
@@ -24,19 +24,42 @@ async function favoritesRequest(path = '', method = 'GET') {
     return result;
 }
 async function syncOfflineFavoritesQueue() {
-    if (!navigator.onLine || !currentUser?.id || !window.ParkNearOffline || window._favoritesSyncing) return;
+    const userId = String(currentUser?.id ?? '').trim();
+    const sessionToken = localStorage.getItem('parkNearSessionToken');
+    if (
+        !navigator.onLine ||
+        !userId ||
+        !sessionToken ||
+        !window.ParkNearOffline ||
+        window._favoritesSyncing
+    ) return;
+
     window._favoritesSyncing = true;
     try {
-        const queue = await ParkNearOffline.getQueue();
+        // Читаем только операции аккаунта, который инициировал синхронизацию.
+        const queue = await ParkNearOffline.getQueue(userId);
         for (const item of queue) {
-            if (!['favorite_add','favorite_remove'].includes(item.type)) continue;
+            // Не продолжаем синхронизацию, если аккаунт или его сессия сменились.
+            if (
+                String(currentUser?.id ?? '') !== userId ||
+                localStorage.getItem('parkNearSessionToken') !== sessionToken
+            ) break;
+
+            if (
+                String(item.userId ?? '') !== userId ||
+                !['favorite_add', 'favorite_remove'].includes(item.type)
+            ) continue;
+
             const parkingId = item.payload?.parkingId;
             if (!parkingId) continue;
+
             try {
                 await favoritesRequest(
                     `/${encodeURIComponent(parkingId)}`,
-                    item.type === 'favorite_add' ? 'POST' : 'DELETE'
+                    item.type === 'favorite_add' ? 'POST' : 'DELETE',
+                    sessionToken
                 );
+                // Удаляем только подтверждённую операцию конкретного пользователя.
                 await ParkNearOffline.removeFromQueue(item.id);
             } catch (error) {
                 console.warn('Ошибка синхронизации избранного:', error);
@@ -115,6 +138,7 @@ async function toggleFavorite(parkingId, parkingData) {
 
                 await ParkNearOffline.addToQueue({
                     type: 'favorite_remove',
+                    userId: String(currentUser.id),
                     payload: { parkingId: id }
                 });
             } else {
@@ -126,6 +150,7 @@ async function toggleFavorite(parkingId, parkingData) {
 
                 await ParkNearOffline.addToQueue({
                     type: 'favorite_add',
+                    userId: String(currentUser.id),
                     payload: {
                         parkingId: id,
                         parking: parkingData || {}
@@ -463,6 +488,7 @@ async function removeFromFavorites(parkingId) {
             await ParkNearOffline.saveUserData(cacheKey, cachedFavorites);
             await ParkNearOffline.addToQueue({
                 type: 'favorite_remove',
+                userId: String(currentUser.id),
                 payload: { parkingId: id }
             });
             if (currentParkingId === id) {
