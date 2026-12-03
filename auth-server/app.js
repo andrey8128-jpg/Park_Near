@@ -4657,4 +4657,12 @@ app.listen(PORT, '0.0.0.0', () => {
         process.exit(1);
     }
 }
-startServer();
+if (require.main === module) {
+    startServer();
+}
+
+module.exports = {
+    app,
+    initializeDatabase,
+    pool
+};
