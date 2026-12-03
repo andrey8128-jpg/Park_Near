@@ -3736,94 +3736,196 @@ app.post(
     requireRegisteredUser,
     parkingCreateRateLimiter,
     async (req, res) => {
-    const parking = req.body || {};
+    const parking = req.body;
+    const invalid = message => res.status(400).json({
+        success: false,
+        error: message
+    });
+    const isPlainObject = value =>
+        value !== null &&
+        typeof value === 'object' &&
+        !Array.isArray(value);
+    const isText = (value, maxLength, allowEmpty = false) =>
+        typeof value === 'string' &&
+        value.length <= maxLength &&
+        (allowEmpty || value.trim().length > 0);
 
-    if (
-       (parking.city !== undefined && typeof parking.city !== 'string') ||
-       (parking.houseNumber !== undefined && typeof parking.houseNumber !== 'string')
-    ) {
-    return res.status(400).json({
-        success: false,
-        error: 'Некорректный формат города или номера дома'
-    });
-}
+    if (!isPlainObject(parking)) {
+        return invalid('Некорректный формат данных парковки');
+    }
+
+    const allowedFields = [
+        'name',
+        'street',
+        'houseNumber',
+        'city',
+        'region',
+        'address',
+        'totalSpots',
+        'lat',
+        'lng',
+        'coordinates',
+        'occupiedSpots',
+        'groupId',
+        'isPaid',
+        'authorId',
+        'authorName',
+        'authorUsername',
+        'lastUpdatedAt',
+        'lastUpdatedBy',
+        'timestamp',
+        'status',
+        'statusConfirmations'
+    ];
+    if (Object.keys(parking).some(field => !allowedFields.includes(field))) {
+        return invalid('Переданы неизвестные поля парковки');
+    }
+
+    const textFields = [
+        ['name', 250, false],
+        ['street', 250, false],
+        ['houseNumber', 100, true],
+        ['city', 250, true],
+        ['region', 250, true],
+        ['address', 500, true]
+    ];
+    for (const [field, maxLength, allowEmpty] of textFields) {
+        if (
+            parking[field] !== undefined &&
+            !isText(parking[field], maxLength, allowEmpty)
+        ) {
+            return invalid(`Некорректное поле парковки: ${field}`);
+        }
+    }
+    if (parking.name === undefined || !parking.name.trim()) {
+        return invalid('Введите название парковки');
+    }
+    if (parking.street === undefined || !parking.street.trim()) {
+        return invalid('Укажите улицу');
+    }
+
     const city = String(parking.city || '').trim();
-    const street = String(parking.street || '').trim();
+    const street = parking.street.trim();
     const houseNumber = String(parking.houseNumber || '').trim();
-    const totalSpots = Number(parking.totalSpots);
-    const lat = Number(parking.lat);
-    const lng = Number(parking.lng);
+    const totalSpots = parking.totalSpots;
+    const lat = parking.lat;
+    const lng = parking.lng;
     const coordinates = parking.coordinates;
-    if (
-    typeof parking.name !== 'string' ||
-    !parking.name.trim()
-) {
-    return res.status(400).json({
-        success: false,
-        error: 'Введите название парковки'
-    });
-}
-if (
-    typeof parking.street !== 'string' ||
-    !parking.street.trim()
-) {
-    return res.status(400).json({
-        success: false,
-        error: 'Укажите улицу'
-    });
-}
-if (
-    !Number.isInteger(parking.totalSpots) ||
-    typeof parking.lat !== 'number' ||
-    typeof parking.lng !== 'number'
-) {
-    return res.status(400).json({
-        success: false,
-        error: 'Некорректные числовые данные парковки'
-    });
-}
+
     if (
         !Number.isInteger(totalSpots) ||
         totalSpots < 1 ||
         totalSpots > 500
     ) {
-        return res.status(400).json({
-            success: false,
-            error: 'Количество мест должно быть от 1 до 500'
-        });
+        return invalid('Количество мест должно быть от 1 до 500');
     }
     if (
+        typeof lat !== 'number' ||
         !Number.isFinite(lat) ||
+        lat < -90 ||
+        lat > 90 ||
+        typeof lng !== 'number' ||
         !Number.isFinite(lng) ||
-        lat < -90 || lat > 90 ||
-        lng < -180 || lng > 180
+        lng < -180 ||
+        lng > 180
     ) {
-        return res.status(400).json({
-            success: false,
-            error: 'Некорректные координаты'
-        });
+        return invalid('Некорректные координаты парковки');
     }
+
+    const MAX_POLYGON_VERTICES = 200;
+    const MAX_ZONE_WIDTH_METERS = 100;
+    const MAX_ZONE_LENGTH_METERS = 100;
+    const MAX_ZONE_DIAGONAL_METERS = Math.hypot(
+        MAX_ZONE_WIDTH_METERS,
+        MAX_ZONE_LENGTH_METERS
+    );
     if (
-    !Array.isArray(coordinates) ||
-    coordinates.length < 3 ||
-    !coordinates.every(point =>
-        Array.isArray(point) &&
-        point.length >= 2 &&
-        typeof point[0] === 'number' &&
-        typeof point[1] === 'number' &&
-        Number.isFinite(point[0]) &&
-        Number.isFinite(point[1]) &&
-        point[0] >= -90 &&
-        point[0] <= 90 &&
-        point[1] >= -180 &&
-        point[1] <= 180
-    )
-) {
-    return res.status(400).json({
-        success: false,
-        error: 'Некорректный контур парковки'
-    });
-}
+        !Array.isArray(coordinates) ||
+        coordinates.length < 3 ||
+        coordinates.length > MAX_POLYGON_VERTICES ||
+        !coordinates.every(point =>
+            Array.isArray(point) &&
+            point.length === 2 &&
+            typeof point[0] === 'number' &&
+            Number.isFinite(point[0]) &&
+            point[0] >= -90 &&
+            point[0] <= 90 &&
+            typeof point[1] === 'number' &&
+            Number.isFinite(point[1]) &&
+            point[1] >= -180 &&
+            point[1] <= 180
+        )
+    ) {
+        return invalid('Некорректный контур парковки');
+    }
+
+    const distanceInMeters = (lat1, lng1, lat2, lng2) => {
+        const radians = value => value * Math.PI / 180;
+        const dLat = radians(lat2 - lat1);
+        const dLng = radians(lng2 - lng1);
+        const a =
+            Math.sin(dLat / 2) ** 2 +
+            Math.cos(radians(lat1)) *
+                Math.cos(radians(lat2)) *
+                Math.sin(dLng / 2) ** 2;
+        return 6371000 * 2 * Math.atan2(
+            Math.sqrt(a),
+            Math.sqrt(1 - a)
+        );
+    };
+
+    const latitudes = coordinates.map(point => point[0]);
+    const longitudes = coordinates.map(point => point[1]);
+    const minLat = Math.min(...latitudes);
+    const maxLat = Math.max(...latitudes);
+    const minLng = Math.min(...longitudes);
+    const maxLng = Math.max(...longitudes);
+    const widthMeters = distanceInMeters(
+        minLat, minLng, minLat, maxLng
+    );
+    const lengthMeters = distanceInMeters(
+        minLat, minLng, maxLat, minLng
+    );
+    let maxPairDistance = 0;
+    for (let i = 0; i < coordinates.length; i++) {
+        for (let j = i + 1; j < coordinates.length; j++) {
+            maxPairDistance = Math.max(
+                maxPairDistance,
+                distanceInMeters(
+                    coordinates[i][0],
+                    coordinates[i][1],
+                    coordinates[j][0],
+                    coordinates[j][1]
+                )
+            );
+        }
+    }
+
+    const firstLat = coordinates[0][0];
+    const firstLng = coordinates[0][1];
+    const polygonPoints = coordinates.map(point => ({
+        x: (point[1] - firstLng) *
+            111320 * Math.cos(firstLat * Math.PI / 180),
+        y: (point[0] - firstLat) * 111320
+    }));
+    let polygonArea = 0;
+    for (let i = 0; i < polygonPoints.length; i++) {
+        const next = (i + 1) % polygonPoints.length;
+        polygonArea +=
+            polygonPoints[i].x * polygonPoints[next].y -
+            polygonPoints[next].x * polygonPoints[i].y;
+    }
+    polygonArea = Math.abs(polygonArea) / 2;
+
+    if (
+        widthMeters > MAX_ZONE_WIDTH_METERS ||
+        lengthMeters > MAX_ZONE_LENGTH_METERS ||
+        maxPairDistance > MAX_ZONE_DIAGONAL_METERS ||
+        polygonArea <= 0 ||
+        polygonArea > MAX_ZONE_WIDTH_METERS * MAX_ZONE_LENGTH_METERS
+    ) {
+        return invalid('Парковочная зона превышает допустимый размер 100×100 м или имеет нулевую площадь');
+    }
     const cleanKeyPart = value =>
         String(value || '')
             .trim()
