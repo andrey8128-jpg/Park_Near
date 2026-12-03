@@ -48,6 +48,9 @@ jobs:
           node --check auth-server/app.js
           node --check auth-server/db.js
 
+      - name: Install backend dependencies
+        run: npm install --prefix auth-server --no-audit --no-fund
+
       - name: Run backend validation tests
         run: npm --prefix auth-server test
 
