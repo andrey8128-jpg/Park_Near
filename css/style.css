@@ -199,22 +199,12 @@ body.dark-theme {
     --status-full: #F0787C;
     --status-unknown: #A5B4BC;
 }
-/* ===== ЕДИНЫЙ АДАПТИВНЫЙ VIEWPORT PARK NEAR ===== */
-:root {
-    /* Резерв для старых браузеров */
-    --pn-viewport-height: 100vh;
-}
-/* Современные браузеры Android и iOS */
-@supports (height: 100dvh) {
-    :root {
-        --pn-viewport-height: 100dvh;
-    }
-}
+/* Корневые элементы занимают viewport без фиксации на динамической высоте. */
 html {
     background: var(--pn-system-bg, #0D1720);
     width: 100%;
-    height: var(--pn-viewport-height);
-    min-height: var(--pn-viewport-height);
+    height: 100%;
+    min-height: 100%;
     margin: 0;
     padding: 0;
     overflow: hidden;
@@ -223,8 +213,8 @@ html {
 body {
     position: relative;
     width: 100%;
-    height: var(--pn-viewport-height);
-    min-height: var(--pn-viewport-height);
+    height: 100%;
+    min-height: 100%;
     margin: 0;
     padding: 0;
     overflow: hidden;
@@ -245,7 +235,7 @@ body {
     position: fixed;
     inset: 0;
     width: 100%;
-    height: var(--pn-viewport-height);
+    height: auto;
     min-height: 0;
     margin: 0;
     padding: 0;
@@ -2931,13 +2921,3 @@ body.dark-theme #donateBtn {
     }
 }
 
-/* iOS PWA: продолжаем карту в нижнюю safe area.
-   Используем fixed top/bottom вместо увеличения height при inset: 0,
-   чтобы браузер не переопределял нижнюю границу fixed-элемента. */
-@media (display-mode: standalone), (display-mode: fullscreen) {
-    #map {
-        top: 0;
-        bottom: calc(-1 * env(safe-area-inset-bottom, 0px));
-        height: auto;
-    }
-}
