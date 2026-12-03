@@ -194,7 +194,9 @@ function escapeHtml(text) {
     if (text === null || text === undefined) return '';
     const div = document.createElement('div');
     div.textContent = String(text);
-    return div.innerHTML;
+    return div.innerHTML
+        .replace(/"/g, '&quot;')
+        .replace(/'/g, '&#39;');
 }
 window.getParkingOccupancyStatus = function(parking) {
     const total = Math.max(
@@ -381,7 +383,10 @@ function renderParkingItem(parking, userCoords, compactHome = false) {
         parking.name || 'Без названия'
     );
 
-    const parkingId = escapeHtml(parking.id || '');
+    const parkingId = String(parking.id ?? '');
+    const safeParkingId = escapeHtml(parkingId);
+    const safeLat = Number.isFinite(lat) ? String(lat) : '';
+    const safeLng = Number.isFinite(lng) ? String(lng) : '';
     // Компактный вид только для вкладки Главная
     if (compactHome) {
         const hasCount =
@@ -395,7 +400,10 @@ function renderParkingItem(parking, userCoords, compactHome = false) {
         );
         return `
             <div class="parking-item pn-home-parking-item"
-                 onclick="focusMap(${lat}, ${lng}, '${parkingId}')">
+                 data-action="focus-parking"
+                 data-parking-id="${safeParkingId}"
+                 data-lat="${safeLat}"
+                 data-lng="${safeLng}">
 
                 <div class="info">
 
@@ -429,7 +437,10 @@ function renderParkingItem(parking, userCoords, compactHome = false) {
 
     return `
         <div class="parking-item"
-             onclick="focusMap(${lat}, ${lng}, '${parkingId}')">
+             data-action="focus-parking"
+             data-parking-id="${safeParkingId}"
+             data-lat="${safeLat}"
+             data-lng="${safeLng}">
 
             <div class="info">
                 <div class="parking-item-header">
@@ -578,6 +589,18 @@ function renderGroupedParkingList(container, parkings, userCoords) {
         `;
     });
     container.innerHTML = html;
+    container.querySelectorAll(
+        '.parking-item[data-action="focus-parking"]'
+    ).forEach(function(element) {
+        element.addEventListener('click', function() {
+            const lat = Number(this.dataset.lat);
+            const lng = Number(this.dataset.lng);
+            const id = this.dataset.parkingId;
+            if (id && Number.isFinite(lat) && Number.isFinite(lng)) {
+                focusMap(lat, lng, id);
+            }
+        });
+    });
 }
 function formatDateTime(timestamp) {
     if (!timestamp) return 'Неизвестно';
@@ -1853,7 +1876,7 @@ if (hasOccupancy) {
         'Адрес не указан'
     );
     const safeName = escapeHtml(data.name || 'Парковка');
-    const safeId = escapeHtml(String(parkingId));
+    const safeId = escapeHtml(JSON.stringify(String(parkingId)));
     const parkingType = data.isPaid === true
         ? 'Платная'
         : data.isPaid === false
@@ -1913,7 +1936,7 @@ if (hasOccupancy) {
         parkingSessionButton = `
             <button
                 class="pn-card-session-btn pn-card-park-btn is-leaving"
-                onclick="endParkingSession('${safeId}')"
+                onclick="endParkingSession(${safeId})"
                 title="Завершить парковочную сессию"
             >
                 ${window.pnIcon('car', {size:18})} Я уехал
@@ -1923,7 +1946,7 @@ if (hasOccupancy) {
         parkingSessionButton = `
             <button
                 class="pn-card-session-btn pn-card-park-btn"
-                onclick="startParkingSession('${safeId}')"
+                onclick="startParkingSession(${safeId})"
                 title="Начать парковочную сессию"
             >
                 ${window.pnIcon('parking', {size:18})} Припарковаться
@@ -2029,7 +2052,7 @@ if (hasOccupancy) {
     <button
         type="button"
         class="pn-card-icon-btn pn-card-route-icon"
-        onclick="buildRouteToParking('${safeId}')"
+        onclick="buildRouteToParking(${safeId})"
         aria-label="Построить маршрут"
         title="Маршрут"
     >
@@ -2040,7 +2063,7 @@ if (hasOccupancy) {
     <button
         type="button"
         class="pn-card-icon-btn pn-card-history-icon"
-        onclick="openParkingHistoryModal('${safeId}')"
+        onclick="openParkingHistoryModal(${safeId})"
         aria-label="История парковки"
         title="История"
     >
