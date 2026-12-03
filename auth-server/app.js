@@ -1933,105 +1933,206 @@ app.patch('/api/users/me/profile', requireAuth, profileUpdateRateLimiter, async 
             'parkingSettings',
             'homeAddresses'
         ];
+        const isPlainObject = value =>
+            value !== null &&
+            typeof value === 'object' &&
+            !Array.isArray(value);
+        const hasOnlyKeys = (value, allowedKeys) =>
+            Object.keys(value).every(key => allowedKeys.includes(key));
+        const isText = (value, maxLength, allowEmpty = false) =>
+            typeof value === 'string' &&
+            value.length <= maxLength &&
+            (allowEmpty || value.trim().length > 0);
+        const invalid = message => res.status(400).json({
+            success: false,
+            error: message
+        });
+
+        if (!isPlainObject(req.body)) {
+            return invalid('Некорректный формат данных профиля');
+        }
+        if (!hasOnlyKeys(req.body, allowedFields)) {
+            return invalid('Профиль содержит неизвестные поля');
+        }
+
         const updates = {};
         for (const field of allowedFields) {
-            if (
-                Object.prototype.hasOwnProperty.call(
-                    req.body || {},
-                    field
-                )
-            ) {
+            if (Object.prototype.hasOwnProperty.call(req.body, field)) {
                 updates[field] = req.body[field];
             }
         }
         if (Object.keys(updates).length === 0) {
-            return res.status(400).json({
-                success: false,
-                error: 'Нет допустимых полей для обновления'
-            });
+            return invalid('Нет допустимых полей для обновления');
         }
+
         if (
             updates.nickname !== undefined &&
-            (
-                typeof updates.nickname !== 'string' ||
-                updates.nickname.trim().length > 40
-            )
+            !isText(updates.nickname, 40, true)
         ) {
-            return res.status(400).json({
-                success: false,
-                error: 'Некорректный никнейм'
-            });
+            return invalid('Некорректный никнейм');
         }
-        if (
-            updates.car !== undefined &&
-            (
-                !updates.car ||
-                typeof updates.car !== 'object' ||
-                Array.isArray(updates.car)
-            )
-        ) {
-            return res.status(400).json({
-                success: false,
-                error: 'Некорректные данные автомобиля'
-            });
+
+        if (updates.car !== undefined) {
+            const car = updates.car;
+            const carFields = ['brand', 'model', 'color', 'plate'];
+            if (!isPlainObject(car) || !hasOnlyKeys(car, carFields)) {
+                return invalid('Некорректные данные автомобиля');
+            }
+            if (Object.keys(car).length > 0) {
+                if (
+                    !isText(car.brand, 80) ||
+                    !isText(car.model, 100)
+                ) {
+                    return invalid('У автомобиля должны быть указаны марка и модель');
+                }
+                if (
+                    car.color !== undefined &&
+                    car.color !== null &&
+                    !isText(car.color, 40, true)
+                ) {
+                    return invalid('Некорректный цвет автомобиля');
+                }
+                if (
+                    car.plate !== undefined &&
+                    car.plate !== null &&
+                    !isText(car.plate, 20, true)
+                ) {
+                    return invalid('Некорректный номер автомобиля');
+                }
+            }
         }
-        if (
-            updates.cityPreferences !== undefined &&
-            (
-                !updates.cityPreferences ||
-                typeof updates.cityPreferences !== 'object' ||
-                Array.isArray(updates.cityPreferences)
-            )
-        ) {
-            return res.status(400).json({
-                success: false,
-                error: 'Некорректные настройки города'
-            });
+
+        if (updates.cityPreferences !== undefined) {
+            const preferences = updates.cityPreferences;
+            if (
+                !isPlainObject(preferences) ||
+                !hasOnlyKeys(preferences, ['region', 'city']) ||
+                !isText(preferences.region, 120) ||
+                !isText(preferences.city, 120)
+            ) {
+                return invalid('Некорректные настройки города');
+            }
         }
-        if (
-            updates.parkingSettings !== undefined &&
-            (
-                !updates.parkingSettings ||
-                typeof updates.parkingSettings !== 'object' ||
-                Array.isArray(updates.parkingSettings)
-            )
-        ) {
-            return res.status(400).json({
-                success: false,
-                error: 'Некорректные настройки парковки'
-            });
+
+        if (updates.parkingSettings !== undefined) {
+            const settings = updates.parkingSettings;
+            if (
+                !isPlainObject(settings) ||
+                !hasOnlyKeys(settings, ['spotArea'])
+            ) {
+                return invalid('Некорректные настройки парковки');
+            }
+            if (settings.spotArea !== undefined) {
+                const spotArea = Number(settings.spotArea);
+                if (
+                    settings.spotArea === '' ||
+                    !Number.isFinite(spotArea) ||
+                    spotArea <= 0 ||
+                    spotArea > 1000
+                ) {
+                    return invalid('Площадь парковочного места должна быть больше 0 и не более 1000 м²');
+                }
+                settings.spotArea = spotArea;
+            }
         }
-       if (updates.homeAddresses !== undefined) {
-    const addresses = updates.homeAddresses;
-    const isArray = Array.isArray(addresses);
-    const isObject = addresses !== null && typeof addresses === 'object' && !isArray;
-    const addressList = isArray ? addresses : isObject ? Object.values(addresses) : null;
-    if (!addressList || addressList.length > 3) {
-        return res.status(400).json({
-            success: false,
-            error: 'Некорректный список адресов. Разрешено не более 3 адресов.'
-        });
-    }
-    for (const address of addressList) {
-        if (
-            !address ||
-            typeof address !== 'object' ||
-            typeof address.name !== 'string' ||
-            typeof address.address !== 'string' ||
-           !Number.isFinite(Number(address.lat)) ||
-            !Number.isFinite(Number(address.lng)) ||
-            Number(address.lat) < -90 ||
-            Number(address.lat) > 90 ||
-            Number(address.lng) < -180 ||
-            Number(address.lng) > 180
-        ) {
-            return res.status(400).json({
-                success: false,
-                error: 'Некорректные данные адреса.'
-            });
+
+        if (updates.homeAddresses !== undefined) {
+            const addresses = updates.homeAddresses;
+            const isArray = Array.isArray(addresses);
+            const isObject = isPlainObject(addresses);
+            const addressEntries = isArray
+                ? addresses.map((address, index) => [String(index), address])
+                : isObject
+                    ? Object.entries(addresses)
+                    : null;
+
+            if (!addressEntries || addressEntries.length > 3) {
+                return invalid('Некорректный список адресов. Разрешено не более 3 адресов.');
+            }
+
+            const addressFields = [
+                'id',
+                'name',
+                'label',
+                'address',
+                'lat',
+                'lng',
+                'city',
+                'street',
+                'houseNumber',
+                'timestamp',
+                'createdAt'
+            ];
+            for (const [addressId, address] of addressEntries) {
+                if (
+                    !addressId ||
+                    addressId.length > 128 ||
+                    !isPlainObject(address) ||
+                    !hasOnlyKeys(address, addressFields) ||
+                    !isText(address.name, 40) ||
+                    !isText(address.address, 300) ||
+                    typeof address.lat !== 'number' ||
+                    !Number.isFinite(address.lat) ||
+                    address.lat < -90 ||
+                    address.lat > 90 ||
+                    typeof address.lng !== 'number' ||
+                    !Number.isFinite(address.lng) ||
+                    address.lng < -180 ||
+                    address.lng > 180
+                ) {
+                    return invalid('Некорректные данные домашнего адреса.');
+                }
+                if (
+                    address.label !== undefined &&
+                    !isText(address.label, 40, true)
+                ) {
+                    return invalid('Некорректная подпись домашнего адреса.');
+                }
+                if (
+                    address.city !== undefined &&
+                    !isText(address.city, 120, true)
+                ) {
+                    return invalid('Некорректный город домашнего адреса.');
+                }
+                if (
+                    address.street !== undefined &&
+                    !isText(address.street, 160, true)
+                ) {
+                    return invalid('Некорректная улица домашнего адреса.');
+                }
+                if (
+                    address.houseNumber !== undefined &&
+                    !isText(address.houseNumber, 30, true)
+                ) {
+                    return invalid('Некорректный номер дома.');
+                }
+                if (
+                    address.id !== undefined &&
+                    !isText(address.id, 128)
+                ) {
+                    return invalid('Некорректный идентификатор домашнего адреса.');
+                }
+                if (
+                    address.timestamp !== undefined &&
+                    (
+                        !Number.isSafeInteger(address.timestamp) ||
+                        address.timestamp < 0
+                    )
+                ) {
+                    return invalid('Некорректная дата домашнего адреса.');
+                }
+                if (
+                    address.createdAt !== undefined &&
+                    (
+                        !isText(address.createdAt, 40) ||
+                        !Number.isFinite(Date.parse(address.createdAt))
+                    )
+                ) {
+                    return invalid('Некорректная дата создания домашнего адреса.');
+                }
+            }
         }
-    }
-}
+
         if (updates.nickname !== undefined) {
             updates.nickname = updates.nickname.trim();
         }
