@@ -152,6 +152,18 @@ console.log('✅ Карта инициализирована');
 
 /* ===== СИНХРОНИЗАЦИЯ РАЗМЕРА ЯНДЕКС.КАРТЫ ===== */
 function resizeParkNearMap() {
+    // Берём фактическую видимую высоту, включая изменения интерфейса Safari/iOS PWA.
+    const viewportHeight = window.visualViewport
+        ? window.visualViewport.height
+        : window.innerHeight;
+
+    if (Number.isFinite(viewportHeight) && viewportHeight > 0) {
+        document.documentElement.style.setProperty(
+            '--pn-viewport-height',
+            viewportHeight + 'px'
+        );
+    }
+
     if (!map || !map.container) return;
 
     requestAnimationFrame(() => {
