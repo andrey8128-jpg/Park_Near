@@ -4,7 +4,8 @@
   "description": "Backend авторизации Park Near",
   "main": "app.js",
   "scripts": {
-    "start": "node app.js"
+    "start": "node app.js",
+    "test": "node --test"
   },
   "dependencies": {
     "express": "^5.1.0",

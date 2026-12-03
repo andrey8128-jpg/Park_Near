@@ -27,6 +27,9 @@ jobs:
           node --check auth-server/app.js
           node --check auth-server/db.js
 
+      - name: Run backend validation tests
+        run: npm --prefix auth-server test
+
       - name: Check frontend JavaScript
         run: |
           for file in js/*.js; do
