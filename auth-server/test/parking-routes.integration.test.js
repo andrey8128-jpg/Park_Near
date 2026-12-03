@@ -306,3 +306,216 @@ test('moderator endpoint rejects client-supplied workflow fields', async () => {
     });
     assert.equal(response.status, 400);
 });
+
+
+test('parking cannot be deleted while an active session exists, but can after it ends', async () => {
+    const user = await createUser();
+    const parking = await createParking(user.id);
+
+    const startResponse = await request('/api/parking-sessions', {
+        token: user.token,
+        method: 'POST',
+        body: { parkingId: parking.id }
+    });
+    const started = await startResponse.json();
+
+    assert.equal(startResponse.status, 200);
+    assert.equal(started.success, true);
+    assert.equal(started.parking.occupiedSpots, 1);
+
+    const blockedDelete = await request(`/api/parkings/${parking.id}`, {
+        token: user.token,
+        method: 'DELETE'
+    });
+    assert.equal(blockedDelete.status, 409);
+
+    const finishResponse = await request(
+        `/api/parking-sessions/active/${parking.id}`,
+        { token: user.token, method: 'DELETE' }
+    );
+    const finished = await finishResponse.json();
+
+    assert.equal(finishResponse.status, 200);
+    assert.equal(finished.success, true);
+    assert.equal(finished.parking.occupiedSpots, 0);
+
+    const stored = await pool.query(
+        'SELECT data FROM parkings WHERE id = $1',
+        [parking.id]
+    );
+    assert.equal(stored.rows[0].data.occupiedSpots, 0);
+    assert.equal(stored.rows[0].data.manualOccupiedSpots, 0);
+
+    const userRow = await pool.query(
+        'SELECT data FROM users WHERE id = $1',
+        [user.id]
+    );
+    assert.equal(userRow.rows[0].data.stats.parkingSessionsCompleted, 1);
+
+    const allowedDelete = await request(`/api/parkings/${parking.id}`, {
+        token: user.token,
+        method: 'DELETE'
+    });
+    assert.equal(allowedDelete.status, 200);
+
+    const removed = await pool.query(
+        'SELECT id FROM parkings WHERE id = $1',
+        [parking.id]
+    );
+    assert.equal(removed.rowCount, 0);
+});
+
+test('concurrent finish requests complete one session only once', async () => {
+    const user = await createUser();
+    const parking = await createParking(user.id);
+
+    const startResponse = await request('/api/parking-sessions', {
+        token: user.token,
+        method: 'POST',
+        body: { parkingId: parking.id }
+    });
+    assert.equal(startResponse.status, 200);
+
+    const finishPath = `/api/parking-sessions/active/${parking.id}`;
+    const responses = await Promise.all([
+        request(finishPath, { token: user.token, method: 'DELETE' }),
+        request(finishPath, { token: user.token, method: 'DELETE' })
+    ]);
+    const statuses = responses.map(response => response.status).sort();
+
+    assert.deepEqual(statuses, [200, 404]);
+
+    const sessions = await pool.query(
+        `SELECT data FROM parking_sessions
+         WHERE data->>'userId' = $1
+           AND data->>'parkingId' = $2`,
+        [user.id, parking.id]
+    );
+    assert.equal(sessions.rowCount, 1);
+    assert.equal(sessions.rows[0].data.active, false);
+
+    const storedParking = await pool.query(
+        'SELECT data FROM parkings WHERE id = $1',
+        [parking.id]
+    );
+    assert.equal(storedParking.rows[0].data.occupiedSpots, 0);
+    assert.equal(
+        storedParking.rows[0].data.history.filter(
+            entry => entry.action === 'freed' && entry.userId === user.id
+        ).length,
+        1
+    );
+
+    const userRow = await pool.query(
+        'SELECT data FROM users WHERE id = $1',
+        [user.id]
+    );
+    assert.equal(userRow.rows[0].data.stats.parkingSessionsCompleted, 1);
+});
+
+test('parking deletion does not wait for a session row lock', async () => {
+    const user = await createUser();
+    const parking = await createParking(user.id);
+
+    const startResponse = await request('/api/parking-sessions', {
+        token: user.token,
+        method: 'POST',
+        body: { parkingId: parking.id }
+    });
+    assert.equal(startResponse.status, 200);
+
+    const sessionResult = await pool.query(
+        `SELECT id FROM parking_sessions
+         WHERE data->>'userId' = $1
+           AND data->>'parkingId' = $2
+           AND data->>'active' = 'true'`,
+        [user.id, parking.id]
+    );
+    assert.equal(sessionResult.rowCount, 1);
+
+    const lockClient = await pool.connect();
+    let deletePromise;
+
+    try {
+        await lockClient.query('BEGIN');
+        await lockClient.query(
+            'SELECT id FROM parking_sessions WHERE id = $1 FOR UPDATE',
+            [sessionResult.rows[0].id]
+        );
+
+        deletePromise = request(`/api/parkings/${parking.id}`, {
+            token: user.token,
+            method: 'DELETE'
+        });
+
+        let timeoutId;
+        const outcome = await Promise.race([
+            deletePromise.then(response => ({ response })),
+            new Promise(resolve => {
+                timeoutId = setTimeout(() => resolve({ timedOut: true }), 1000);
+            })
+        ]);
+        clearTimeout(timeoutId);
+
+        assert.equal(
+            outcome.timedOut,
+            undefined,
+            'parking deletion must not block on a session row lock'
+        );
+        assert.equal(outcome.response.status, 409);
+    } finally {
+        await lockClient.query('ROLLBACK');
+        lockClient.release();
+        if (deletePromise) {
+            await deletePromise;
+        }
+    }
+
+    const finishResponse = await request(
+        `/api/parking-sessions/active/${parking.id}`,
+        { token: user.token, method: 'DELETE' }
+    );
+    assert.equal(finishResponse.status, 200);
+});
+
+test('concurrent session starts for one user create only one active session', async () => {
+    const user = await createUser();
+    const parking = await createParking(user.id);
+    const startPath = '/api/parking-sessions';
+
+    const responses = await Promise.all([
+        request(startPath, {
+            token: user.token,
+            method: 'POST',
+            body: { parkingId: parking.id }
+        }),
+        request(startPath, {
+            token: user.token,
+            method: 'POST',
+            body: { parkingId: parking.id }
+        })
+    ]);
+    const statuses = responses.map(response => response.status).sort();
+
+    assert.deepEqual(statuses, [200, 409]);
+
+    const active = await pool.query(
+        `SELECT id FROM parking_sessions
+         WHERE data->>'userId' = $1
+           AND data->>'active' = 'true'`,
+        [user.id]
+    );
+    assert.equal(active.rowCount, 1);
+
+    const storedParking = await pool.query(
+        'SELECT data FROM parkings WHERE id = $1',
+        [parking.id]
+    );
+    assert.equal(storedParking.rows[0].data.occupiedSpots, 1);
+
+    const finishResponse = await request(
+        `/api/parking-sessions/active/${parking.id}`,
+        { token: user.token, method: 'DELETE' }
+    );
+    assert.equal(finishResponse.status, 200);
+});
