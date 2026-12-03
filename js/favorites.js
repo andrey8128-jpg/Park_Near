@@ -728,14 +728,6 @@ function renderList() {
                     }
                 });
             });
-        list.querySelectorAll('.pn-fav-card-main').forEach(b => b.addEventListener('click', function () {
-            const id = this.closest('.pn-fav-card')?.dataset?.parkingId;
-            if (id) highlightAndShowParking(id);
-        }));
-        list.querySelectorAll('.pn-fav-remove').forEach(b => b.addEventListener('click', function (e) {
-            e.stopPropagation();
-            if (this.dataset.removeId) removeFromFavorites(this.dataset.removeId);
-        }));
     }
     searchInput?.addEventListener('input', function () {
         searchValue = this.value.trim();
