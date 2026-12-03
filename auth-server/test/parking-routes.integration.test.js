@@ -17,8 +17,8 @@ const validCoordinates = [
 let server;
 let baseUrl;
 
-async function createUser(role = 'user', data = {}) {
-    const id = `integration-${crypto.randomUUID()}`;
+async function createUser(role = 'user', data = {}, fixedId = null) {
+    const id = fixedId || `integration-${crypto.randomUUID()}`;
     const token = crypto.randomBytes(32).toString('hex');
     const tokenHash = crypto.createHash('sha256').update(token).digest('hex');
 
@@ -255,8 +255,11 @@ test('parking edit endpoints reject missing authentication', async () => {
 });
 
 test('moderator can edit a pending create proposal and server preserves its state', async () => {
-    const moderator = await createUser('moderator', { nickname: 'Модератор' });
-    assert.equal(moderator.id, process.env.PARKNEAR_MODERATOR_USER_ID);
+    const moderator = await createUser(
+        'moderator',
+        { nickname: 'Модератор' },
+        process.env.PARKNEAR_MODERATOR_USER_ID
+    );
     const submitter = await createUser('user');
     const moderationId = `integration-moderation-${crypto.randomUUID()}`;
     const proposedData = {
@@ -297,7 +300,11 @@ test('moderator can edit a pending create proposal and server preserves its stat
 });
 
 test('moderator endpoint rejects client-supplied workflow fields', async () => {
-    const moderator = await createUser('moderator', { nickname: 'Модератор' });
+    const moderator = await createUser(
+        'moderator',
+        { nickname: 'Модератор' },
+        process.env.PARKNEAR_MODERATOR_USER_ID
+    );
     const response = await request('/api/moderation/some-id', {
         token: moderator.token,
         method: 'PATCH',
