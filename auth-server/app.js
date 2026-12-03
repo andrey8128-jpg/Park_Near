@@ -4199,13 +4199,17 @@ app.delete('/api/parkings/:id', requireAuth, requireRegisteredUser, parkingManag
                 error: 'Удалять парковку может только её автор'
             });
         }
+        // Не блокируем строки сессий: завершение сессии сначала
+        // блокирует session, а затем parking. FOR UPDATE здесь создавал
+        // обратный порядок блокировок и мог приводить к deadlock.
+        // Строка parking уже заблокирована выше, поэтому создание новой
+        // сессии для этой парковки не может пройти параллельно с удалением.
         const activeSessions = await client.query(
     `SELECT id
      FROM parking_sessions
      WHERE data->>'parkingId' = $1
        AND data->>'active' = 'true'
-     LIMIT 1
-     FOR UPDATE`,
+     LIMIT 1`,
     [String(req.params.id)]
 );
 if (activeSessions.rowCount > 0) {
