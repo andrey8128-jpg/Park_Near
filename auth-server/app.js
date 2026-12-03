@@ -8,6 +8,13 @@ require('dotenv').config({
 });
 const pool = require('./db');
 const webpush = require('web-push');
+const {
+    validateParkingCoordinates,
+    validateParkingPutBody,
+    validateParkingMetadataPatch,
+    validateModerationEditBody,
+    validateModerationProposedData
+} = require('./parking-validation');
 // ============================================
 // ЗАПИСЬ ДНЯ ПОЛЕЗНОЙ АКТИВНОСТИ ПОЛЬЗОВАТЕЛЯ
 // ============================================
@@ -1221,132 +1228,14 @@ app.patch(
         try {
             const moderationId = String(req.params.id || '').trim();
             const body = req.body;
-            if (
-                !moderationId ||
-                !body ||
-                typeof body !== 'object' ||
-                Array.isArray(body)
-            ) {
+            const validation = validateModerationEditBody(body);
+            if (validation.error) {
                 return res.status(400).json({
                     success: false,
-                    error: 'Некорректные данные заявки'
+                    error: validation.error
                 });
             }
-            const allowedFields = [
-                'name',
-                'city',
-                'region',
-                'street',
-                'houseNumber',
-                'totalSpots',
-                'lat',
-                'lng',
-                'coordinates'
-            ];
-            const unknownFields = Object.keys(body).filter(
-                key => !allowedFields.includes(key)
-            );
-            if (unknownFields.length > 0) {
-                return res.status(400).json({
-                    success: false,
-                    error: 'Переданы недопустимые поля'
-                });
-            }
-            const textLimits = {
-                name: 250,
-                city: 250,
-                region: 250,
-                street: 250,
-                houseNumber: 100
-            };
-            const updates = {};
-            for (const [field, maxLength] of Object.entries(textLimits)) {
-                if (body[field] === undefined) continue;
-                if (
-                    typeof body[field] !== 'string' ||
-                    body[field].length > maxLength
-                ) {
-                    return res.status(400).json({
-                        success: false,
-                        error: `Некорректное поле: ${field}`
-                    });
-                }
-                updates[field] = body[field].trim();
-            }
-            if (body.totalSpots !== undefined) {
-                if (
-                    !Number.isInteger(body.totalSpots) ||
-                    body.totalSpots < 1 ||
-                    body.totalSpots > 500
-                ) {
-                    return res.status(400).json({
-                        success: false,
-                        error: 'Количество мест должно быть от 1 до 500'
-                    });
-                }
-                updates.totalSpots = body.totalSpots;
-            }
-            if (body.lat !== undefined) {
-                if (
-                    typeof body.lat !== 'number' ||
-                    !Number.isFinite(body.lat) ||
-                    body.lat < -90 ||
-                    body.lat > 90
-                ) {
-                    return res.status(400).json({
-                        success: false,
-                        error: 'Некорректная широта'
-                    });
-                }
-                updates.lat = body.lat;
-            }
-            if (body.lng !== undefined) {
-                if (
-                    typeof body.lng !== 'number' ||
-                    !Number.isFinite(body.lng) ||
-                    body.lng < -180 ||
-                    body.lng > 180
-                ) {
-                    return res.status(400).json({
-                        success: false,
-                        error: 'Некорректная долгота'
-                    });
-                }
-                updates.lng = body.lng;
-            }
-            if (body.coordinates !== undefined) {
-                const coordinatesError = validateParkingCoordinates(body.coordinates);
-                if (coordinatesError) {
-                    return res.status(400).json({
-                        success: false,
-                        error: coordinatesError
-                    });
-                }
-                updates.coordinates = body.coordinates;
-            }
-            const hasCoordinatesUpdate =
-                body.coordinates !== undefined ||
-                body.lat !== undefined ||
-                body.lng !== undefined;
-            if (
-                hasCoordinatesUpdate &&
-                (
-                    body.coordinates === undefined ||
-                    body.lat === undefined ||
-                    body.lng === undefined
-                )
-            ) {
-                return res.status(400).json({
-                    success: false,
-                    error: 'Для изменения положения необходимо передать контур и обе координаты центра'
-                });
-            }
-            if (Object.keys(updates).length === 0) {
-                return res.status(400).json({
-                    success: false,
-                    error: 'Нет данных для изменения'
-                });
-            }
+            const updates = validation.updates;
             client = await pool.connect();
             await client.query('BEGIN');
             const result = await client.query(
@@ -1379,43 +1268,7 @@ app.patch(
                 ...currentData,
                 ...updates
             };
-            if (
-                typeof proposedData.name !== 'string' ||
-                !proposedData.name.trim() ||
-                proposedData.name.length > 250 ||
-                typeof proposedData.city !== 'string' ||
-                !proposedData.city.trim() ||
-                proposedData.city.length > 250 ||
-                typeof proposedData.street !== 'string' ||
-                !proposedData.street.trim() ||
-                proposedData.street.length > 250 ||
-                (
-                    proposedData.region !== undefined &&
-                    (
-                        typeof proposedData.region !== 'string' ||
-                        proposedData.region.length > 250
-                    )
-                ) ||
-                (
-                    proposedData.houseNumber !== undefined &&
-                    (
-                        typeof proposedData.houseNumber !== 'string' ||
-                        proposedData.houseNumber.length > 100
-                    )
-                ) ||
-                !Number.isInteger(proposedData.totalSpots) ||
-                proposedData.totalSpots < 1 ||
-                proposedData.totalSpots > 500 ||
-                typeof proposedData.lat !== 'number' ||
-                !Number.isFinite(proposedData.lat) ||
-                proposedData.lat < -90 ||
-                proposedData.lat > 90 ||
-                typeof proposedData.lng !== 'number' ||
-                !Number.isFinite(proposedData.lng) ||
-                proposedData.lng < -180 ||
-                proposedData.lng > 180 ||
-                validateParkingCoordinates(proposedData.coordinates)
-            ) {
+            if (validateModerationProposedData(proposedData)) {{
                 await client.query('ROLLBACK');
                 return res.status(400).json({
                     success: false,
@@ -3758,102 +3611,6 @@ app.get('/api/parking-changes', parkingListRateLimiter, async (req, res) => {
         if (client) client.release();
     }
 });
-// Общая серверная проверка геометрии парковочной зоны.
-// Используется при создании, редактировании парковки и правке заявки модератором.
-function validateParkingCoordinates(coordinates) {
-    const invalid = message => message;
-    const MAX_POLYGON_VERTICES = 200;
-    const MAX_ZONE_WIDTH_METERS = 100;
-    const MAX_ZONE_LENGTH_METERS = 100;
-    const MAX_ZONE_DIAGONAL_METERS = Math.hypot(
-        MAX_ZONE_WIDTH_METERS,
-        MAX_ZONE_LENGTH_METERS
-    );
-    if (
-        !Array.isArray(coordinates) ||
-        coordinates.length < 3 ||
-        coordinates.length > MAX_POLYGON_VERTICES ||
-        !coordinates.every(point =>
-            Array.isArray(point) &&
-            point.length === 2 &&
-            typeof point[0] === 'number' &&
-            Number.isFinite(point[0]) &&
-            point[0] >= -90 &&
-            point[0] <= 90 &&
-            typeof point[1] === 'number' &&
-            Number.isFinite(point[1]) &&
-            point[1] >= -180 &&
-            point[1] <= 180
-        )
-    ) {
-        return invalid('Некорректный контур парковки');
-    }
-    const distanceInMeters = (lat1, lng1, lat2, lng2) => {
-        const radians = value => value * Math.PI / 180;
-        const dLat = radians(lat2 - lat1);
-        const dLng = radians(lng2 - lng1);
-        const a =
-            Math.sin(dLat / 2) ** 2 +
-            Math.cos(radians(lat1)) *
-                Math.cos(radians(lat2)) *
-                Math.sin(dLng / 2) ** 2;
-        return 6371000 * 2 * Math.atan2(
-            Math.sqrt(a),
-            Math.sqrt(1 - a)
-        );
-    };
-    const latitudes = coordinates.map(point => point[0]);
-    const longitudes = coordinates.map(point => point[1]);
-    const minLat = Math.min(...latitudes);
-    const maxLat = Math.max(...latitudes);
-    const minLng = Math.min(...longitudes);
-    const maxLng = Math.max(...longitudes);
-    const widthMeters = distanceInMeters(
-        minLat, minLng, minLat, maxLng
-    );
-    const lengthMeters = distanceInMeters(
-        minLat, minLng, maxLat, minLng
-    );
-    let maxPairDistance = 0;
-    for (let i = 0; i < coordinates.length; i++) {
-        for (let j = i + 1; j < coordinates.length; j++) {
-            maxPairDistance = Math.max(
-                maxPairDistance,
-                distanceInMeters(
-                    coordinates[i][0],
-                    coordinates[i][1],
-                    coordinates[j][0],
-                    coordinates[j][1]
-                )
-            );
-        }
-    }
-    const firstLat = coordinates[0][0];
-    const firstLng = coordinates[0][1];
-    const polygonPoints = coordinates.map(point => ({
-        x: (point[1] - firstLng) *
-            111320 * Math.cos(firstLat * Math.PI / 180),
-        y: (point[0] - firstLat) * 111320
-    }));
-    let polygonArea = 0;
-    for (let i = 0; i < polygonPoints.length; i++) {
-        const next = (i + 1) % polygonPoints.length;
-        polygonArea +=
-            polygonPoints[i].x * polygonPoints[next].y -
-            polygonPoints[next].x * polygonPoints[i].y;
-    }
-    polygonArea = Math.abs(polygonArea) / 2;
-    if (
-        widthMeters > MAX_ZONE_WIDTH_METERS ||
-        lengthMeters > MAX_ZONE_LENGTH_METERS ||
-        maxPairDistance > MAX_ZONE_DIAGONAL_METERS ||
-        polygonArea <= 0 ||
-        polygonArea > MAX_ZONE_WIDTH_METERS * MAX_ZONE_LENGTH_METERS
-    ) {
-        return invalid('Парковочная зона превышает допустимый размер 100×100 м или имеет нулевую площадь');
-    }
-    return null;
-}
 // ============================================
 // СОЗДАНИЕ ПАРКОВКИ В POSTGRESQL
 // ============================================
@@ -4195,63 +3952,14 @@ app.put('/api/parkings/:id', requireAuth, requireRegisteredUser, parkingManageme
     let client;
     try {
         client = await pool.connect();
-        const body = req.body;
-        const allowedFields = [
-            'name',
-            'street',
-            'houseNumber',
-            'totalSpots',
-            'description'
-        ];
-        if (
-            !body ||
-            typeof body !== 'object' ||
-            Array.isArray(body) ||
-            Object.keys(body).some(field => !allowedFields.includes(field))
-        ) {
+        const validationError = validateParkingPutBody(req.body);
+        if (validationError) {
             return res.status(400).json({
                 success: false,
-                error: 'Некорректный формат данных парковки'
+                error: validationError
             });
         }
-        const { name, street, houseNumber, totalSpots, description } = body;
-        const isValidText = (value, maxLength, allowEmpty = false) =>
-            typeof value === 'string' &&
-            value.length <= maxLength &&
-            (allowEmpty || value.trim().length > 0);
-        if (
-            !isValidText(name, 250) ||
-            !isValidText(street, 250) ||
-            !isValidText(houseNumber, 100, true) ||
-            !isValidText(description, 1000, true)
-        ) {
-            return res.status(400).json({
-                success: false,
-                error: 'Некорректный формат текстовых данных парковки'
-            });
-        }
-        if (!name.trim()) {
-            return res.status(400).json({
-                success: false,
-                error: 'Введите название парковки'
-            });
-        }
-        if (!street.trim() && !houseNumber.trim()) {
-            return res.status(400).json({
-                success: false,
-                error: 'Укажите улицу или номер дома'
-            });
-        }
-        if (
-            !Number.isInteger(totalSpots) ||
-            totalSpots < 1 ||
-            totalSpots > 500
-        ) {
-            return res.status(400).json({
-                success: false,
-                error: 'Количество мест должно быть от 1 до 500'
-            });
-        }
+        const { name, street, houseNumber, totalSpots, description } = req.body;
         await client.query('BEGIN');
         const result = await client.query(
             'SELECT data FROM parkings WHERE id = $1 FOR UPDATE',
@@ -4357,113 +4065,14 @@ await recordUserActivity(
 });
 // Частичное редактирование города и границ парковки
 app.patch('/api/parkings/:id', requireAuth, requireRegisteredUser, parkingManagementRateLimiter, async (req, res) => {
-    const body = req.body;
-    const allowedFields = [
-        'city',
-        'region',
-        'coordinates',
-        'lat',
-        'lng',
-        // Старые клиенты присылают эти поля, но сервер их не использует.
-        'lastUpdatedAt',
-        'lastUpdatedBy'
-    ];
-    if (
-        !body ||
-        typeof body !== 'object' ||
-        Array.isArray(body) ||
-        Object.keys(body).some(field => !allowedFields.includes(field))
-    ) {
+    const validation = validateParkingMetadataPatch(req.body);
+    if (validation.error) {
         return res.status(400).json({
             success: false,
-            error: 'Некорректный формат данных парковки'
+            error: validation.error
         });
     }
-    const { city, region, coordinates, lat, lng } = body;
-    const updates = {};
-    if (city !== undefined) {
-        if (
-            typeof city !== 'string' ||
-            city.length > 250 ||
-            !city.trim()
-        ) {
-            return res.status(400).json({
-                success: false,
-                error: 'Некорректный город'
-            });
-        }
-        updates.city = city.trim();
-    }
-    if (region !== undefined) {
-        if (typeof region !== 'string' || region.length > 250) {
-            return res.status(400).json({
-                success: false,
-                error: 'Некорректный регион'
-            });
-        }
-        updates.region = region.trim();
-    }
-    if (coordinates !== undefined) {
-        const coordinatesError = validateParkingCoordinates(coordinates);
-        if (coordinatesError) {
-            return res.status(400).json({
-                success: false,
-                error: coordinatesError
-            });
-        }
-        updates.coordinates = coordinates;
-    }
-    if (lat !== undefined) {
-        if (
-            typeof lat !== 'number' ||
-            !Number.isFinite(lat) ||
-            lat < -90 ||
-            lat > 90
-        ) {
-            return res.status(400).json({
-                success: false,
-                error: 'Некорректная широта'
-            });
-        }
-        updates.lat = lat;
-    }
-    if (lng !== undefined) {
-        if (
-            typeof lng !== 'number' ||
-            !Number.isFinite(lng) ||
-            lng < -180 ||
-            lng > 180
-        ) {
-            return res.status(400).json({
-                success: false,
-                error: 'Некорректная долгота'
-            });
-        }
-        updates.lng = lng;
-    }
-    const hasCoordinatesUpdate =
-        coordinates !== undefined ||
-        lat !== undefined ||
-        lng !== undefined;
-    if (
-        hasCoordinatesUpdate &&
-        (
-            coordinates === undefined ||
-            lat === undefined ||
-            lng === undefined
-        )
-    ) {
-        return res.status(400).json({
-            success: false,
-            error: 'Для изменения положения необходимо передать контур и обе координаты центра'
-        });
-    }
-    if (!Object.keys(updates).length) {
-        return res.status(400).json({
-            success: false,
-            error: 'Нет данных для обновления'
-        });
-    }
+    const updates = validation.updates;
     updates.lastUpdatedAt = Date.now();
     updates.lastUpdatedBy =
     req.authUser.nickname ||
