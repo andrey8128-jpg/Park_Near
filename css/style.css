@@ -2931,9 +2931,13 @@ body.dark-theme #donateBtn {
     }
 }
 
-/* iOS PWA: растягиваем карту под нижнюю safe area, чтобы не оставалась пустая полоса */
-@media (display-mode: standalone) {
+/* iOS PWA: продолжаем карту в нижнюю safe area.
+   Используем fixed top/bottom вместо увеличения height при inset: 0,
+   чтобы браузер не переопределял нижнюю границу fixed-элемента. */
+@media (display-mode: standalone), (display-mode: fullscreen) {
     #map {
-        height: calc(var(--pn-viewport-height) + env(safe-area-inset-bottom, 0px));
+        top: 0;
+        bottom: calc(-1 * env(safe-area-inset-bottom, 0px));
+        height: auto;
     }
 }
