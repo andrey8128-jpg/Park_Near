@@ -152,10 +152,16 @@ console.log('✅ Карта инициализирована');
 
 /* ===== СИНХРОНИЗАЦИЯ РАЗМЕРА ЯНДЕКС.КАРТЫ ===== */
 function resizeParkNearMap() {
-    // Берём фактическую видимую высоту, включая изменения интерфейса Safari/iOS PWA.
-    const viewportHeight = window.visualViewport
-        ? window.visualViewport.height
-        : window.innerHeight;
+    // В установленной iOS PWA visualViewport может не включать нижнюю safe area.
+    // Для standalone используем высоту окна приложения, чтобы карта доходила до низа экрана.
+    const isStandalonePwa =
+        window.matchMedia?.('(display-mode: standalone)').matches ||
+        window.navigator.standalone === true;
+
+    // В обычном Safari visualViewport корректно учитывает панели браузера.
+    const viewportHeight = isStandalonePwa
+        ? window.innerHeight
+        : (window.visualViewport?.height || window.innerHeight);
 
     if (Number.isFinite(viewportHeight) && viewportHeight > 0) {
         document.documentElement.style.setProperty(
