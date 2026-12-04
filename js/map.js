@@ -214,6 +214,10 @@ function initParkNearViewportDiagnostics() {
         const mapRect = mapElement ? mapElement.getBoundingClientRect() : null;
         const bodyRect = document.body.getBoundingClientRect();
         const root = document.documentElement;
+        const debugStandalone =
+            window.navigator.standalone === true ||
+            window.matchMedia('(display-mode: standalone)').matches ||
+            window.matchMedia('(display-mode: fullscreen)').matches;
         const safeStyles = getComputedStyle(safeAreaProbe);
         const safeTop = parseFloat(safeStyles.paddingTop) || 0;
         const safeBottom = parseFloat(safeStyles.paddingBottom) || 0;
@@ -224,6 +228,9 @@ function initParkNearViewportDiagnostics() {
             'display modes': modes,
             'navigator.standalone': String(window.navigator.standalone),
             'innerHeight': window.innerHeight,
+            'selectedViewportHeight': debugStandalone
+                ? Math.max(window.innerHeight, window.screen.height)
+                : (window.visualViewport?.height || window.innerHeight),
             'visualViewport.height': window.visualViewport ? Math.round(window.visualViewport.height * 10) / 10 : 'n/a',
             'visualViewport.offsetTop': window.visualViewport ? window.visualViewport.offsetTop : 'n/a',
             'screen.height': window.screen.height,
@@ -272,8 +279,10 @@ function resizeParkNearMap() {
         window.navigator.standalone === true;
 
     // В обычном Safari visualViewport корректно учитывает панели браузера.
+    // В iOS fullscreen PWA innerHeight может исключать верхнюю safe area.
+    // screen.height отражает полную высоту экрана; используем её только в установленном приложении.
     const viewportHeight = isStandalonePwa
-        ? window.innerHeight
+        ? Math.max(window.innerHeight, window.screen.height)
         : (window.visualViewport?.height || window.innerHeight);
 
     if (Number.isFinite(viewportHeight) && viewportHeight > 0) {
