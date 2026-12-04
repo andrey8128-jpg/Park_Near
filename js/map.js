@@ -214,6 +214,10 @@ function initParkNearViewportDiagnostics() {
         const mapRect = mapElement ? mapElement.getBoundingClientRect() : null;
         const bodyRect = document.body.getBoundingClientRect();
         const root = document.documentElement;
+        const debugStandalone =
+            window.navigator.standalone === true ||
+            window.matchMedia('(display-mode: standalone)').matches ||
+            window.matchMedia('(display-mode: fullscreen)').matches;
         const safeStyles = getComputedStyle(safeAreaProbe);
         const safeTop = parseFloat(safeStyles.paddingTop) || 0;
         const safeBottom = parseFloat(safeStyles.paddingBottom) || 0;
@@ -224,7 +228,7 @@ function initParkNearViewportDiagnostics() {
             'display modes': modes,
             'navigator.standalone': String(window.navigator.standalone),
             'innerHeight': window.innerHeight,
-            'selectedViewportHeight': isStandalonePwa
+            'selectedViewportHeight': debugStandalone
                 ? Math.max(window.innerHeight, window.screen.height)
                 : (window.visualViewport?.height || window.innerHeight),
             'visualViewport.height': window.visualViewport ? Math.round(window.visualViewport.height * 10) / 10 : 'n/a',
