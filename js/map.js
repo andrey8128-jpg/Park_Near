@@ -163,12 +163,18 @@ function initParkNearViewportDiagnostics() {
         console.warn('Park Near: не удалось прочитать настройки диагностики', error);
     }
 
-    let enabled = false;
+    // В установленной PWA Safari и приложение могут иметь разные localStorage.
+    // Поэтому включаем панель автоматически только в standalone/fullscreen-режиме.
+    const isInstalledPwa =
+        window.navigator.standalone === true ||
+        window.matchMedia('(display-mode: standalone)').matches ||
+        window.matchMedia('(display-mode: fullscreen)').matches;
+
+    let enabled = isInstalledPwa || params.get('debugViewport') === '1';
     try {
-        enabled = localStorage.getItem('pnDebugViewport') === '1';
+        enabled = enabled || localStorage.getItem('pnDebugViewport') === '1';
     } catch (error) {
-        // Диагностика остаётся доступной через параметр URL в рамках текущей загрузки.
-        enabled = params.get('debugViewport') === '1';
+        // URL-параметр и режим установленного приложения не зависят от localStorage.
     }
     if (!enabled || document.getElementById('pnViewportDiagnostics')) return;
 
