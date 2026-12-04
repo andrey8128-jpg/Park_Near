@@ -4668,6 +4668,7 @@ async function cleanupExpiredParkingChanges() {
 const PROCESSED_OPERATIONS_RETENTION_DAYS = 30;
 const PROCESSED_OPERATIONS_CLEANUP_BATCH_SIZE = 1000;
 async function cleanupExpiredOccupancyOperations() {
+    const startedAt = Date.now();
     const client = await pool.connect();
     try {
         await client.query('BEGIN');
@@ -4676,6 +4677,10 @@ async function cleanupExpiredOccupancyOperations() {
         );
         if (!lockResult.rows[0]?.locked) {
             await client.query('COMMIT');
+            console.info(
+                'Очистка ключей операций занятости пропущена: другой запуск уже выполняется',
+                { durationMs: Date.now() - startedAt }
+            );
             return 0;
         }
         const result = await client.query(
@@ -4698,12 +4703,15 @@ async function cleanupExpiredOccupancyOperations() {
             ]
         );
         await client.query('COMMIT');
-        if (result.rowCount > 0) {
-            console.log(
-                'Удалено устаревших ключей операций занятости:',
-                result.rowCount
-            );
-        }
+        console.info(
+            'Очистка ключей операций занятости завершена',
+            {
+                deletedCount: result.rowCount,
+                batchLimit: PROCESSED_OPERATIONS_CLEANUP_BATCH_SIZE,
+                retentionDays: PROCESSED_OPERATIONS_RETENTION_DAYS,
+                durationMs: Date.now() - startedAt
+            }
+        );
         return result.rowCount;
     } catch (error) {
         try { await client.query('ROLLBACK'); } catch (rollbackError) {
@@ -4712,6 +4720,10 @@ async function cleanupExpiredOccupancyOperations() {
                 rollbackError.message
             );
         }
+        console.error(
+            'Очистка ключей операций занятости завершилась ошибкой',
+            { durationMs: Date.now() - startedAt, error: error.message }
+        );
         throw error;
     } finally {
         client.release();
