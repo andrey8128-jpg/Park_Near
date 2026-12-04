@@ -204,6 +204,7 @@ function initParkNearViewportDiagnostics() {
     safeAreaProbe.id = 'pnViewportSafeAreaProbe';
     safeAreaProbe.style.cssText =
         'position:fixed;visibility:hidden;pointer-events:none;' +
+        'padding-top:env(safe-area-inset-top, 0px);' +
         'padding-bottom:env(safe-area-inset-bottom, 0px);';
     document.body.appendChild(panel);
     document.body.appendChild(safeAreaProbe);
@@ -213,7 +214,9 @@ function initParkNearViewportDiagnostics() {
         const mapRect = mapElement ? mapElement.getBoundingClientRect() : null;
         const bodyRect = document.body.getBoundingClientRect();
         const root = document.documentElement;
-        const safeBottom = parseFloat(getComputedStyle(safeAreaProbe).paddingBottom) || 0;
+        const safeStyles = getComputedStyle(safeAreaProbe);
+        const safeTop = parseFloat(safeStyles.paddingTop) || 0;
+        const safeBottom = parseFloat(safeStyles.paddingBottom) || 0;
         const modes = ['fullscreen', 'standalone', 'minimal-ui', 'browser']
             .map(mode => mode + ':' + (window.matchMedia('(display-mode: ' + mode + ')').matches ? 'yes' : 'no'))
             .join(' | ');
@@ -227,10 +230,16 @@ function initParkNearViewportDiagnostics() {
             'screen.availHeight': window.screen.availHeight,
             'documentElement.clientHeight': root.clientHeight,
             'body.height': Math.round(bodyRect.height),
+            'map.top': mapRect ? Math.round(mapRect.top) : 'n/a',
             'map.height': mapRect ? Math.round(mapRect.height) : 'map not found',
             'map.bottom': mapRect ? Math.round(mapRect.bottom) : 'n/a',
+            'documentElement.top': Math.round(root.getBoundingClientRect().top),
+            'visualViewport.pageTop': window.visualViewport ? window.visualViewport.pageTop : 'n/a',
             'window.innerHeight - map.bottom': mapRect ? Math.round(window.innerHeight - mapRect.bottom) : 'n/a',
+            'safe-area-inset-top': safeTop,
             'safe-area-inset-bottom': safeBottom,
+            'screenY': window.screenY,
+            'outerHeight': window.outerHeight,
             'CSS --pn-viewport-height': getComputedStyle(root).getPropertyValue('--pn-viewport-height').trim() || 'not set',
             'devicePixelRatio': window.devicePixelRatio
         };
