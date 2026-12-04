@@ -1024,18 +1024,6 @@ body.dark-theme .theme-slider:before {
     height: 24px;
     stroke: currentColor;
 }
-.progress-ring__circle-bg {
-    fill: none;
-    stroke: var(--bg-primary);
-    stroke-width: 6;
-}
-.progress-ring__circle-fill {
-    fill: none;
-    stroke: url(#iconGradient);
-    stroke-width: 6;
-    stroke-linecap: round;
-    transition: stroke-dashoffset 0.8s ease;
-}
 
 .panel-content {
     -webkit-overflow-scrolling: touch;
