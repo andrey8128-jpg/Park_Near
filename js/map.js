@@ -206,8 +206,19 @@ function initParkNearViewportDiagnostics() {
         'position:fixed;visibility:hidden;pointer-events:none;' +
         'padding-top:env(safe-area-inset-top, 0px);' +
         'padding-bottom:env(safe-area-inset-bottom, 0px);';
+
+    const viewportUnitProbes = ['100vh', '100dvh', '100svh', '100lvh'].map(unit => {
+        const probe = document.createElement('div');
+        probe.dataset.viewportUnit = unit;
+        probe.style.cssText =
+            'position:fixed;left:-10px;top:0;width:1px;height:' + unit + ';' +
+            'visibility:hidden;pointer-events:none;';
+        return probe;
+    });
+
     document.body.appendChild(panel);
     document.body.appendChild(safeAreaProbe);
+    viewportUnitProbes.forEach(probe => document.body.appendChild(probe));
 
     function update() {
         const mapElement = document.getElementById('map');
@@ -221,6 +232,17 @@ function initParkNearViewportDiagnostics() {
         const safeStyles = getComputedStyle(safeAreaProbe);
         const safeTop = parseFloat(safeStyles.paddingTop) || 0;
         const safeBottom = parseFloat(safeStyles.paddingBottom) || 0;
+        const viewportUnits = viewportUnitProbes
+            .map(probe => probe.dataset.viewportUnit + '=' + Math.round(probe.getBoundingClientRect().height))
+            .join(' | ');
+        const fixedViewportProbe = (() => {
+            const probe = document.createElement('div');
+            probe.style.cssText = 'position:fixed;inset:0;visibility:hidden;pointer-events:none;';
+            document.body.appendChild(probe);
+            const height = Math.round(probe.getBoundingClientRect().height);
+            probe.remove();
+            return height;
+        })();
         const modes = ['fullscreen', 'standalone', 'minimal-ui', 'browser']
             .map(mode => mode + ':' + (window.matchMedia('(display-mode: ' + mode + ')').matches ? 'yes' : 'no'))
             .join(' | ');
@@ -236,6 +258,11 @@ function initParkNearViewportDiagnostics() {
             'screen.height': window.screen.height,
             'screen.availHeight': window.screen.availHeight,
             'documentElement.clientHeight': root.clientHeight,
+            'viewport units': viewportUnits,
+            'fixed inset:0 height': fixedViewportProbe,
+            'innerWidth': window.innerWidth,
+            'screen.width': window.screen.width,
+            'visualViewport.width': window.visualViewport ? Math.round(window.visualViewport.width * 10) / 10 : 'n/a',
             'body.height': Math.round(bodyRect.height),
             'map.top': mapRect ? Math.round(mapRect.top) : 'n/a',
             'map.height': mapRect ? Math.round(mapRect.height) : 'map not found',
