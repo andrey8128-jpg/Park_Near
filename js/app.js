@@ -3102,7 +3102,7 @@ async function changeOccupancy(delta, parkingId) {
     } catch (error) {
         console.error('Ошибка обновления занятости:', error);
         showToast(
-            'Не удалось подтвердить результат. Повторите это же действие, чтобы безопасно проверить запрос.'
+            `${error.message || 'Не удалось изменить количество мест'}. Если результат запроса неясен, повторите то же действие.`
         );
     } finally {
         inFlight.delete(pendingStorageKey);
