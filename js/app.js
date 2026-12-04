@@ -3013,6 +3013,9 @@ async function saveParkingDetails() {
         if (percentText) percentText.textContent = `Загруженность: ${percent}%`;
         currentParkingData.occupiedSpots = newOccupied;
     }
+window.__parkNearOccupancyRequests =
+    window.__parkNearOccupancyRequests || new Set();
+
 async function changeOccupancy(delta, parkingId) {
     if (!currentUser) {
         showToast('Необходимо авторизоваться');
@@ -3032,6 +3035,27 @@ async function changeOccupancy(delta, parkingId) {
         showToast('Недопустимое изменение занятости');
         return;
     }
+
+    const pendingStorageKey =
+        `parkNearPendingOccupancy:${currentUser.id}:${id}:${delta}`;
+    const inFlight = window.__parkNearOccupancyRequests;
+    if (inFlight.has(pendingStorageKey)) return;
+
+    let operationId;
+    try {
+        operationId = localStorage.getItem(pendingStorageKey);
+        if (!operationId) {
+            operationId = window.crypto?.randomUUID
+                ? window.crypto.randomUUID()
+                : `${Date.now().toString(36)}-${Math.random().toString(36).slice(2)}`;
+            localStorage.setItem(pendingStorageKey, operationId);
+        }
+    } catch (error) {
+        console.warn('Не удалось сохранить ключ операции занятости:', error);
+        operationId = `${Date.now().toString(36)}-${Math.random().toString(36).slice(2)}`;
+    }
+
+    inFlight.add(pendingStorageKey);
     try {
         const response = await fetch(
             `${window.PARKNEAR_API_URL}/api/parkings/${encodeURIComponent(id)}/occupancy`,
@@ -3039,7 +3063,8 @@ async function changeOccupancy(delta, parkingId) {
                 method: 'PATCH',
                 headers: {
                     'Content-Type': 'application/json',
-                    'Authorization': `Bearer ${token}`
+                    'Authorization': `Bearer ${token}`,
+                    'Idempotency-Key': operationId
                 },
                 body: JSON.stringify({ delta })
             }
@@ -3049,6 +3074,11 @@ async function changeOccupancy(delta, parkingId) {
             throw new Error(
                 result.error || 'Не удалось изменить занятость'
             );
+        }
+        try {
+            localStorage.removeItem(pendingStorageKey);
+        } catch (storageError) {
+            console.warn('Не удалось очистить ключ операции занятости:', storageError);
         }
         const updatedParking = result.parking;
         parkingDataCache[id] = {
@@ -3071,7 +3101,11 @@ async function changeOccupancy(delta, parkingId) {
         }
     } catch (error) {
         console.error('Ошибка обновления занятости:', error);
-        showToast(error.message || 'Не удалось изменить количество мест');
+        showToast(
+            `${error.message || 'Не удалось изменить количество мест'}. Если результат запроса неясен, повторите то же действие.`
+        );
+    } finally {
+        inFlight.delete(pendingStorageKey);
     }
 }
 async function confirmParking(parkingId) {
