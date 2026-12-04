@@ -3095,8 +3095,11 @@ async function changeOccupancy(delta, parkingId) {
             );
         }
     } catch (error) {
-        console.warn('Не удалось сохранить ключ операции занятости:', error);
-        operationId = `${Date.now().toString(36)}-${Math.random().toString(36).slice(2)}`;
+        console.warn('Не удалось безопасно сохранить ключ операции занятости:', error);
+        showToast(
+            'Не удалось сохранить операцию в браузере. Проверьте настройки хранилища и повторите действие.'
+        );
+        return;
     }
 
     inFlight.add(pendingStorageKey);
