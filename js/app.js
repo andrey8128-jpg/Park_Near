@@ -143,18 +143,7 @@ console.log('🏙️ Восстановленный город карты:', cur
     return getComputedStyle(document.body).getPropertyValue('--red').trim() || '#FF453A';
 }
 // ===== ВИДИМЫЕ ПАРКОВКИ (для кружка) =====
-function getVisibleParkings() {
-    if (!map) return Object.values(parkingDataCache);
-    var bounds = map.getBounds();
-    if (!bounds) return Object.values(parkingDataCache);
-    var southWest = bounds[0];
-    var northEast = bounds[1];
-    return Object.values(parkingDataCache).filter(function(p) {
-        if (!p.lat || !p.lng) return false;
-        return p.lat >= southWest[0] && p.lat <= northEast[0] &&
-               p.lng >= southWest[1] && p.lng <= northEast[1];
-    });
-}
+
 // ===================== ОБНОВЛЕНИЕ КРУЖКА С ОБЩИМ КОЛИЧЕСТВОМ =====================
 function updateTotalFreeCircle() {
     const allParkings = filterParkingsByCurrentCity(Object.values(parkingDataCache));
@@ -915,16 +904,7 @@ function parseAddress(fullAddress, regionsData = window.regionsData) {
         houseNumber: houseNumber
     };
 }
-    function extractStreetName(fullStreet) {
-        if (!fullStreet) return '';
-        const types = ['ул.', 'пер.', 'бульв.', 'просп.', 'пр-д', 'ш.', 'наб.', 'алл.', 'тракт'];
-        for (const t of types) {
-            if (fullStreet.startsWith(t + ' ')) {
-                return fullStreet.substring(t.length + 1);
-            }
-        }
-        return fullStreet;
-    }
+    
     // ===================== PULL-TO-REFRESH =====================
     let pullStartY = 0;
     let pullCurrentY = 0;
@@ -1296,102 +1276,9 @@ async function initAuth() {
     });
     return userLocationRequestPromise;
 }
-async function detectCityByUserLocation() {
-    if (currentCity) return currentCity;
-    if (!navigator.geolocation) {
-        console.warn('Геолокация браузера недоступна');
-        return '';
-    }
-    return new Promise(resolve => {
-        navigator.geolocation.getCurrentPosition(async position => {
-            const lat = position.coords.latitude;
-            const lng = position.coords.longitude;
-            try {
-                const result = await ymaps.geocode([lat, lng], { results: 1 });
-                const geo = result.geoObjects.get(0);
-                if (!geo) {
-                    resolve('');
-                    return;
-                }
-                const localities = geo.getLocalities ? geo.getLocalities() : [];
-                const areas = geo.getAdministrativeAreas ? geo.getAdministrativeAreas() : [];
-                const city = localities[0] || '';
-                const region = areas[areas.length - 1] || '';
-                if (city) {
-                    currentCity = city;
-                    userCityPrefs.city = city;
-                    userCityPrefs.region = region;
-                    localStorage.setItem('selectedCity', city);
-                    localStorage.setItem('parknear_city', JSON.stringify({ city, region }));
-                    if (typeof updateCityDisplay === 'function') updateCityDisplay();
-                }
-                resolve(city);
-            } catch (error) {
-                console.error('Ошибка определения города:', error);
-                resolve('');
-            }
-        }, error => {
-            console.warn('Не удалось получить геолокацию:', error.message);
-            resolve('');
-        }, {
-            enableHighAccuracy: false,
-            timeout: 10000,
-            maximumAge: 300000
-        });
-    });
-}
-function tryYandexGeolocation(resolve, reject) {
-    if (typeof ymaps === 'undefined' || !ymaps.geolocation) {
-        reject(new Error('Геолокация не поддерживается'));
-        return;
-    }
-    ymaps.geolocation.get({ provider: 'browser', timeout: 10000 })
-        .then(async function(result) {
-            const coords = result.geoObjects.get(0).geometry.getCoordinates();
-            const location = { lat: coords[0], lng: coords[1] };
-            lastKnownLocation = location;
-            console.log('✅ Геолокация получена через Яндекс:', location);
-            try {
-                const geoResult = await ymaps.geocode(coords, { results: 1 });
-                const geo = geoResult.geoObjects.get(0);
-                if (geo) {
-                    const localities = geo.getLocalities ? geo.getLocalities() : [];
-                    const areas = geo.getAdministrativeAreas ? geo.getAdministrativeAreas() : [];
-                    const city = localities[0] || '';
-                    const region = areas[areas.length - 1] || '';
-                    if (city) {
-                        currentCity = city;
-                        userCityPrefs.city = city;
-                        userCityPrefs.region = region;
-                        localStorage.setItem('selectedCity', city);
-                        localStorage.setItem('parknear_city', JSON.stringify({ city, region }));
-                        if (typeof updateCityDisplay === 'function') updateCityDisplay();
-                        console.log('✅ Город определён:', city, region);
-                    }
-                }
-            } catch (error) {
-                console.warn('⚠️ Не удалось определить город:', error);
-            }
-            resolve(location);
-        })
-        .catch(function(err) {
-            console.error('❌ Яндекс.Геолокация не удалась:', err);
-            reject(new Error('Геолокация недоступна'));
-        });
-}
-    function tryBrowserGeolocation(resolve, reject) {
-        if (typeof ymaps !== 'undefined') {
-            ymaps.geolocation.get({ provider: 'browser', timeout: 10000 })
-                .then(function(result) {
-                    const coords = result.geoObjects.get(0).geometry.getCoordinates();
-                    lastKnownLocation = { lat: coords[0], lng: coords[1] };
-                    resolve(lastKnownLocation);
-                })
-                .catch(function() { fallbackToNavigator(resolve, reject); });
-        } else {
-            fallbackToNavigator(resolve, reject);
-        }
-    }
+
+
+    
     function fallbackToNavigator(resolve, reject) {
         if (navigator.geolocation) {
             navigator.geolocation.getCurrentPosition(
@@ -1406,7 +1293,7 @@ function tryYandexGeolocation(resolve, reject) {
         }
     }
     // ===================== СЛОИ КАРТЫ =====================
-    function toggleLayerMenu() { document.getElementById('layerMenu').classList.toggle('active'); }
+    
     function setMapType(option) {
         if (!map) return;
         map.setType(option.dataset.type);
@@ -1524,130 +1411,9 @@ async function getAddressByCoordinates(lat, lng) {
     }
 }
 // ФИКС: проверка авторства перед изменением города
-async function fixParkingCity(parkingId, city, region) {
-    if (!currentUser || !currentUser.id) {
-        showToast?.('Необходимо авторизоваться', 2000);
-        return;
-    }
-    if (!parkingId || !city || !city.trim()) {
-        showToast?.('Не указан город парковки', 2000);
-        return;
-    }
-    try {
-        const updates = {
-            city: city.trim(),
-            region: region ? region.trim() : '',
-            lastUpdatedAt: Date.now(),
-            lastUpdatedBy:
-                currentUser.nickname ||
-                currentUser.firstName ||
-                ''
-        };
-        const parking = await patchParkingInPostgres(parkingId, updates);
-        if (parkingDataCache[parkingId]) {
-            Object.assign(parkingDataCache[parkingId], parking);
-        }
-        if (currentParkingId === parkingId && currentParkingData) {
-            Object.assign(currentParkingData, parking);
-        }
-        console.log('Город парковки обновлён:', {
-            parkingId,
-            city: updates.city,
-            region: updates.region
-        });
-        showToast?.('Город парковки обновлён', 2000);
-    } catch (error) {
-        console.error('Ошибка изменения города:', error);
-        showToast?.(
-            error.message || 'Не удалось изменить город парковки',
-            3000
-        );
-    }
-}
+
 // ФИКС: проверка авторства перед изменением границ
-async function saveEditedPolygon(newCoords) {
-    if (!currentUser || !currentUser.id) {
-        alert('Необходимо авторизоваться');
-        cancelDrawing();
-        return;
-    }
-    if (!currentParkingId) {
-        alert('Не выбрана парковка');
-        cancelDrawing();
-        return;
-    }
-    try {
-        if (!Array.isArray(newCoords) || newCoords.length < 3) {
-            alert('Для парковочной зоны необходимо минимум 3 точки');
-            cancelDrawing();
-            return;
-        }
-        const validCoordinates = newCoords.every(point =>
-            Array.isArray(point) &&
-            point.length >= 2 &&
-            Number.isFinite(Number(point[0])) &&
-            Number.isFinite(Number(point[1])) &&
-            Number(point[0]) >= -90 &&
-            Number(point[0]) <= 90 &&
-            Number(point[1]) >= -180 &&
-            Number(point[1]) <= 180
-        );
-        if (!validCoordinates) {
-            alert('Обнаружены некорректные координаты');
-            cancelDrawing();
-            return;
-        }
-        const sizeCheck = checkPolygonSize(newCoords);
-        if (!sizeCheck.valid) {
-            alert(sizeCheck.error);
-            cancelDrawing();
-            return;
-        }
-        const centerLat = newCoords.reduce(
-            (sum, point) => sum + Number(point[0]), 0
-        ) / newCoords.length;
-        const centerLng = newCoords.reduce(
-            (sum, point) => sum + Number(point[1]), 0
-        ) / newCoords.length;
-        const updatedAt = Date.now();
-        const parking = await patchParkingInPostgres(currentParkingId, {
-            coordinates: newCoords,
-            lat: centerLat,
-            lng: centerLng,
-            lastUpdatedAt: updatedAt,
-            lastUpdatedBy:
-                currentUser.nickname ||
-                currentUser.firstName ||
-                ''
-        });
-        if (editingPolygon) {
-            map.geoObjects.remove(editingPolygon);
-            editingPolygon = null;
-        }
-        const addBtn = document.getElementById('addBtn');
-        if (addBtn) {
-            addBtn.classList.remove('drawing');
-            addBtn.textContent = '+';
-        }
-        isDrawingMode = false;
-        const controls = document.getElementById('drawingControls');
-        if (controls) controls.remove();
-        currentParkingData = {
-            ...currentParkingData,
-            ...parking
-        };
-        parkingDataCache[currentParkingId] = {
-            ...currentParkingData,
-            _dbPath: parkingDataCache[currentParkingId]?._dbPath
-        };
-        refreshParkingMarker(currentParkingId);
-        alert('Границы обновлены');
-    } catch (err) {
-        console.error('Ошибка обновления полигона:', err);
-        alert('Ошибка: ' + (err.message || 'неизвестная ошибка'));
-        cancelDrawing();
-    }
-}
+
 // ===================== checkPolygonSize =====================
 function checkPolygonSize(coordinates) {
     if (!Array.isArray(coordinates) || coordinates.length < 3) {
@@ -1697,116 +1463,7 @@ function checkPolygonSize(coordinates) {
     return { valid: true, width: widthM, length: lengthM };
 }
     // ===================== ПАНЕЛЬ ПАРКОВКИ =====================
-function openParkingSheet(parkingId, data) {
-    const sheet = document.getElementById('parkingSheet');
-    const content = document.getElementById('sheetContent');
-    if (!sheet || !content || !data) {
-        console.error('❌ Bottom-sheet элементы не найдены');
-        return;
-    }
-    const safeParkingId = String(parkingId ?? '');
-    const addr = data.address ||
-        (
-            Number.isFinite(Number(data.lat)) &&
-            Number.isFinite(Number(data.lng))
-                ? Number(data.lat).toFixed(6) + ', ' +
-                  Number(data.lng).toFixed(6)
-                : 'Адрес не указан'
-        );
-    const totalSpots = Math.max(
-        0,
-        Math.floor(Number(data.totalSpots) || 0)
-    );
-    const occupiedSpots = Math.min(
-        totalSpots,
-        Math.max(0, Math.floor(Number(data.occupiedSpots) || 0))
-    );
-    const free = totalSpots - occupiedSpots;
-    function renderContent(distKm, driveTime) {
-        content.innerHTML = `
-            <h3>${escapeHtml(data.name || 'Без названия')}</h3>
-            <p>
-                ${window.pnIcon('mapPin', {size:16})}
-                ${escapeHtml(addr)}
-            </p>
-            ${
-                distKm !== undefined
-                    ? `
-                        <p>
-                            ${window.pnIcon('route', {size:16})}
-                            ${escapeHtml(distKm)} км от вас
-                        </p>
-                        <p>
-                            ${window.pnIcon('car', {size:16})}
-                            На авто: ${escapeHtml(driveTime)} мин
-                        </p>
-                    `
-                    : `
-                        <p>
-                            ${window.pnIcon('route', {size:16})}
-                            Расстояние неизвестно
-                        </p>
-                    `
-            }
-            <p>
-                ${window.pnIcon('parking', {size:16})}
-                Свободно: ${free} / ${totalSpots}
-            </p>
 
-            <button
-                type="button"
-                class="btn-secondary"
-                data-action="edit-parking"
-                style="margin-top:12px;"
-            >
-                ${window.pnIcon('edit', {size:16})}
-                Редактировать
-            </button>
-
-            <button
-                type="button"
-                class="btn-secondary"
-                data-action="route-parking"
-                style="margin-top:8px;"
-            >
-                ${window.pnIcon('compass', {size:16})}
-                Построить маршрут
-            </button>
-        `;
-        const editButton = content.querySelector(
-            '[data-action="edit-parking"]'
-        );
-        const routeButton = content.querySelector(
-            '[data-action="route-parking"]'
-        );
-        if (editButton) {
-            editButton.addEventListener('click', function() {
-                openOccupancyPanel(safeParkingId);
-            });
-        }
-        if (routeButton) {
-            routeButton.addEventListener('click', function() {
-                buildRouteToParking(safeParkingId);
-            });
-        }
-        sheet.classList.add('active');
-    }
-    getUserLocation()
-        .then(function(coords) {
-            const dist = getDistanceInMeters(
-                coords.lat,
-                coords.lng,
-                data.lat,
-                data.lng
-            );
-            const distKm = (dist / 1000).toFixed(1);
-            const driveTime = Math.round(dist / 500);
-            renderContent(distKm, driveTime);
-        })
-        .catch(function() {
-            renderContent();
-        });
-}
 // ===================== ЦЕНТРАЛЬНОЕ МОДАЛЬНОЕ ОКНО =====================
 window.openCenterSheet = async function(parkingId, data) {
     const sheet = document.getElementById('centerSheet');
@@ -2411,15 +2068,7 @@ async function endParkingSession(parkingId) {
         return false;
     }
 }
-function getParkingPlacesWord(number) {
-    number = Math.abs(Number(number));
-    const lastTwo = number % 100;
-    const lastOne = number % 10;
-    if (lastTwo >= 11 && lastTwo <= 19) return 'мест';
-    if (lastOne === 1) return 'место';
-    if (lastOne >= 2 && lastOne <= 4) return 'места';
-    return 'мест';
-}
+
 function closeCenterSheet() {
     const sheet = document.getElementById('centerSheet');
     if (sheet) sheet.classList.remove('active');
@@ -2452,50 +2101,7 @@ function closeParkingCardAndReturn() {
         showPanel(returnPanel);
     }
 }
-function buildRouteFromCenter() {
-    if (!currentParkingData) {
-        console.error('Маршрут: данные выбранной парковки отсутствуют');
-        return;
-    }
-    const data = currentParkingData;
-    const lat = Number(data.lat ?? data.latitude ?? data.coords?.[0]);
-    const lng = Number(data.lng ?? data.longitude ?? data.coords?.[1]);
 
-    if (!Number.isFinite(lat) || !Number.isFinite(lng)) {
-        alert('Не удалось определить координаты парковки');
-        return;
-    }
-    closeCenterSheet();
-    const openRoute = (userLat = null, userLng = null) => {
-        let url = `https://yandex.ru/maps/?rtext=~${lat},${lng}&rtt=auto`;
-
-        if (userLat !== null && userLng !== null) {
-            url = `https://yandex.ru/maps/?rtext=${userLat},${userLng}~${lat},${lng}&rtt=auto`;
-        }
-        window.open(url, '_blank');
-    };
-    if (!navigator.geolocation) {
-        openRoute();
-        return;
-    }
-    navigator.geolocation.getCurrentPosition(
-        position => {
-            openRoute(
-                position.coords.latitude,
-                position.coords.longitude
-            );
-        },
-        error => {
-            console.warn('Не удалось получить геолокацию:', error);
-            openRoute();
-        },
-        {
-            enableHighAccuracy: true,
-            timeout: 10000,
-            maximumAge: 30000
-        }
-    );
-}
 function editFromCenter() {
     if (!currentParkingId) return;
     const parkingId = currentParkingId;
@@ -3016,177 +2622,8 @@ async function saveParkingDetails() {
 window.__parkNearOccupancyRequests =
     window.__parkNearOccupancyRequests || new Set();
 
-async function changeOccupancy(delta, parkingId) {
-    if (!currentUser) {
-        showToast('Необходимо авторизоваться');
-        return;
-    }
-    const id = parkingId || currentParkingId;
-    if (!id) {
-        showToast('ID парковки не найден');
-        return;
-    }
-    const token = localStorage.getItem('parkNearSessionToken');
-    if (!token) {
-        showToast('Нет активной серверной сессии. Войдите заново.');
-        return;
-    }
-    if (delta !== 1 && delta !== -1) {
-        showToast('Недопустимое изменение занятости');
-        return;
-    }
 
-    const pendingStorageKey =
-        `parkNearPendingOccupancy:${currentUser.id}:${id}:${delta}`;
-    const inFlight = window.__parkNearOccupancyRequests;
-    if (inFlight.has(pendingStorageKey)) return;
 
-    let operationId;
-    try {
-        const savedOperation = localStorage.getItem(pendingStorageKey);
-        if (savedOperation) {
-            let pendingOperation = null;
-            try {
-                pendingOperation = JSON.parse(savedOperation);
-            } catch (parseError) {
-                // Старый формат хранил только UUID без времени создания.
-            }
-
-            const pendingAge = Number.isFinite(pendingOperation?.createdAt)
-                ? Date.now() - pendingOperation.createdAt
-                : Infinity;
-            const maxPendingAge = 29 * 24 * 60 * 60 * 1000;
-
-            if (
-                typeof pendingOperation?.id !== 'string' ||
-                !pendingOperation.id ||
-                pendingAge < 0 ||
-                pendingAge >= maxPendingAge
-            ) {
-                localStorage.removeItem(pendingStorageKey);
-                try {
-                    if (typeof window.loadAllParkings === 'function') {
-                        await window.loadAllParkings(currentCity, true);
-                    }
-                } catch (refreshError) {
-                    console.warn(
-                        'Не удалось обновить парковки после устаревшей операции:',
-                        refreshError
-                    );
-                }
-                showToast(
-                    'Старая операция больше не отправлена. Данные парковки обновлены, проверьте их и повторите действие.'
-                );
-                return;
-            }
-            operationId = pendingOperation.id;
-        }
-
-        if (!operationId) {
-            operationId = window.crypto?.randomUUID
-                ? window.crypto.randomUUID()
-                : `${Date.now().toString(36)}-${Math.random().toString(36).slice(2)}`;
-            localStorage.setItem(
-                pendingStorageKey,
-                JSON.stringify({
-                    id: operationId,
-                    createdAt: Date.now()
-                })
-            );
-        }
-    } catch (error) {
-        console.warn('Не удалось безопасно сохранить ключ операции занятости:', error);
-        showToast(
-            'Не удалось сохранить операцию в браузере. Проверьте настройки хранилища и повторите действие.'
-        );
-        return;
-    }
-
-    inFlight.add(pendingStorageKey);
-    try {
-        const response = await fetch(
-            `${window.PARKNEAR_API_URL}/api/parkings/${encodeURIComponent(id)}/occupancy`,
-            {
-                method: 'PATCH',
-                headers: {
-                    'Content-Type': 'application/json',
-                    'Authorization': `Bearer ${token}`,
-                    'Idempotency-Key': operationId
-                },
-                body: JSON.stringify({ delta })
-            }
-        );
-        const result = await response.json();
-        if (!response.ok || !result.success) {
-            throw new Error(
-                result.error || 'Не удалось изменить занятость'
-            );
-        }
-        try {
-            localStorage.removeItem(pendingStorageKey);
-        } catch (storageError) {
-            console.warn('Не удалось очистить ключ операции занятости:', storageError);
-        }
-        const updatedParking = result.parking;
-        parkingDataCache[id] = {
-            ...parkingDataCache[id],
-            ...updatedParking,
-            id
-        };
-        if (id === currentParkingId) {
-            currentParkingData = parkingDataCache[id];
-        }
-        updateOccupancyDisplay(result.occupiedSpots);
-        if (typeof refreshParkingMarker === 'function') {
-            refreshParkingMarker(id);
-        }
-        if (typeof refreshParkingClusters === 'function') {
-            refreshParkingClusters();
-        }
-        if (document.getElementById('historyList')) {
-            loadHistory(id);
-        }
-    } catch (error) {
-        console.error('Ошибка обновления занятости:', error);
-        showToast(
-            `${error.message || 'Не удалось изменить количество мест'}. Если результат запроса неясен, повторите то же действие.`
-        );
-    } finally {
-        inFlight.delete(pendingStorageKey);
-    }
-}
-async function confirmParking(parkingId) {
-    if (!currentUser) {
-        showToast('Необходимо авторизоваться');
-        return;
-    }
-    const token = localStorage.getItem('parkNearSessionToken');
-    if (!token) {
-        showToast('Нет активной серверной сессии');
-        return;
-    }
-    try {
-        const response = await fetch(
-            `${window.PARKNEAR_API_URL}/api/parkings/${encodeURIComponent(parkingId)}/confirm`,
-            {
-                method: 'POST',
-                headers: {
-                    'Authorization': `Bearer ${token}`
-                }
-            }
-        );
-        const result = await response.json();
-        if (!response.ok || !result.success) {
-            throw new Error(
-                result.error || 'Не удалось подтвердить парковку'
-            );
-        }
-        showToast('Спасибо за подтверждение!');
-    } catch (error) {
-        console.error('Ошибка подтверждения парковки:', error);
-        showToast(error.message || 'Ошибка подтверждения');
-    }
-}
 // ============================================
 // ДОМАШНИЕ АДРЕСА — POSTGRESQL
 // ============================================
@@ -3211,74 +2648,8 @@ async function saveHomeAddresses(addresses) {
     }
     return addresses;
 }
-   async function addHomeAddress() {
-    if (!currentUser) {
-        alert('Необходимо войти');
-        return;
-    }
-    try {
-        const addresses = await getHomeAddresses();
-        if (Object.keys(addresses).length >= 3) {
-            alert('Максимум 3 адреса');
-            return;
-        }
-        openAddressPicker();
-    } catch (error) {
-        console.error('Ошибка загрузки домашних адресов:', error);
-        alert('Не удалось загрузить домашние адреса');
-    }
-}
-async function centerMapOnAddress(lat, lng) {
-    if (!Number.isFinite(Number(lat)) ||
-        !Number.isFinite(Number(lng))) {
-        return;
-    }
-    lat = Number(lat);
-    lng = Number(lng);
-    showMap();
-    if (!map || typeof ymaps === 'undefined') return;
-    map.setCenter([lat, lng], 17, { duration: 500 });
-    if (window._addressPreviewMarker) {
-        map.geoObjects.remove(window._addressPreviewMarker);
-        window._addressPreviewMarker = null;
-    }
-    const marker = new ymaps.Placemark(
-        [lat, lng],
-        {
-            hintContent: 'Дом',
-            balloonContent: 'Определяем адрес...'
-        },
-        {
-            preset: 'islands#redHomeIcon',
-            draggable: false
-        }
-    );
-    window._addressPreviewMarker = marker;
-    map.geoObjects.add(marker);
-    marker.events.add('click', function() {
-        marker.balloon.open();
-    });
-    const addressData = await getAddressByCoordinates(lat, lng);
-    // Проверяем, что за время запроса не выбрали другой адрес.
-    if (window._addressPreviewMarker !== marker) return;
-    const street = String(addressData?.street || '').trim();
-    const house = String(addressData?.houseNumber || '').trim();
-    const address = [street, house].filter(Boolean).join(', ');
-    const safeAddress = escapeHtml(
-        address || addressData?.address || 'Адрес не определён'
-    );
-    marker.properties.set({
-        hintContent: safeAddress,
-        balloonContent: safeAddress
-    });
-    marker.balloon.open();
-    setTimeout(function() {
-        if (window._addressPreviewMarker === marker) {
-            map.geoObjects.remove(marker);
-            window._addressPreviewMarker = null;
-        }
-    }, 8000);
-}
+   
+
   function openAddressPicker() {
     if (!currentUser) {
         alert('Необходимо войти');
@@ -3442,46 +2813,9 @@ function setAddressPickerCoords(coords) {
         document.getElementById('labelPickerOverlay').classList.remove('active');
         pendingAddressData = null;
     }
-    async function removeHomeAddress(addressId) {
-    if (!currentUser || !addressId) return;
-    if (!confirm('Удалить адрес?')) return;
-    try {
-        const addresses = await getHomeAddresses();
-        if (!addresses[addressId]) {
-            alert('Адрес не найден');
-            return;
-        }
-        delete addresses[addressId];
-        await saveHomeAddresses(addresses);
-        showPanel('favorites');
-    } catch (error) {
-        console.error('Ошибка удаления адреса:', error);
-        alert('Ошибка: ' + error.message);
-    }
-}
+    
     // ===================== РЕДАКТОР АДРЕСА =====================
- async function openAddressEditor(addressId) {
-    if (!currentUser || !addressId) return;
-    const overlay = document.getElementById('addressEditorOverlay');
-    if (!overlay) return;
-    try {
-        const addresses = await getHomeAddresses();
-        const addr = addresses[addressId];
-        if (!addr) {
-            alert('Адрес не найден');
-            return;
-        }
-        document.getElementById('editAddrId').value = addressId;
-        document.getElementById('editAddrLabel').value = addr.label || 'Дом';
-        document.getElementById('editAddrCity').value = addr.city || '';
-        document.getElementById('editAddrStreet').value = addr.street || '';
-        document.getElementById('editAddrHouse').value = addr.houseNumber || '';
-        overlay.classList.add('active');
-    } catch (error) {
-        console.error('Ошибка загрузки адреса:', error);
-        alert('Не удалось загрузить адрес');
-    }
-}
+ 
     function closeAddressEditor() {
         document.getElementById('addressEditorOverlay').classList.remove('active');
     }
@@ -3522,31 +2856,7 @@ function setAddressPickerCoords(coords) {
         alert('Ошибка: ' + error.message);
     }
 }
-    function findParkingsNearAddress(lat, lng, addressText) {
-        if (lat && lng) {
-            nearbySearchFilter = { lat: lat, lng: lng, radius: 300 };
-            map.setCenter([lat, lng], 18, { duration: 500 });
-            showPanel('search', true);
-            return;
-        }
-        if (addressText) {
-            ymaps.geocode(addressText, { results: 1 })
-                .then(res => {
-                    const geo = res.geoObjects.get(0);
-                    if (geo) {
-                        const coords = geo.geometry.getCoordinates();
-                        nearbySearchFilter = { lat: coords[0], lng: coords[1], radius: 300 };
-                        map.setCenter(coords, 16, { duration: 500 });
-                        showPanel('search', true);
-                    } else {
-                        alert('Не удалось определить координаты по адресу');
-                    }
-                })
-                .catch(() => alert('Не удалось определить координаты по адресу'));
-        } else {
-            alert('Не удалось определить координаты для поиска');
-        }
-    }
+    
 
     // ===================== ПОИСК =====================
     function searchNearMe() {
@@ -3903,32 +3213,7 @@ function getCityCoordinates(city) {
     return coordsMap[city] || null;
 }
 
-function createMarkersAndCluster(parkings) {
-    // Удаляем старый кластер
-    if (clustererInstance) {
-        mapInstance.geoObjects.remove(clustererInstance);
-        clustererInstance = null;
-    }
 
-    // Создаём метки
-    const newPlacemarks = parkings.map(parking => {
-        const coords = [parking.latitude, parking.longitude];
-        return new ymaps.Placemark(coords, {
-            balloonContent: `<b>${parking.name}</b><br>${parking.address}`
-        });
-    });
-
-    // Создаём кластер
-    clustererInstance = new ymaps.Clusterer({
-        clusterDisableClickZoom: false,
-        clusterOpenBalloonOnClick: true,
-        gridSize: 32,
-        minClusterSize: 3
-    });
-    clustererInstance.add(newPlacemarks);
-    mapInstance.geoObjects.add(clustererInstance);
-    placemarks = newPlacemarks; // сохраняем для очистки
-}
     function updateCityDisplay() {
     const cityName = currentCity || userCityPrefs.city || mapCity?.city || 'Не указан';
     const displayEl = document.getElementById('cityDisplayName');
@@ -3947,9 +3232,7 @@ if (document.readyState === 'loading') {
 } else {
     restoreCityDisplay();
 }
-    function changeSearchCity() {
-        openCityPicker();
-    }
+    
 
     function updateRadiusLabel() {
         const slider = document.getElementById('radiusSlider');
@@ -3977,20 +3260,7 @@ if (document.readyState === 'loading') {
         filterParkings();
     }
 
-    function updateCitySelect() {
-        const region = document.getElementById('regionSelect').value;
-        const citySelect = document.getElementById('citySelect');
-        citySelect.innerHTML = '<option value="">Все города</option>';
-        if (region && regionsData[region]) {
-            regionsData[region].forEach(city => {
-                const opt = document.createElement('option');
-                opt.value = city;
-                opt.textContent = city;
-                citySelect.appendChild(opt);
-            });
-        }
-        filterParkings();
-    }
+    
     function filterParkings() {
     var searchInput = document.getElementById('searchInput');
     var query = searchInput ? searchInput.value.trim().toLowerCase() : '';
@@ -4271,55 +3541,7 @@ function focusMap(lat, lng, parkingId) {
         }
     }, 350);
 }
-    function highlightAndShowParking(parkingId) {
-        const data = parkingDataCache[parkingId];
-        if (!data) return;
-        const marker = mapMarkers[parkingId];
-        if (marker && marker.geometry) {
-            let bounds;
-            if (marker.geometry.getType() === 'Polygon' && data.coordinates && data.coordinates.length > 0) {
-                const coords = data.coordinates;
-                let minLat = coords[0][0],
-                    maxLat = coords[0][0],
-                    minLng = coords[0][1],
-                    maxLng = coords[0][1];
-                coords.forEach(c => { if (c[0] < minLat) minLat = c[0]; if (c[0] > maxLat) maxLat = c[0]; if (c[
-                        1] < minLng) minLng = c[1]; if (c[1] > maxLng) maxLng = c[1]; });
-                bounds = [
-                    [minLat, minLng],
-                    [maxLat, maxLng]
-                ];
-            } else {
-                bounds = [
-                    [data.lat - 0.001, data.lng - 0.001],
-                    [data.lat + 0.001, data.lng + 0.001]
-                ];
-            }
-            map.setBounds(bounds, { duration: 300 }).then(() => {
-                if (map.getZoom() > 17) map.setZoom(17);
-            });
-        }
-        if (marker) {
-            const origFillColor = marker.options.get('fillColor');
-            const origStrokeColor = marker.options.get('strokeColor');
-            marker.options.set({ fillColor: '#2B757466', strokeColor: '#2B7574' });
-            let opacity = 0.3;
-            let direction = 1;
-            const interval = setInterval(() => {
-                opacity += direction * 0.1;
-                if (opacity >= 1) { opacity = 1;
-                    direction = -1; }
-                if (opacity <= 0.3) { opacity = 0.3;
-                    direction = 1; }
-                marker.options.set({ fillColor: `rgba(43,117,116,${opacity.toFixed(1)})` });
-            }, 150);
-            setTimeout(() => {
-                clearInterval(interval);
-                marker.options.set({ fillColor: origFillColor, strokeColor: origStrokeColor });
-            }, 3000);
-        }
-        showMap();
-    }
+    
 // ===================== ФИЛЬТР И ГРУППИРОВКА ПАРКОВОК =====================
 
 function normalizeCity(value) {
@@ -4351,11 +3573,7 @@ function getParkingStreet(parking) {
            parking?.addressStreet ||
            '';
 }
-function getParkingHouse(parking) {
-    return parking?.houseNumber ||
-           parking?.house ||
-           '';
-}
+
 function filterParkingsByCurrentCity(parkings) {
     const list = Array.isArray(parkings)
         ? parkings
@@ -4399,80 +3617,9 @@ function groupParkingsByNameAndStreet(parkings) {
     return Array.from(groups.values());
 }
 // ---- Вспомогательные функции для настроек инлайн ----
-function updateCitySelectInSettingsInline() {
-    var regionSelect = document.getElementById('settingsRegionInline');
-    var region = regionSelect ? regionSelect.value : '';
-    var citySelect = document.getElementById('settingsCityInline');
-    if (!citySelect) return;
-    citySelect.innerHTML = '<option value="">Выберите город</option>';
-    if (region && regionsData[region]) {
-        regionsData[region].forEach(function(city) {
-            var opt = document.createElement('option');
-            opt.value = city;
-            opt.textContent = city;
-            if (city === userCityPrefs.city) opt.selected = true;
-            citySelect.appendChild(opt);
-        });
-    }
-}
-async function saveCityFromSettingsInline() {
-    if (!currentUser) return;
-    const regionSelect = document.getElementById('settingsRegionInline');
-    const citySelect = document.getElementById('settingsCityInline');
-    const region = regionSelect ? regionSelect.value : '';
-    const city = citySelect ? citySelect.value : '';
-    if (!region || !city) return;
-    try {
-        await requestUserProfile('PATCH', {
-            cityPreferences: { region, city }
-        });
-        userCityPrefs = { region, city };
-        currentCity = city;
-        mapCity = null;
-        localStorage.setItem(
-            'parknear_city',
-            JSON.stringify({ region, city })
-        );
-        localStorage.setItem('selectedCity', city);
-        const result = await ymaps.geocode(city, { results: 1 });
-        const geo = result.geoObjects.get(0);
-        if (geo) {
-            const coords = geo.geometry.getCoordinates();
-            cityCoords = {
-                lat: coords[0],
-                lng: coords[1]
-            };
-            localStorage.setItem(
-                'parknear_city_coords',
-                JSON.stringify(cityCoords)
-            );
-            if (map) {
-                map.setCenter(coords, 12, { duration: 500 });
-            }
-        }
-        updateCityDisplay();
-        loadAllParkings(city);
-    } catch (err) {
-        alert('Ошибка сохранения города: ' + err.message);
-    }
-}
-    function updateCitySelectInSettings() {
-        const region = document.getElementById('settingsRegion')?.value;
-        const citySelect = document.getElementById('settingsCity');
-        if (!citySelect) return;
 
-        citySelect.innerHTML = '<option value="">Выберите город</option>';
 
-        if (region && regionsData[region]) {
-            regionsData[region].forEach(city => {
-                const opt = document.createElement('option');
-                opt.value = city;
-                opt.textContent = city;
-                if (city === userCityPrefs.city) opt.selected = true;
-                citySelect.appendChild(opt);
-            });
-        }
-    }
+    
 async function loadUserData(type, content) {
     if (!currentUser || !content) return;
 
@@ -4703,14 +3850,7 @@ function showPanel(type, keepFilter = false) {
         highlightedParkings = {};
     }
     // ===================== АУТЕНТИФИКАЦИЯ =====================
-function getGuestId() {
-    let guestId = localStorage.getItem('parknear_guest_id');
-    if (!guestId) {
-        guestId = 'guest_' + Date.now() + '_' + Math.random().toString(36).substr(2, 9);
-        localStorage.setItem('parknear_guest_id', guestId);
-    }
-    return guestId;
-}   
+   
 async function continueAsGuest() {
     const guestButton = document.querySelector('.guest-btn');
     if (guestButton) {
