@@ -4270,11 +4270,52 @@ app.patch('/api/parkings/:id/occupancy', requireAuth, requireRegisteredUser, occ
             error: 'Допустимо изменить занятость только на одно место'
         });
     }
-       let client;
+    const operationId = String(req.get('Idempotency-Key') || '').trim();
+    if (operationId.length > 128) {
+        return res.status(400).json({
+            success: false,
+            error: 'Некорректный идентификатор операции'
+        });
+    }
+    const userId = String(req.authUser.id);
+    const operationType =
+        `parking_occupancy:${String(req.params.id)}:${delta}`;
+    let client;
 
     try {
         client = await pool.connect();
         await client.query('BEGIN');
+
+        if (operationId) {
+            await client.query(
+                'SELECT pg_advisory_xact_lock(hashtext($1))',
+                [`${userId}:${operationId}`]
+            );
+            const previousOperation = await client.query(
+                `SELECT operation_type, response
+                 FROM processed_operations
+                 WHERE user_id = $1 AND operation_id = $2`,
+                [userId, operationId]
+            );
+            if (previousOperation.rowCount > 0) {
+                const previous = previousOperation.rows[0];
+                await client.query('COMMIT');
+                if (previous.operation_type !== operationType) {
+                    return res.status(409).json({
+                        success: false,
+                        error: 'Идентификатор уже использован для другой операции'
+                    });
+                }
+                const savedResponse = previous.response || {};
+                return res
+                    .status(savedResponse.statusCode || 200)
+                    .json(savedResponse.body || {
+                        success: false,
+                        error: 'Не удалось восстановить результат операции'
+                    });
+            }
+        }
+
         const result = await client.query(
             'SELECT data FROM parkings WHERE id = $1 FOR UPDATE',
             [req.params.id]
@@ -4375,20 +4416,37 @@ const updatedParking = {
             [req.params.id, JSON.stringify(updatedParking)]
         );
 
-        await client.query('COMMIT');
-
         const responseParking = { ...updatedParking };
         delete responseParking.history;
-
-        return res.json({
+        const responseBody = {
             success: true,
             previousOccupied,
             occupiedSpots: newOccupied,
             parking: {
-            ...responseParking,
-            id: req.params.id
-    }
-});
+                ...responseParking,
+                id: req.params.id
+            }
+        };
+
+        if (operationId) {
+            await client.query(
+                `INSERT INTO processed_operations
+                 (user_id, operation_id, operation_type, response)
+                 VALUES ($1, $2, $3, $4::jsonb)`,
+                [
+                    userId,
+                    operationId,
+                    operationType,
+                    JSON.stringify({
+                        statusCode: 200,
+                        body: responseBody
+                    })
+                ]
+            );
+        }
+
+        await client.query('COMMIT');
+        return res.json(responseBody);
     } catch (error) {
         if (client) {
             try {
