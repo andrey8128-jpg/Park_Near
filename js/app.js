@@ -3043,16 +3043,63 @@ async function changeOccupancy(delta, parkingId) {
 
     let operationId;
     try {
-        operationId = localStorage.getItem(pendingStorageKey);
+        const savedOperation = localStorage.getItem(pendingStorageKey);
+        if (savedOperation) {
+            let pendingOperation = null;
+            try {
+                pendingOperation = JSON.parse(savedOperation);
+            } catch (parseError) {
+                // Старый формат хранил только UUID без времени создания.
+            }
+
+            const pendingAge = Number.isFinite(pendingOperation?.createdAt)
+                ? Date.now() - pendingOperation.createdAt
+                : Infinity;
+            const maxPendingAge = 29 * 24 * 60 * 60 * 1000;
+
+            if (
+                typeof pendingOperation?.id !== 'string' ||
+                !pendingOperation.id ||
+                pendingAge < 0 ||
+                pendingAge >= maxPendingAge
+            ) {
+                localStorage.removeItem(pendingStorageKey);
+                try {
+                    if (typeof window.loadAllParkings === 'function') {
+                        await window.loadAllParkings(currentCity, true);
+                    }
+                } catch (refreshError) {
+                    console.warn(
+                        'Не удалось обновить парковки после устаревшей операции:',
+                        refreshError
+                    );
+                }
+                showToast(
+                    'Старая операция больше не отправлена. Данные парковки обновлены, проверьте их и повторите действие.'
+                );
+                return;
+            }
+            operationId = pendingOperation.id;
+        }
+
         if (!operationId) {
             operationId = window.crypto?.randomUUID
                 ? window.crypto.randomUUID()
                 : `${Date.now().toString(36)}-${Math.random().toString(36).slice(2)}`;
-            localStorage.setItem(pendingStorageKey, operationId);
+            localStorage.setItem(
+                pendingStorageKey,
+                JSON.stringify({
+                    id: operationId,
+                    createdAt: Date.now()
+                })
+            );
         }
     } catch (error) {
-        console.warn('Не удалось сохранить ключ операции занятости:', error);
-        operationId = `${Date.now().toString(36)}-${Math.random().toString(36).slice(2)}`;
+        console.warn('Не удалось безопасно сохранить ключ операции занятости:', error);
+        showToast(
+            'Не удалось сохранить операцию в браузере. Проверьте настройки хранилища и повторите действие.'
+        );
+        return;
     }
 
     inFlight.add(pendingStorageKey);

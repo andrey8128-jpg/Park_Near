@@ -342,6 +342,25 @@ async function initializeDatabase() {
             client.release();
         }
     }
+
+    // Строим индекс конкурентно, чтобы не блокировать INSERT/UPDATE/DELETE
+    // в processed_operations на время создания индекса.
+    const indexClient = await pool.connect();
+    try {
+        await indexClient.query('SELECT pg_advisory_lock(72419033)');
+        await indexClient.query(
+            `CREATE INDEX CONCURRENTLY IF NOT EXISTS
+                idx_processed_operations_occupancy_created
+             ON processed_operations (created_at, user_id, operation_id)
+             WHERE operation_type LIKE 'parking_occupancy:%'`
+        );
+    } finally {
+        try {
+            await indexClient.query('SELECT pg_advisory_unlock(72419033)');
+        } finally {
+            indexClient.release();
+        }
+    }
 }
 const app = express();
 app.set('trust proxy', 1);
@@ -4644,6 +4663,60 @@ async function cleanupExpiredParkingChanges() {
         client.release();
     }
 }
+// Очистка ключей идемпотентности операций занятости старше 30 дней.
+// За один запуск удаляется только один небольшой пакет.
+const PROCESSED_OPERATIONS_RETENTION_DAYS = 30;
+const PROCESSED_OPERATIONS_CLEANUP_BATCH_SIZE = 1000;
+async function cleanupExpiredOccupancyOperations() {
+    const client = await pool.connect();
+    try {
+        await client.query('BEGIN');
+        const lockResult = await client.query(
+            'SELECT pg_try_advisory_xact_lock(72419032) AS locked'
+        );
+        if (!lockResult.rows[0]?.locked) {
+            await client.query('COMMIT');
+            return 0;
+        }
+        const result = await client.query(
+            `WITH expired AS (
+                SELECT user_id, operation_id
+                FROM processed_operations
+                WHERE operation_type LIKE 'parking_occupancy:%'
+                  AND created_at < NOW() - ($1::integer * INTERVAL '1 day')
+                ORDER BY created_at, user_id, operation_id
+                LIMIT $2
+                FOR UPDATE SKIP LOCKED
+            )
+            DELETE FROM processed_operations AS operations
+            USING expired
+            WHERE operations.user_id = expired.user_id
+              AND operations.operation_id = expired.operation_id`,
+            [
+                PROCESSED_OPERATIONS_RETENTION_DAYS,
+                PROCESSED_OPERATIONS_CLEANUP_BATCH_SIZE
+            ]
+        );
+        await client.query('COMMIT');
+        if (result.rowCount > 0) {
+            console.log(
+                'Удалено устаревших ключей операций занятости:',
+                result.rowCount
+            );
+        }
+        return result.rowCount;
+    } catch (error) {
+        try { await client.query('ROLLBACK'); } catch (rollbackError) {
+            console.error(
+                'Ошибка отката очистки операций занятости:',
+                rollbackError.message
+            );
+        }
+        throw error;
+    } finally {
+        client.release();
+    }
+}
 // ============================================
 // ОЧИСТКА УСТАРЕВШИХ ЗАПИСЕЙ RATE LIMITS
 // ============================================
@@ -4677,6 +4750,7 @@ async function startServer() {
 await cleanupExpiredRateLimits();
 await cleanupExpiredParkingHistory();
 await cleanupExpiredParkingChanges();
+await cleanupExpiredOccupancyOperations();
 
 // Очистка лимитов каждые 6 часов
 const rateLimitCleanupTimer = setInterval(() => {
@@ -4705,6 +4779,16 @@ const parkingChangesCleanupTimer = setInterval(() => {
 
 parkingChangesCleanupTimer.unref();
 
+// Очистка ключей идемпотентности занятости каждый час.
+// Один запуск удаляет не более 1000 записей.
+const processedOperationsCleanupTimer = setInterval(() => {
+    cleanupExpiredOccupancyOperations().catch(error => {
+        console.error('Ошибка очистки операций занятости:', error.message);
+    });
+}, 60 * 60 * 1000);
+
+processedOperationsCleanupTimer.unref();
+
 app.listen(PORT, '0.0.0.0', () => {
             console.log(
                 `Park Near API запущен на порту ${PORT}`
@@ -4726,5 +4810,6 @@ if (require.main === module) {
 module.exports = {
     app,
     initializeDatabase,
+    cleanupExpiredOccupancyOperations,
     pool
 };

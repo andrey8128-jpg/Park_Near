@@ -5,7 +5,12 @@ const crypto = require('node:crypto');
 process.env.NODE_ENV = 'test';
 process.env.PARKNEAR_MODERATOR_USER_ID = 'integration-moderator';
 
-const { app, initializeDatabase, pool } = require('../app');
+const {
+    app,
+    initializeDatabase,
+    cleanupExpiredOccupancyOperations,
+    pool
+} = require('../app');
 
 const validCoordinates = [
     [52.52000, 13.40500],
@@ -667,3 +672,68 @@ test('failed session completion rolls back session, occupancy, history and user 
     );
     assert.equal(completed.rows[0].data.stats.parkingSessionsCompleted, 1);
 });
+
+test('occupancy idempotency cleanup deletes one expired batch and preserves other operations', async () => {
+    const user = await createUser();
+    await pool.query(
+        `INSERT INTO processed_operations
+            (user_id, operation_id, operation_type, response, created_at)
+         SELECT $1,
+                'expired-occupancy-' || sequence_number,
+                'parking_occupancy:test:1',
+                '{"statusCode":200,"body":{"success":true}}'::jsonb,
+                NOW() - INTERVAL '31 days'
+         FROM generate_series(1, 1001) AS sequence_number`,
+        [user.id]
+    );
+    await pool.query(
+        `INSERT INTO processed_operations
+            (user_id, operation_id, operation_type, response, created_at)
+         VALUES
+            ($1, 'recent-occupancy', 'parking_occupancy:test:1',
+             '{"statusCode":200,"body":{"success":true}}'::jsonb,
+             NOW() - INTERVAL '1 day'),
+            ($1, 'old-create-parking', 'create_parking',
+             '{"statusCode":201,"body":{"success":true}}'::jsonb,
+             NOW() - INTERVAL '31 days')`,
+        [user.id]
+    );
+
+    const firstBatch = await cleanupExpiredOccupancyOperations();
+    assert.equal(firstBatch, 1000);
+
+    const afterFirstBatch = await pool.query(
+        `SELECT operation_id, operation_type
+         FROM processed_operations
+         WHERE user_id = $1`,
+        [user.id]
+    );
+    assert.equal(
+        afterFirstBatch.rows.filter(
+            row => row.operation_id.startsWith('expired-occupancy-')
+        ).length,
+        1
+    );
+    assert.ok(afterFirstBatch.rows.some(
+        row => row.operation_id === 'recent-occupancy'
+    ));
+    assert.ok(afterFirstBatch.rows.some(
+        row => row.operation_id === 'old-create-parking'
+    ));
+
+    const secondBatch = await cleanupExpiredOccupancyOperations();
+    assert.equal(secondBatch, 1);
+
+    const remaining = await pool.query(
+        `SELECT operation_id
+         FROM processed_operations
+         WHERE user_id = $1
+         ORDER BY operation_id`,
+        [user.id]
+    );
+    assert.deepEqual(
+        remaining.rows.map(row => row.operation_id).sort(),
+        ['old-create-parking', 'recent-occupancy']
+    );
+});
+
