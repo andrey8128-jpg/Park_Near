@@ -39,63 +39,7 @@ function buildRouteToParking(parkingId) {
     // Закрываем карточку после открытия маршрута.
     closeCenterSheet();
 }
-    function buildAndShowRoute() {
-        if (currentRoute) {
-            map.geoObjects.remove(currentRoute);
-            currentRoute = null;
-        }
-        if (!routeStartCoords || !routeEndCoords) {
-            alert('Не удалось определить точки маршрута');
-            return;
-        }
-        const mode = document.getElementById('routeTypeSelect')?.value || 'auto';
-        try {
-            // Создаем маршрут Яндекс.Карт
-            currentRoute = new ymaps.multiRouter.MultiRoute({
-                referencePoints: [routeStartCoords, routeEndCoords],
-                params: {
-                    routingMode: mode === 'walking' ? 'pedestrian' : 'auto',
-                    avoidTrafficJams: true
-                }
-            }, {
-                boundsAutoApply: true,
-                wayPointVisible: true
-            });
-            // Подписываемся на успешное построение маршрута
-            currentRoute.model.events.add('requestsuccess', function () {
-                const activeRoute = currentRoute.getActiveRoute();
-                if (activeRoute) {
-                    const distance = activeRoute.properties.get("distance").text;
-                    const duration = activeRoute.properties.get("duration").text;
-
-                    const infoEl = document.getElementById('routeInfo');
-                    if (infoEl) {
-                        infoEl.innerHTML = `
-                            <div class="route-summary">
-                                📍 До объекта: <strong>${distance}</strong> (${duration})
-                            </div>
-                        `;
-                    }
-                }
-            });
-            // Обработка ошибки построения
-            currentRoute.model.events.add('requestfail', function (event) {
-                console.error('Ошибка построения маршрута:', event.get('error'));
-                const infoEl = document.getElementById('routeInfo');
-                if (infoEl) {
-                    infoEl.innerHTML = '<div class="route-error">Не удалось проложить маршрут.</div>';
-                }
-            });
-            map.geoObjects.add(currentRoute);
-            // Показываем плашку маршрута, если она есть в DOM
-            const routePanel = document.getElementById('routePanel');
-            if (routePanel) routePanel.classList.add('active');
-
-        } catch (e) {
-            console.error('Ошибка при вызове MultiRoute:', e);
-            alert('Не удалось построить маршрут');
-        }
-    }
+    
     function updateRouteInfoFromMultiRoute(route) {
         route.model.events.add('update', function() {
             var activeRoute = route.getActiveRoute();
@@ -145,78 +89,7 @@ function buildRouteToParking(parkingId) {
         `;
         });
     }
-   function showDirectLine() {
-    if (!routeStartCoords || !routeEndCoords) return;
-
-    if (currentRoute) {
-        map.geoObjects.remove(currentRoute);
-        currentRoute = null;
-    }
-    const free = routeParkingData.totalSpots - routeParkingData.occupiedSpots;
-    currentRoute = new ymaps.multiRouter.MultiRoute({
-        referencePoints: [routeStartCoords, routeEndCoords],
-        params: {
-            routingMode: 'auto',
-            avoidTrafficJams: true
-        }
-    }, {
-        boundsAutoApply: true,
-        routeStrokeColor: '#2B7574',
-        routeStrokeWidth: 5,
-        routeActiveStrokeColor: '#2B7574',
-        routeActiveStrokeWidth: 5,
-        wayPointVisible: false
-    });
-    map.geoObjects.add(currentRoute);
-    currentRoute.model.events.add('requestsuccess', function() {
-        const activeRoute = currentRoute.getActiveRoute();
-        if (!activeRoute) return;
-        const distance = activeRoute.properties.get('distance');
-        const duration = activeRoute.properties.get('duration');
-        document.getElementById('routeInfo').innerHTML = `
-    <div>
-        ${window.pnIcon('car', {size:20})}
-        До парковки
-    </div>
-
-    <div>
-        ${window.pnIcon('mapPin', {size:16})}
-        ${distance.text}
-    </div>
-
-    <div>
-        ${window.pnIcon('clock', {size:16})}
-        ${duration.text}
-    </div>
-
-    <div>
-        ${window.pnIcon('parking', {size:16})}
-        Свободных мест: ${free}
-    </div>
-
-    <div>
-        ${window.pnIcon('refresh', {size:15})}
-        Обновлено: ${formatDateTime(routeParkingData.timestamp)}
-    </div>
-`;
-        document.getElementById('routeCard').classList.add('active');
-    });
-    currentRoute.model.events.add('requestfail', function() {
-        document.getElementById('routeInfo').innerHTML = `
-    <div>
-        ${window.pnIcon('alert', {size:18})}
-        Не удалось построить маршрут
-    </div>
-
-    <div>Проверьте подключение к интернету</div>
-
-    <div>
-        ${window.pnIcon('parking', {size:16})}
-        Свободных мест: ${free}
-    </div>
-`;
-    });
-}
+   
 function startNavigation() {
     if (!routeEndCoords) {
         alert('Сначала постройте маршрут');
