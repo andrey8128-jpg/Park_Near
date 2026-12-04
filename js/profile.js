@@ -1575,12 +1575,7 @@ async function moderateParkingRequest(moderationId, action) {
         alert(error.message || 'Ошибка обработки заявки.');
     }
 }
-function getHomeParkings() {
-    const parkings = Object.values(parkingDataCache || {});
-    const cityParkings =
-        filterParkingsByCurrentCity(parkings);
-    return groupParkingsByNameAndStreet(cityParkings);
-}
+
 // Сброс флага старой системы
 window._favoritesLoaded = false;
 window._favoritesLoading = false;

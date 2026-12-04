@@ -658,15 +658,7 @@ async function deleteParking(parkingId) {
         showToast(error.message || 'Не удалось удалить парковку');
     }
 }
-function cleanParkingPathPart(value, fallback) {
-    const cleaned = String(value || '')
-        .trim()
-        .replace(/[.#$\/\[\]]/g, '')
-        .replace(/\s+/g, '_')
-        .replace(/_+/g, '_')
-        .replace(/^_|_$/g, '');
-    return cleaned || fallback;
-}
+
 async function submitParkingWithPolygon() {
     const streetType = document.getElementById('parkStreetType')?.value?.trim() || '';
     const streetName = document.getElementById('parkStreetName')?.value?.trim() || '';

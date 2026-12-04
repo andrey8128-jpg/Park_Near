@@ -172,60 +172,7 @@ function renderSettingsInline() {
         syncThemeToggles();
 }
 
-async function saveCityFromSettings() {
-    if (!currentUser) return;
 
-    const region = document.getElementById('settingsRegion')?.value || '';
-    const city = document.getElementById('settingsCity')?.value || '';
-
-    if (!region || !city) return;
-
-    try {
-        await requestUserProfile('PATCH', {
-            cityPreferences: { region, city }
-        });
-
-        userCityPrefs = { region, city };
-        currentCity = city;
-        mapCity = null;
-
-        localStorage.setItem(
-            'parknear_city',
-            JSON.stringify({ region, city })
-        );
-
-        localStorage.setItem('selectedCity', city);
-
-        ymaps.geocode(city, { results: 1 })
-            .then(result => {
-                const geo = result.geoObjects.get(0);
-                if (!geo) return;
-                const coords = geo.geometry.getCoordinates();
-                cityCoords = {
-                    lat: coords[0],
-                    lng: coords[1]
-                };
-                localStorage.setItem(
-                    'parknear_city_coords',
-                    JSON.stringify(cityCoords)
-                );
-                if (map) {
-                    map.setCenter(coords, 12, { duration: 500 });
-                }
-            })
-            .catch(error => {
-                console.warn('Не удалось определить координаты города:', error);
-            });
-        updateCityDisplay();
-        if (typeof window.loadAllParkings === 'function') {
-            await window.loadAllParkings(city, true);
-        }
-        console.log('Город сохранён в PostgreSQL:', city);
-    } catch (error) {
-        console.error('Ошибка сохранения города:', error);
-        alert('Не удалось сохранить город: ' + error.message);
-    }
-}
 async function saveNickname(newNickname) {
     if (!currentUser) return;
     const nick = String(
@@ -340,26 +287,4 @@ async function removeCar() {
     }
     return defaults;
 }
-async function saveParkingSettings(settings) {
-    if (!settings || typeof settings !== 'object') return;
-    try {
-        if (currentUser) {
-            await requestUserProfile('PATCH', {
-                parkingSettings: settings
-            });
-            currentUser.parkingSettings = settings;
-            localStorage.setItem(
-                'parkingSettings',
-                JSON.stringify(settings)
-            );
-        } else {
-            localStorage.setItem(
-                'parkingSettings',
-                JSON.stringify(settings)
-            );
-        }
-    } catch (error) {
-        console.error('Ошибка сохранения настроек парковки:', error);
-        alert('Не удалось сохранить настройки: ' + error.message);
-    }
-}
+

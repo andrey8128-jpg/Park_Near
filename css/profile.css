@@ -2005,3 +2005,15 @@
         font-size: 10px;
     }
 }
+
+
+/* Полный список записей личной истории профиля */
+#historyFullList {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+    max-height: 180px;
+    overflow-y: auto;
+    padding-right: 4px;
+    -webkit-overflow-scrolling: touch;
+}
