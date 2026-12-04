@@ -278,9 +278,8 @@ function resizeParkNearMap() {
         window.matchMedia?.('(display-mode: standalone)').matches ||
         window.navigator.standalone === true;
 
-    // В обычном Safari visualViewport корректно учитывает панели браузера.
-    // В iOS fullscreen PWA innerHeight может исключать верхнюю safe area.
-    // screen.height отражает полную высоту экрана; используем её только в установленном приложении.
+    // В Safari учитываем видимую область браузера, в установленной PWA — высоту окна приложения.
+    // screen.height не является CSS viewport и не подходит для расчёта геометрии DOM.
     const viewportHeight = isStandalonePwa
         ? window.innerHeight
         : (window.visualViewport?.height || window.innerHeight);
