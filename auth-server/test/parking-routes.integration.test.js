@@ -581,6 +581,11 @@ test('failed session completion rolls back session, occupancy, history and user 
     });
     assert.equal(startResponse.status, 200);
 
+    const changesBeforeFailure = await pool.query(
+        'SELECT COUNT(*)::int AS count FROM parking_changes WHERE parking_id = $1',
+        [parking.id]
+    );
+
     await pool.query(`
         CREATE OR REPLACE FUNCTION integration_fail_user_update()
         RETURNS trigger AS $$
@@ -623,6 +628,15 @@ test('failed session completion rolls back session, occupancy, history and user 
                 entry => entry.action === 'freed'
             ).length,
             0
+        );
+
+        const changesAfterFailure = await pool.query(
+            'SELECT COUNT(*)::int AS count FROM parking_changes WHERE parking_id = $1',
+            [parking.id]
+        );
+        assert.equal(
+            changesAfterFailure.rows[0].count,
+            changesBeforeFailure.rows[0].count
         );
 
         const storedUser = await pool.query(
