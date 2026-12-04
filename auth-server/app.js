@@ -254,7 +254,7 @@ async function initializeDatabase() {
         `,
         `
         CREATE INDEX IF NOT EXISTS idx_processed_operations_occupancy_created
-        ON processed_operations (created_at)
+        ON processed_operations (created_at, user_id, operation_id)
         WHERE operation_type LIKE 'parking_occupancy:%'
         `,
         `
