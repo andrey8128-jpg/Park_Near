@@ -253,11 +253,6 @@ async function initializeDatabase() {
         )
         `,
         `
-        CREATE INDEX IF NOT EXISTS idx_processed_operations_occupancy_created
-        ON processed_operations (created_at, user_id, operation_id)
-        WHERE operation_type LIKE 'parking_occupancy:%'
-        `,
-        `
         CREATE TABLE IF NOT EXISTS parking_sessions (
             id TEXT PRIMARY KEY,
             data JSONB NOT NULL DEFAULT '{}'::jsonb,
@@ -345,6 +340,25 @@ async function initializeDatabase() {
         } finally {
         if (client) {
             client.release();
+        }
+    }
+
+    // Строим индекс конкурентно, чтобы не блокировать INSERT/UPDATE/DELETE
+    // в processed_operations на время создания индекса.
+    const indexClient = await pool.connect();
+    try {
+        await indexClient.query('SELECT pg_advisory_lock(72419033)');
+        await indexClient.query(
+            `CREATE INDEX CONCURRENTLY IF NOT EXISTS
+                idx_processed_operations_occupancy_created
+             ON processed_operations (created_at, user_id, operation_id)
+             WHERE operation_type LIKE 'parking_occupancy:%'`
+        );
+    } finally {
+        try {
+            await indexClient.query('SELECT pg_advisory_unlock(72419033)');
+        } finally {
+            indexClient.release();
         }
     }
 }
