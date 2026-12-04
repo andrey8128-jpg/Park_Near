@@ -150,8 +150,106 @@ map = new ymaps.Map("map", {
 });
 console.log('✅ Карта инициализирована');
 
+/* ===== ВРЕМЕННАЯ ДИАГНОСТИКА IOS VIEWPORT ===== */
+function initParkNearViewportDiagnostics() {
+    const params = new URLSearchParams(window.location.search);
+    try {
+        if (params.get('debugViewport') === '1') {
+            localStorage.setItem('pnDebugViewport', '1');
+        } else if (params.get('debugViewport') === '0') {
+            localStorage.removeItem('pnDebugViewport');
+        }
+    } catch (error) {
+        console.warn('Park Near: не удалось прочитать настройки диагностики', error);
+    }
+
+    let enabled = false;
+    try {
+        enabled = localStorage.getItem('pnDebugViewport') === '1';
+    } catch (error) {
+        // Диагностика остаётся доступной через параметр URL в рамках текущей загрузки.
+        enabled = params.get('debugViewport') === '1';
+    }
+    if (!enabled || document.getElementById('pnViewportDiagnostics')) return;
+
+    const panel = document.createElement('pre');
+    panel.id = 'pnViewportDiagnostics';
+    panel.style.cssText = [
+        'position:fixed',
+        'top:env(safe-area-inset-top, 0px)',
+        'left:8px',
+        'right:8px',
+        'z-index:10000',
+        'max-height:42vh',
+        'overflow:auto',
+        'margin:0',
+        'padding:10px',
+        'border:1px solid #5eead4',
+        'border-radius:10px',
+        'background:rgba(3, 12, 20, .94)',
+        'color:#e6fff8',
+        'font:11px/1.45 ui-monospace, SFMono-Regular, Menlo, monospace',
+        'white-space:pre-wrap',
+        'overflow-wrap:anywhere',
+        'pointer-events:none'
+    ].join(';');
+
+    const safeAreaProbe = document.createElement('div');
+    safeAreaProbe.id = 'pnViewportSafeAreaProbe';
+    safeAreaProbe.style.cssText =
+        'position:fixed;visibility:hidden;pointer-events:none;' +
+        'padding-bottom:env(safe-area-inset-bottom, 0px);';
+    document.body.appendChild(panel);
+    document.body.appendChild(safeAreaProbe);
+
+    function update() {
+        const mapElement = document.getElementById('map');
+        const mapRect = mapElement ? mapElement.getBoundingClientRect() : null;
+        const bodyRect = document.body.getBoundingClientRect();
+        const root = document.documentElement;
+        const safeBottom = parseFloat(getComputedStyle(safeAreaProbe).paddingBottom) || 0;
+        const modes = ['fullscreen', 'standalone', 'minimal-ui', 'browser']
+            .map(mode => mode + ':' + (window.matchMedia('(display-mode: ' + mode + ')').matches ? 'yes' : 'no'))
+            .join(' | ');
+        const values = {
+            'display modes': modes,
+            'navigator.standalone': String(window.navigator.standalone),
+            'innerHeight': window.innerHeight,
+            'visualViewport.height': window.visualViewport ? Math.round(window.visualViewport.height * 10) / 10 : 'n/a',
+            'visualViewport.offsetTop': window.visualViewport ? window.visualViewport.offsetTop : 'n/a',
+            'screen.height': window.screen.height,
+            'screen.availHeight': window.screen.availHeight,
+            'documentElement.clientHeight': root.clientHeight,
+            'body.height': Math.round(bodyRect.height),
+            'map.height': mapRect ? Math.round(mapRect.height) : 'map not found',
+            'map.bottom': mapRect ? Math.round(mapRect.bottom) : 'n/a',
+            'window.innerHeight - map.bottom': mapRect ? Math.round(window.innerHeight - mapRect.bottom) : 'n/a',
+            'safe-area-inset-bottom': safeBottom,
+            'CSS --pn-viewport-height': getComputedStyle(root).getPropertyValue('--pn-viewport-height').trim() || 'not set',
+            'devicePixelRatio': window.devicePixelRatio
+        };
+        panel.textContent = 'PARKNEAR VIEWPORT DEBUG\n' +
+            Object.entries(values).map(([key, value]) => key + ': ' + value).join('\n') +
+            '\n\nDisable: open URL with ?debugViewport=0';
+    }
+
+    update();
+    window.addEventListener('resize', update, { passive: true });
+    window.addEventListener('orientationchange', update, { passive: true });
+    window.visualViewport?.addEventListener('resize', update, { passive: true });
+    if (window.ResizeObserver) {
+        new ResizeObserver(update).observe(document.documentElement);
+        if (document.getElementById('map')) {
+            new ResizeObserver(update).observe(document.getElementById('map'));
+        }
+    }
+    document.addEventListener('visibilitychange', () => {
+        if (!document.hidden) update();
+    });
+}
 /* ===== СИНХРОНИЗАЦИЯ РАЗМЕРА ЯНДЕКС.КАРТЫ ===== */
 function resizeParkNearMap() {
+    initParkNearViewportDiagnostics();
     // В установленной iOS PWA visualViewport может не включать нижнюю safe area.
     // Для standalone используем высоту окна приложения, чтобы карта доходила до низа экрана.
     const isStandalonePwa =
