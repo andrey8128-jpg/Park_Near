@@ -60,8 +60,11 @@ async function createParking(authorId, overrides = {}) {
     return { id, data };
 }
 
-async function request(path, { token, method = 'GET', body } = {}) {
-    const headers = {};
+async function request(
+    path,
+    { token, method = 'GET', body, headers: extraHeaders = {} } = {}
+) {
+    const headers = { ...extraHeaders };
     if (token) headers.authorization = `Bearer ${token}`;
     if (body !== undefined) headers['content-type'] = 'application/json';
 
@@ -518,4 +521,135 @@ test('concurrent session starts for one user create only one active session', as
         { token: user.token, method: 'DELETE' }
     );
     assert.equal(finishResponse.status, 200);
+});
+
+
+test('occupancy mutation replays the original result for the same idempotency key', async () => {
+    const user = await createUser();
+    const parking = await createParking(user.id);
+    const operationId = `occupancy-${crypto.randomUUID()}`;
+    const path = `/api/parkings/${parking.id}/occupancy`;
+    const options = {
+        token: user.token,
+        method: 'PATCH',
+        headers: { 'Idempotency-Key': operationId },
+        body: { delta: 1 }
+    };
+
+    const responses = await Promise.all([
+        request(path, options),
+        request(path, options)
+    ]);
+    const results = await Promise.all(responses.map(response => response.json()));
+
+    assert.deepEqual(responses.map(response => response.status), [200, 200]);
+    assert.deepEqual(results[0], results[1]);
+
+    const stored = await pool.query(
+        'SELECT data FROM parkings WHERE id = $1',
+        [parking.id]
+    );
+    assert.equal(stored.rows[0].data.manualOccupiedSpots, 1);
+    assert.equal(stored.rows[0].data.occupiedSpots, 1);
+    assert.equal(
+        stored.rows[0].data.history.filter(
+            entry => entry.userId === user.id && entry.action === 'occupied'
+        ).length,
+        1
+    );
+
+    const reusedKey = await request(path, {
+        ...options,
+        body: { delta: -1 }
+    });
+    assert.equal(reusedKey.status, 409);
+
+    const unchanged = await pool.query(
+        'SELECT data FROM parkings WHERE id = $1',
+        [parking.id]
+    );
+    assert.equal(unchanged.rows[0].data.manualOccupiedSpots, 1);
+});
+
+test('failed session completion rolls back session, occupancy, history and user stats', async () => {
+    const user = await createUser();
+    const parking = await createParking(user.id);
+    const startResponse = await request('/api/parking-sessions', {
+        token: user.token,
+        method: 'POST',
+        body: { parkingId: parking.id }
+    });
+    assert.equal(startResponse.status, 200);
+
+    await pool.query(`
+        CREATE OR REPLACE FUNCTION integration_fail_user_update()
+        RETURNS trigger AS $$
+        BEGIN
+            RAISE EXCEPTION 'forced integration failure';
+        END;
+        $$ LANGUAGE plpgsql
+    `);
+    await pool.query(`
+        CREATE TRIGGER integration_fail_user_update
+        BEFORE UPDATE ON users
+        FOR EACH ROW
+        EXECUTE FUNCTION integration_fail_user_update()
+    `);
+
+    try {
+        const failedResponse = await request(
+            `/api/parking-sessions/active/${parking.id}`,
+            { token: user.token, method: 'DELETE' }
+        );
+        assert.equal(failedResponse.status, 500);
+
+        const session = await pool.query(
+            `SELECT data FROM parking_sessions
+             WHERE data->>'userId' = $1
+               AND data->>'parkingId' = $2`,
+            [user.id, parking.id]
+        );
+        assert.equal(session.rowCount, 1);
+        assert.equal(session.rows[0].data.active, true);
+
+        const storedParking = await pool.query(
+            'SELECT data FROM parkings WHERE id = $1',
+            [parking.id]
+        );
+        assert.equal(storedParking.rows[0].data.occupiedSpots, 1);
+        assert.equal(storedParking.rows[0].data.manualOccupiedSpots, 0);
+        assert.equal(
+            storedParking.rows[0].data.history.filter(
+                entry => entry.action === 'freed'
+            ).length,
+            0
+        );
+
+        const storedUser = await pool.query(
+            'SELECT data FROM users WHERE id = $1',
+            [user.id]
+        );
+        assert.equal(
+            storedUser.rows[0].data.stats?.parkingSessionsCompleted || 0,
+            0
+        );
+    } finally {
+        await pool.query(
+            'DROP TRIGGER IF EXISTS integration_fail_user_update ON users'
+        );
+        await pool.query(
+            'DROP FUNCTION IF EXISTS integration_fail_user_update()'
+        );
+    }
+
+    const retryResponse = await request(
+        `/api/parking-sessions/active/${parking.id}`,
+        { token: user.token, method: 'DELETE' }
+    );
+    assert.equal(retryResponse.status, 200);
+    const completed = await pool.query(
+        'SELECT data FROM users WHERE id = $1',
+        [user.id]
+    );
+    assert.equal(completed.rows[0].data.stats.parkingSessionsCompleted, 1);
 });
