@@ -5,7 +5,12 @@ const crypto = require('node:crypto');
 process.env.NODE_ENV = 'test';
 process.env.PARKNEAR_MODERATOR_USER_ID = 'integration-moderator';
 
-const { app, initializeDatabase, pool } = require('../app');
+const {
+    app,
+    initializeDatabase,
+    cleanupExpiredOccupancyOperations,
+    pool
+} = require('../app');
 
 const validCoordinates = [
     [52.52000, 13.40500],
