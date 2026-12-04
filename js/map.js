@@ -609,35 +609,7 @@ setTimeout(function() {
     showMapInitError('Не удалось инициализировать карту. Проверьте подключение к интернету.');
   }
 }
-function createParkingClusterer() {
-    if (!map) return;
-    if (clusterer) {
-        try {
-            map.geoObjects.remove(clusterer);
-        } catch (e) {
-            console.warn('Не удалось удалить старый кластеризатор:', e);
-        }
-        clusterer = null;
-    }
-    clusterer = new ymaps.Clusterer({
-        preset: 'islands#invertedDarkGreenClusterIcons',
-        groupByCoordinates: false,
-        clusterDisableClickZoom: false,
-        clusterOpenBalloonOnClick: false,
-        clusterIconLayout: ymaps.templateLayoutFactory.createClass(
-            '<div class="parking-cluster">' +
-                '<div class="parking-cluster-count">$[properties.clusterCount]</div>' +
-                '<div class="parking-cluster-free">🅿️ $[properties.clusterFree]</div>' +
-            '</div>'
-        ),
-        clusterIconShape: {
-            type: 'Circle',
-            coordinates: [0, 0],
-            radius: 32
-        }
-    });
-    map.geoObjects.add(clusterer);
-}
+
 function getParkingMarkerOccupancy(data) {
     const result = typeof window.getParkingOccupancyStatus === 'function'
         ? window.getParkingOccupancyStatus(data)
@@ -1379,23 +1351,7 @@ async function syncParkingChanges() {
     }
     return true;
 }
-function showParkingsForCity(city) {
-    if (!map || !city) return;
-    clearAllMarkers();
-    const normalizedCity = normalizeCity(city);
-    let markerCount = 0;
-    Object.entries(parkingDataCache).forEach(([id, parking]) => {
-        if (normalizeCity(getParkingCity(parking)) === normalizedCity) {
-            addMarkerToMap(id, parking);
-            markerCount++;
-        }
-    });
-    updateTotalFreeCircle();
-    console.log('Показаны парковки выбранного города:', {
-        city,
-        markers: markerCount
-    });
-}
+
  function loadAllParkingsNoFilter() {
     return loadAllParkings('', true);
 }
