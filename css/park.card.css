@@ -418,17 +418,22 @@
 }
 .center-sheet-box {
     position: relative;
-    width: 100%;
-    max-width: 95%;
+    width: calc(100% - 32px);
+    max-width: 420px;
     max-height: 50vh;
     overflow-y: auto;
-    background: var(--sheet-bg);
-    border-radius: 15px;
-    box-shadow: 0 -8px 30px rgba(0,0,0,.25);
+    background: transparent;
+    border-radius: 24px;
+    box-shadow: none;
     z-index: 1;
-    margin-bottom: 90px;
+    margin-bottom: calc(
+        var(--tab-bar-height) +
+        var(--tab-bar-bottom) +
+        5px +
+        env(safe-area-inset-bottom, 0px)
+    );
     pointer-events: auto;
-    padding-bottom: env(safe-area-inset-bottom);
+    padding-bottom: 0;
 }
 .center-sheet-close {
     position: absolute;
@@ -529,6 +534,9 @@
 }
 /* Компактная раскладка для очень узких экранов, включая ширину 320 px. */
 @media (max-width: 360px) {
+    .center-sheet-box {
+        width: calc(100% - 24px);
+    }
     .parking-card-compact {
         padding-left: 10px;
         padding-right: 10px;
@@ -613,14 +621,14 @@
    PARK NEAR — ОБНОВЛЁННАЯ КАРТОЧКА ПАРКОВКИ
    ========================================== */
 .pn-card {
-    padding: 10px 16px 18px;
+    padding: 10px 16px 14px;
     background: var(--bg-secondary);
     color: var(--text-primary);
-    border-radius: 24px 24px 0 0;
-    box-shadow: 0 -6px 24px rgba(0, 0, 0, 0.10);
-    overflow-y: auto;
-    max-height: 85vh;
-    max-height: 85dvh;
+    border: 1px solid var(--card-border);
+    border-radius: 24px;
+    box-shadow: var(--card-shadow);
+    overflow: visible;
+    max-height: none;
     box-sizing: border-box;
 }
 .pn-card .parking-card-handle {
@@ -685,163 +693,160 @@
     transform: scale(.92);
 }
 
-/* Статус */
-
-.pn-card-status {
-    display: flex;
-    align-items: center;
-    gap: 11px;
+/* Единый блок доступности и количества мест */
+.pn-card-availability {
     padding: 12px;
     margin-bottom: 12px;
-    border-radius: 15px;
     border: 1px solid transparent;
+    border-radius: 16px;
 }
-
-.pn-card-status-icon {
-    flex-shrink: 0;
-    width: 30px;
-    height: 30px;
+.pn-card-availability.free {
+    background: var(--status-free-bg);
+    border-color: var(--green);
+    color: var(--green);
+}
+.pn-card-availability.limited {
+    background: var(--status-limited-bg);
+    border-color: var(--orange);
+    color: var(--orange);
+}
+.pn-card-availability.occupied {
+    background: var(--status-occupied-bg);
+    border-color: var(--red);
+    color: var(--red);
+}
+.pn-card-availability.unknown {
+    background: var(--status-unknown-bg);
+    border-color: var(--card-border);
+    color: var(--text-secondary);
+}
+.pn-card-availability-top {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+}
+.pn-card-availability-state {
+    display: flex;
+    align-items: center;
+    gap: 9px;
+    min-width: 0;
+}
+.pn-card-availability-state > strong {
+    min-width: 0;
+    font-size: 15px;
+    line-height: 1.2;
+    font-weight: 750;
+    overflow-wrap: anywhere;
+}
+.pn-card-availability-icon {
     display: flex;
     align-items: center;
     justify-content: center;
+    flex: 0 0 32px;
+    width: 32px;
+    height: 32px;
     border-radius: 50%;
-    background: rgba(255,255,255,.7);
-    font-size: 18px;
-    font-weight: 800;
+    background: var(--bg-secondary);
 }
-
-.pn-card-status-text {
+.pn-card-availability-icon svg {
+    width: 19px;
+    height: 19px;
+}
+.pn-card-availability-count {
+    display: flex;
+    align-items: baseline;
+    gap: 5px;
+    flex-shrink: 0;
+    padding-left: 11px;
+    border-left: 1px solid var(--card-border);
+    color: var(--text-primary);
+}
+.pn-card-availability-count strong {
+    font-size: 23px;
+    line-height: 1;
+    font-weight: 800;
+    color: var(--green);
+}
+.pn-card-availability-count span {
+    font-size: 11px;
+    color: var(--text-secondary);
+    white-space: nowrap;
+}
+.pn-card-progress {
+    height: 8px;
+    margin-top: 10px;
+    overflow: hidden;
+    border-radius: 999px;
+    background: var(--green);
+}
+.pn-card-progress > span {
+    display: block;
+    height: 100%;
+    max-width: 100%;
+    border-radius: inherit;
+    background: var(--red);
+    transition: width .25s ease;
+}
+.pn-card-progress.is-unknown {
+    display: none;
+}
+.pn-card-availability-legend {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    margin-top: 6px;
+    color: var(--text-secondary);
+    font-size: 10px;
+    line-height: 1.3;
+}
+.pn-card-availability-legend span:last-child {
+    text-align: right;
+}
+/* Два компактных информационных столбца */
+.pn-card-details {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+    gap: 12px;
+    margin: 2px 0 12px;
+    padding-bottom: 12px;
+    border-bottom: 1px solid var(--card-border);
+}
+.pn-card-detail {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    min-width: 0;
+}
+.pn-card-detail + .pn-card-detail {
+    padding-left: 12px;
+    border-left: 1px solid var(--card-border);
+}
+.pn-card-detail-icon {
+    flex: 0 0 18px;
+    width: 18px;
+    color: var(--text-primary);
+    font-size: 17px;
+    text-align: center;
+}
+.pn-card-detail-copy {
     display: flex;
     flex-direction: column;
     gap: 3px;
     min-width: 0;
 }
-/* Кнопка редактирования внутри статуса */
-.pn-card-status-edit {
-    flex: 0 0 36px;
-    width: 36px;
-    height: 36px;
-    margin-left: auto;
-    border-radius: 10px;
-    background: var(--bg-primary);
-    color: var(--text-secondary);
-    font-size: 19px;
-    transition: background .2s, transform .15s;
-}
-.pn-card-status-edit:active {
-    transform: scale(.9);
-}
-.pn-card-status-text strong {
-    font-size: 15px;
+.pn-card-detail-copy strong {
+    color: var(--text-primary);
+    font-size: 12px;
+    font-weight: 700;
     line-height: 1.2;
-    font-weight: 750;
-}
-.pn-card-status-text span {
-    font-size: 12px;
-    line-height: 1.35;
-}
-/* Статусы парковок */
-.pn-card-status.free {
-    background: var(--status-free-bg);
-    border-color: var(--green);
-    color: var(--green);
-}
-.pn-card-status.limited {
-    background: var(--status-limited-bg);
-    border-color: var(--orange);
-    color: var(--orange);
-}
-.pn-card-status.occupied {
-    background: var(--status-occupied-bg);
-    border-color: var(--red);
-    color: var(--red);
-}
-.pn-card-status.stale,
-.pn-card-status.unknown {
-    background: var(--status-unknown-bg);
-    border-color: var(--card-border);
-    color: var(--text-secondary);
-}
-/* Количество мест */
-.pn-card-stats {
-    display: grid;
-    grid-template-columns: 1fr 1fr;
-    gap: 10px;
-    margin-bottom: 14px;
-}
-.pn-card-stat {
-    display: flex;
-    flex-direction: column;
-    align-items: center;
-    justify-content: center;
-    min-height: 62px;
-    padding: 8px;
-    box-sizing: border-box;
-    border-radius: 14px;
-    background: var(--bg-primary);
-    text-align: center;
-}
-.pn-card-stat strong {
-    font-size: 23px;
-    line-height: 1.1;
-    font-weight: 800;
-    color: var(--text-primary);
-}
-.pn-card-stat span {
-    margin-top: 4px;
-    font-size: 11px;
-    color: var(--text-secondary);
-}
-.pn-card-stat-primary {
-    background: rgba(48, 209, 88, .10);
-}
-.pn-card-stat-primary strong {
-    color: #16843a;
-}
-/* Дополнительная информация */
-.pn-card-details {
-    display: flex;
-    flex-direction: column;
-    gap: 0;
-    padding: 2px 0;
-    margin-bottom: 12px;
-    border-bottom: 1px solid var(--card-border);
-}
-.pn-card-detail-row {
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    gap: 12px;
-    min-height: 38px;
-    padding: 6px 0;
-    border-bottom: 1px solid var(--card-border);
-}
-.pn-card-detail-row:last-child {
-    border-bottom: none;
-}
-.pn-card-detail-label {
-    display: flex;
-    align-items: center;
-    gap: 8px;
-    min-width: 0;
-    font-size: 12px;
-    color: var(--text-secondary);
-}
-.pn-card-detail-icon {
-    width: 18px;
-    flex-shrink: 0;
-    text-align: center;
-    font-size: 16px;
-    color: var(--text-primary);
-}
-.pn-card-detail-row > strong {
-    flex-shrink: 0;
-    max-width: 52%;
-    font-size: 12px;
-    font-weight: 650;
-    text-align: right;
     overflow-wrap: anywhere;
-    color: var(--text-primary);
+}
+.pn-card-detail-copy span {
+    color: var(--text-secondary);
+    font-size: 10px;
+    line-height: 1.25;
 }
 .pn-card-update-btn,
 .pn-card-route-btn,
@@ -890,20 +895,26 @@
     .pn-card .parking-card-title {
         font-size: 17px;
     }
-    .pn-card-status {
+    .pn-card-availability {
         padding: 10px;
     }
-    .pn-card-stat {
-        min-height: 58px;
+    .pn-card-availability-state > strong {
+        font-size: 14px;
     }
-    .pn-card-stat strong {
+    .pn-card-availability-count {
+        gap: 4px;
+        padding-left: 8px;
+    }
+    .pn-card-availability-count strong {
         font-size: 21px;
     }
-    .pn-card-detail-row {
-        min-height: 36px;
+    .pn-card-availability-count span {
+        font-size: 10px;
     }
-    .pn-card-detail-label,
-    .pn-card-detail-row > strong {
+    .pn-card-detail + .pn-card-detail {
+        padding-left: 8px;
+    }
+    .pn-card-detail-copy strong {
         font-size: 11px;
     }
 }

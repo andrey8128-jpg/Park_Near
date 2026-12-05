@@ -1495,12 +1495,8 @@ window.openCenterSheet = async function(parkingId, data) {
             : null;
     
 const hasOccupancy = totalSpots > 0;
-const lastUpdateText =
-    window.getParkingLastUpdateText(updatedAt);
-
 let status = 'unknown';
 let statusTitle = 'Неизвестно';
-let statusDescription = 'Состояние ещё не определено';
 let statusIcon = window.pnIcon('info', {size:20});
 
 if (hasOccupancy) {
@@ -1509,29 +1505,18 @@ if (hasOccupancy) {
     if (freeSpots === 0) {
         status = 'occupied';
         statusTitle = 'Занято';
-        statusDescription =
-            `Свободных мест нет · ${lastUpdateText}`;
         statusIcon = window.pnIcon('close', {size:20});
-
     } else if (occupancy >= 0.9) {
         status = 'occupied';
         statusTitle = 'Почти заполнена';
-        statusDescription =
-            `Свободно ${freeSpots} из ${totalSpots} мест · ${lastUpdateText}`;
         statusIcon = window.pnIcon('alert', {size:20});
-
     } else if (occupancy >= 0.6) {
         status = 'limited';
         statusTitle = 'Частично занято';
-        statusDescription =
-            `Есть свободные и занятые места · ${lastUpdateText}`;
         statusIcon = window.pnIcon('car', {size:20});
-
     } else {
         status = 'free';
         statusTitle = 'Свободно';
-        statusDescription =
-            `Есть свободные места · ${lastUpdateText}`;
         statusIcon = window.pnIcon('check', {size:20});
     }
 }
@@ -1620,17 +1605,38 @@ if (hasOccupancy) {
             </button>
         `;
     }
-    // ===================== КОЛИЧЕСТВО СВОБОДНЫХ МЕСТ =====================
-    const placesHtml = `
-        <div class="pn-card-stat pn-card-stat-primary">
-            <strong>${hasOccupancy ? freeSpots : '—'}</strong>
-            <span>Свободно</span>
-        </div>
-
-        <div class="pn-card-stat">
-            <strong>${totalSpots > 0 ? totalSpots : '—'}</strong>
-            <span>Всего мест</span>
-        </div>
+    // ===================== КОМПАКТНАЯ КАРТОЧКА ПАРКОВКИ =====================
+    const occupiedPercent = hasOccupancy
+        ? Math.round((occupiedSpots / totalSpots) * 100)
+        : null;
+    const freePercent = hasOccupancy
+        ? 100 - occupiedPercent
+        : null;
+    const availabilityHtml = `
+        <section class="pn-card-availability ${status}" aria-label="Доступность парковочных мест">
+            <div class="pn-card-availability-top">
+                <div class="pn-card-availability-state">
+                    <span class="pn-card-availability-icon">${statusIcon}</span>
+                    <strong>${statusTitle}</strong>
+                </div>
+                <div class="pn-card-availability-count">
+                    <strong>${hasOccupancy ? freeSpots : '—'}</strong>
+                    <span>${hasOccupancy ? `из ${totalSpots} мест` : 'места'}</span>
+                </div>
+            </div>
+            <div
+                class="pn-card-progress ${hasOccupancy ? '' : 'is-unknown'}"
+                role="img"
+                aria-label="${hasOccupancy ? `Занято ${occupiedPercent} процентов, свободно ${freePercent} процентов` : 'Нет данных о занятости'}"
+            >
+                <span style="width:${occupiedPercent ?? 0}%"></span>
+            </div>
+            <div class="pn-card-availability-legend">
+                ${hasOccupancy
+                    ? `<span>Занято: ${occupiedPercent}%</span><span>Свободно: ${freePercent}%</span>`
+                    : '<span>Нет данных о количестве мест</span>'}
+            </div>
+        </section>
     `;
     // ===================== HTML КАРТОЧКИ =====================
     content.innerHTML = `
@@ -1678,70 +1684,54 @@ if (hasOccupancy) {
                     </div>
                 </div>
             </div>
-        <!-- Статус парковки -->
-            <div class="pn-card-status ${status}">
-                <span class="pn-card-status-icon">
-                    ${statusIcon}
-            </span>
 
-            <div class="pn-card-status-text">
-              <strong>${statusTitle}</strong>
-            <span>${statusDescription}</span>
-            </div>
-        </div>
-    <!-- Количество мест -->
-            <div class="pn-card-stats">
-                ${placesHtml}
-            </div>
-    <!-- Основная информация -->
+            ${availabilityHtml}
+
+            <!-- Тип парковки и актуальность данных -->
             <div class="pn-card-details">
-                <div class="pn-card-detail-row">
-                    <span class="pn-card-detail-label">
-                        <span class="pn-card-detail-icon">Ⓟ</span>
-                        Тип парковки
-                    </span>
-                    <strong>${parkingType}</strong>
+                <div class="pn-card-detail">
+                    <span class="pn-card-detail-icon">Ⓟ</span>
+                    <div class="pn-card-detail-copy">
+                        <strong>${parkingType}</strong>
+                        <span>Тип парковки</span>
+                    </div>
                 </div>
-                <div class="pn-card-detail-row">
-                    <span class="pn-card-detail-label">
-                        <span class="pn-card-detail-icon">◷</span>
-                        Последняя проверка
-                    </span>
-                    <strong>${lastCheckText}</strong>
+                <div class="pn-card-detail">
+                    <span class="pn-card-detail-icon">◷</span>
+                    <div class="pn-card-detail-copy">
+                        <strong>${lastCheckText}</strong>
+                        <span>Последняя проверка</span>
+                    </div>
                 </div>
             </div>
-   <!-- Нижний ряд кнопок -->
-<div class="pn-card-bottom-actions">
 
-    ${parkingSessionButton}
+            <!-- Основные действия -->
+            <div class="pn-card-bottom-actions">
+                ${parkingSessionButton}
 
-    <!-- Маршрут -->
-    <button
-        type="button"
-        class="pn-card-icon-btn pn-card-route-icon"
-        onclick="buildRouteToParking(${safeId})"
-        aria-label="Построить маршрут"
-        title="Маршрут"
-    >
-        ${window.pnIcon('navigation', {size:22})}
-    </button>
+                <button
+                    type="button"
+                    class="pn-card-icon-btn pn-card-route-icon"
+                    onclick="buildRouteToParking(${safeId})"
+                    aria-label="Построить маршрут"
+                    title="Маршрут"
+                >
+                    ${window.pnIcon('navigation', {size:22})}
+                </button>
 
-    <!-- История -->
-    <button
-        type="button"
-        class="pn-card-icon-btn pn-card-history-icon"
-        onclick="openParkingHistoryModal(${safeId})"
-        aria-label="История парковки"
-        title="История"
-    >
-        ${window.pnIcon('history', {size:22})}
-    </button>
-
-</div>
+                <button
+                    type="button"
+                    class="pn-card-icon-btn pn-card-history-icon"
+                    onclick="openParkingHistoryModal(${safeId})"
+                    aria-label="История парковки"
+                    title="История"
+                >
+                    ${window.pnIcon('history', {size:22})}
+                </button>
+            </div>
         </div>
     `;
     // ===================== ОТКРЫТИЕ КАРТОЧКИ =====================
-    sheet.classList.add('active');
     if (typeof updateFavoriteCenterButton === 'function') {
         updateFavoriteCenterButton().catch(error => {
             console.warn('Не удалось обновить избранное:', error);
