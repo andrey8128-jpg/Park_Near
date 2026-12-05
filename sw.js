@@ -10,7 +10,7 @@ const APP_FILES = [
 
     // CSS
     './css/style.css?v=20261205-5',
-    './css/splash.css?v=20261205-5',
+    './css/splash.css?v=20261205-7',
     './css/edit.park.css?v=20261205-5',
     './css/park.card.css?v=20261205-6',
     './css/active-parking.css?v=20261205-5',
