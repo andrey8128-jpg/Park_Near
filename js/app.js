@@ -1465,13 +1465,10 @@ window.openCenterSheet = async function(parkingId, data) {
     parkingDataCache[parkingId] = data;
     // ===================== КОЛИЧЕСТВО МЕСТ =====================
     const totalSpots = Math.max(0, Number(data.totalSpots) || 0);
-    let occupiedSpots = Math.max(0, Number(data.occupiedSpots) || 0);
-    try {
-        occupiedSpots = await getParkingOccupancy(parkingId);
-    } catch (error) {
-        console.warn('Не удалось получить занятость парковки:', error);
-    }
-    occupiedSpots = Math.min(totalSpots, Math.max(0, occupiedSpots));
+    let occupiedSpots = Math.min(
+        totalSpots,
+        Math.max(0, Number(data.occupiedSpots) || 0)
+    );
     const freeSpots = Math.max(0, totalSpots - occupiedSpots);
     // ===================== АКТУАЛЬНОСТЬ ДАННЫХ =====================
     const rawUpdatedAt = data.lastUpdatedAt ?? data.timestamp ?? null;
@@ -1571,40 +1568,8 @@ if (hasOccupancy) {
     }
     const lastCheckText = getLastCheckText(ageMinutes);
     // ===================== ПАРКОВОЧНАЯ СЕССИЯ =====================
-        let userSession = null;
-    if (currentUser?.id) {
-        try {
-            userSession = await getUserActiveParkingSession();
-        } catch (error) {
-            console.warn('Ошибка проверки парковочной сессии:', error);
-        }
-    }
-    const isParked = Boolean(
-        userSession &&
-        String(userSession.parkingId) === String(parkingId)
-    );
-        let parkingSessionButton = '';
-    if (isParked) {
-        parkingSessionButton = `
-            <button
-                class="pn-card-session-btn pn-card-park-btn is-leaving"
-                onclick="endParkingSession(${safeId})"
-                title="Завершить парковочную сессию"
-            >
-                ${window.pnIcon('car', {size:18})} Я уехал
-            </button>
-        `;
-    } else if (currentUser?.id) {
-        parkingSessionButton = `
-            <button
-                class="pn-card-session-btn pn-card-park-btn"
-                onclick="startParkingSession(${safeId})"
-                title="Начать парковочную сессию"
-            >
-                ${window.pnIcon('parking', {size:18})} Припарковаться
-            </button>
-        `;
-    }
+    // Проверка сессии выполняется после показа карточки, чтобы сеть не блокировала её открытие.
+    let parkingSessionButton = '';
     // ===================== КОМПАКТНАЯ КАРТОЧКА ПАРКОВКИ =====================
     const occupiedPercent = hasOccupancy
         ? Math.round((occupiedSpots / totalSpots) * 100)
@@ -1733,6 +1698,101 @@ if (hasOccupancy) {
     `;
     // ===================== ОТКРЫТИЕ КАРТОЧКИ =====================
     sheet.classList.add('active');
+
+    // Обновляем занятость в фоне: карточка уже видна и не зависит от ответа API.
+    getParkingOccupancy(parkingId).then(latestOccupied => {
+        if (String(currentParkingId) !== String(parkingId)) return;
+        const section = content.querySelector('.pn-card-availability');
+        if (!section) return;
+
+        occupiedSpots = Math.min(totalSpots, Math.max(0, latestOccupied));
+        const latestFree = Math.max(0, totalSpots - occupiedSpots);
+        const latestPercent = totalSpots > 0
+            ? Math.round((occupiedSpots / totalSpots) * 100)
+            : null;
+        const latestFreePercent = latestPercent === null ? null : 100 - latestPercent;
+        let latestStatus = 'unknown';
+        let latestTitle = 'Неизвестно';
+        let latestIcon = window.pnIcon('info', {size:20});
+
+        if (totalSpots > 0) {
+            const occupancy = occupiedSpots / totalSpots;
+            if (latestFree === 0) {
+                latestStatus = 'occupied';
+                latestTitle = 'Занято';
+                latestIcon = window.pnIcon('close', {size:20});
+            } else if (occupancy >= 0.9) {
+                latestStatus = 'occupied';
+                latestTitle = 'Почти заполнена';
+                latestIcon = window.pnIcon('alert', {size:20});
+            } else if (occupancy >= 0.6) {
+                latestStatus = 'limited';
+                latestTitle = 'Частично занято';
+                latestIcon = window.pnIcon('car', {size:20});
+            } else {
+                latestStatus = 'free';
+                latestTitle = 'Свободно';
+                latestIcon = window.pnIcon('check', {size:20});
+            }
+        }
+
+        section.className = `pn-card-availability ${latestStatus}`;
+        section.querySelector('.pn-card-availability-state strong').textContent = latestTitle;
+        section.querySelector('.pn-card-availability-icon').innerHTML = latestIcon;
+        section.querySelector('.pn-card-availability-count strong').textContent =
+            totalSpots > 0 ? String(latestFree) : '—';
+        section.querySelector('.pn-card-availability-count span').textContent =
+            totalSpots > 0 ? `из ${totalSpots} мест` : 'места';
+        const progress = section.querySelector('.pn-card-progress');
+        progress.classList.toggle('is-unknown', totalSpots <= 0);
+        progress.setAttribute('aria-label', totalSpots > 0
+            ? `Занято ${latestPercent} процентов, свободно ${latestFreePercent} процентов`
+            : 'Нет данных о занятости');
+        progress.querySelector('span').style.width = `${latestPercent ?? 0}%`;
+        section.querySelector('.pn-card-availability-legend').innerHTML = totalSpots > 0
+            ? `<span>Занято: ${latestPercent}%</span><span>Свободно: ${latestFreePercent}%</span>`
+            : '<span>Нет данных о количестве мест</span>';
+    }).catch(error => {
+        console.warn('Не удалось обновить занятость парковки:', error);
+    });
+
+    // Проверяем активную сессию параллельно с уже открытой карточкой.
+    if (currentUser?.id) {
+        getUserActiveParkingSession().then(userSession => {
+            if (String(currentParkingId) !== String(parkingId)) return;
+            const actions = content.querySelector('.pn-card-bottom-actions');
+            if (!actions) return;
+            actions.querySelector('.pn-card-session-btn')?.remove();
+
+            const isParked = Boolean(
+                userSession &&
+                String(userSession.parkingId) === String(parkingId)
+            );
+            const button = isParked
+                ? `
+                    <button
+                        class="pn-card-session-btn pn-card-park-btn is-leaving"
+                        onclick="endParkingSession(${safeId})"
+                        title="Завершить парковочную сессию"
+                    >
+                        ${window.pnIcon('car', {size:18})} Я уехал
+                    </button>
+                `
+                : `
+                    <button
+                        class="pn-card-session-btn pn-card-park-btn"
+                        onclick="startParkingSession(${safeId})"
+                        title="Начать парковочную сессию"
+                    >
+                        ${window.pnIcon('parking', {size:18})} Припарковаться
+                    </button>
+                `;
+            actions.insertAdjacentHTML('afterbegin', button);
+        }).catch(error => {
+            console.warn('Ошибка проверки парковочной сессии:', error);
+        });
+    }
+
     if (typeof updateFavoriteCenterButton === 'function') {
         updateFavoriteCenterButton().catch(error => {
             console.warn('Не удалось обновить избранное:', error);
