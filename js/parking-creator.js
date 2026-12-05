@@ -378,6 +378,7 @@ function openAddPanelWithPolygon(coordinates, sizeCheck, restoreData = null) {
     // При изменении типа пересчитываем вместимость.
     if (layoutInput) {
         layoutInput.addEventListener('change', () => {
+            initMiniMap(coordinates);
             if (manuallyChanged || !spotsInput) {
                 return;
             }
@@ -586,6 +587,17 @@ function initMiniMap(coords) {
         strokeWidth: 2
     });
     miniMap.geoObjects.add(polygon);
+    const layoutType = document.getElementById('parkLayoutType')?.value || 'perpendicular';
+    if (layoutType === 'perpendicular' && window.ParkNearParkingLayout) {
+        window.ParkNearParkingLayout.generatePerpendicularStalls(coords).forEach(stall => {
+            miniMap.geoObjects.add(new ymaps.Polygon([stall], {}, {
+                fillColor: '#FFFFFF22',
+                strokeColor: '#FFFFFF',
+                strokeWidth: 1.5,
+                strokeOpacity: 0.95
+            }));
+        });
+    }
     miniMap.setBounds(polygon.geometry.getBounds(), { checkZoomRange: true });
 }
 async function deleteParking(parkingId) {
@@ -734,6 +746,7 @@ let coordsToSave = pendingOperation
     const fingerprint = JSON.stringify({
         userId: currentUser.id,
         coordinates: coordsToSave,
+        layoutType: document.getElementById('parkLayoutType')?.value || 'perpendicular',
         totalSpots,
         streetType,
         streetName,
@@ -890,6 +903,7 @@ if (pendingOperation) {
                 lat: centerLat,
                 lng: centerLng,
                 coordinates: coordsToSave,
+                layoutType: document.getElementById('parkLayoutType')?.value || 'perpendicular',
                 totalSpots,
                 occupiedSpots: 0,
                 name,
