@@ -2246,3 +2246,31 @@ body.dark-theme #donateBtn {
     }
 }
 
+
+
+/* ===== IOS PWA: EXPERIMENTAL SAFE-AREA EXTENSION =====
+   iOS 26 standalone reports a 812px fixed viewport while 100vh is 874px.
+   Use an absolute map surface sized to the large viewport so it can paint
+   beyond the fixed-position containing block. Safari browser mode is untouched.
+*/
+@media (display-mode: standalone), (display-mode: fullscreen) {
+    html,
+    body {
+        overflow: visible;
+    }
+
+    body {
+        min-height: 100vh;
+        height: 100vh;
+    }
+
+    #map {
+        position: absolute;
+        top: 0;
+        right: 0;
+        bottom: auto;
+        left: 0;
+        height: 100vh;
+        min-height: 100vh;
+    }
+}
