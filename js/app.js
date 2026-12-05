@@ -1732,6 +1732,7 @@ if (hasOccupancy) {
         </div>
     `;
     // ===================== ОТКРЫТИЕ КАРТОЧКИ =====================
+    sheet.classList.add('active');
     if (typeof updateFavoriteCenterButton === 'function') {
         updateFavoriteCenterButton().catch(error => {
             console.warn('Не удалось обновить избранное:', error);
