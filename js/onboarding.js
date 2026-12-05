@@ -9,37 +9,72 @@
         {
             icon: 'parking',
             title: 'Добро пожаловать в ParkNear!',
-            text: 'Находите парковки, проверяйте свободные места и помогайте другим водителям. Найди место. Припаркуйся проще.'
+            text: 'Короткое обучение поможет быстро разобраться в основных возможностях приложения.',
+            features: [
+                { icon: 'search', text: 'Находите парковки' },
+                { icon: 'plus', text: 'Добавляйте новые места' },
+                { icon: 'users', text: 'Помогайте другим водителям' }
+            ]
         },
         {
             icon: 'home',
             title: 'Главная',
-            text: 'Ищите парковки по адресу или месту назначения. В разделе «Рядом с вами» смотрите ближайшие парковки. Кнопка «Домой» поможет найти парковки возле сохранённого домашнего адреса.'
+            text: 'Ищите парковки по адресу или месту назначения. В разделе «Рядом с вами» смотрите ближайшие варианты, а кнопка «Домой» покажет парковки возле сохранённого адреса.',
+            features: [
+                { icon: 'search', text: 'Поиск по адресу и месту' },
+                { icon: 'map-pin', text: 'Парковки рядом' },
+                { icon: 'house', text: 'Быстрый поиск у дома' }
+            ]
         },
         {
             icon: 'map',
-            title: 'Карта',
-            text: 'Здесь отображаются парковки выбранного города. Перемещайте и приближайте карту, нажимайте на парковки, чтобы посмотреть информацию о них.'
+            title: 'Карта парковок',
+            text: 'На карте отображаются парковки выбранного города. Перемещайте и приближайте карту, нажимайте на нужную парковку, чтобы открыть подробную информацию.',
+            features: [
+                { icon: 'move', text: 'Перемещайте карту' },
+                { icon: 'zoom-in', text: 'Приближайте нужный район' },
+                { icon: 'info', text: 'Открывайте карточки парковок' }
+            ]
         },
         {
-           icon: 'mapPin',
-           title: 'Кнопки управления картой',
-           text: 'Моё местоположение — перемещает карту к вам. Слои — переключают схему, спутник и гибрид. Название города сверху позволяет выбрать другой город.'
+            icon: 'mapPin',
+            title: 'Управление картой',
+            text: 'Используйте кнопку местоположения, переключайте тип карты и выбирайте город через название в верхней части экрана.',
+            features: [
+                { icon: 'crosshair', text: 'Моё местоположение' },
+                { icon: 'layers', text: 'Схема, спутник и гибрид' },
+                { icon: 'building-2', text: 'Выбор города' }
+            ]
         },
         {
             icon: 'car',
             title: 'Информация о парковках',
-            text: 'Открывайте парковки, чтобы посмотреть адрес, количество мест и занятость. Сохраняйте понравившиеся парковки в избранное и прокладывайте маршрут.'
+            text: 'Откройте парковку, чтобы посмотреть адрес, количество мест и занятость. Сохраняйте её в избранное или прокладывайте маршрут.',
+            features: [
+                { icon: 'clipboard-list', text: 'Адрес и количество мест' },
+                { icon: 'bookmark', text: 'Добавляйте в избранное' },
+                { icon: 'route', text: 'Стройте маршрут' }
+            ]
         },
         {
             icon: 'plus',
-            title: 'Добавляйте парковки!',
-            text: 'Нажмите «+» в правом нижнем углу. Обведите границы парковки, нажмите «Готово», заполните адрес и количество мест, затем сохраните. Отмечайте реальные парковки и точно указывайте их границы.'
+            title: 'Добавляйте парковки',
+            text: 'Нажмите «+» в правом нижнем углу, обведите границы парковки, нажмите «Готово», заполните адрес и количество мест, затем сохраните.',
+            features: [
+                { icon: 'pencil', text: 'Обведите границы парковки' },
+                { icon: 'map-pin', text: 'Укажите адрес' },
+                { icon: 'save', text: 'Сохраните новое место' }
+            ]
         },
         {
             icon: 'star',
-            title: 'Мой ParkNear',
-            text: 'Вкладка «Избранное» хранит ваши парковки. В «Профиле» находятся автомобиль, адреса, история, настройки и обучение. Вы всегда можете вернуться к этой инструкции.'
+            title: 'Ваш ParkNear',
+            text: 'В «Избранном» хранятся сохранённые парковки. В профиле доступны автомобиль, адреса, история, настройки и это обучение.',
+            features: [
+                { icon: 'heart', text: 'Избранные парковки' },
+                { icon: 'user-round', text: 'Профиль и ваши данные' },
+                { icon: 'settings', text: 'Настройки и обучение' }
+            ]
         }
     ];
 
@@ -90,85 +125,75 @@
 
     function renderSlide(index) {
         const slide = slides[index];
-
         if (!slide) return;
 
-        const slideContainer = document.getElementById(
-            'onboardingSlide'
-        );
+        const slideContainer = document.getElementById('onboardingSlide');
+        const dotsContainer = document.getElementById('onboardingDots');
+        const progress = document.getElementById('onboardingProgressFill');
+        const stepCounter = document.getElementById('onboardingStepCounter');
+        const nextButton = document.getElementById('onboardingNext');
+        const prevButton = document.getElementById('onboardingPrev');
+        const skipButton = document.getElementById('onboardingSkip');
 
-        const dotsContainer = document.getElementById(
-            'onboardingDots'
-        );
-
-        const progress = document.getElementById(
-            'onboardingProgressFill'
-        );
-
-        const nextButton = document.getElementById(
-            'onboardingNext'
-        );
-
-        const prevButton = document.getElementById(
-            'onboardingPrev'
-        );
-
-        const skipButton = document.getElementById(
-            'onboardingSkip'
-        );
-
-        if (
-            !slideContainer ||
-            !dotsContainer ||
-            !progress ||
-            !nextButton ||
-            !prevButton ||
-            !skipButton
-        ) {
-            console.error(
-                'Не найдены элементы окна обучения'
-            );
+        if (!slideContainer || !dotsContainer || !progress ||
+            !nextButton || !prevButton || !skipButton) {
+            console.error('Не найдены элементы окна обучения');
             return;
         }
 
         currentSlide = index;
+        if (stepCounter) {
+            stepCounter.textContent = 'Шаг ' + (index + 1) + ' из ' + slides.length;
+        }
+
+        const features = (slide.features || []).map(feature => `
+            <div class="onboarding-feature">
+                <span class="onboarding-feature-icon">
+                    ${window.pnIcon(feature.icon, {
+                        size: 21,
+                        className: 'pn-icon'
+                    })}
+                </span>
+                <span>${feature.text}</span>
+            </div>
+        `).join('');
 
         slideContainer.innerHTML = `
-            <div class="onboarding-icon">
-            ${window.pnIcon(slide.icon, {
-                size: 54,
-                className: 'pn-icon onboarding-svg-icon'
-            })}
+            <div class="onboarding-heading">
+                <div class="onboarding-icon" aria-hidden="true">
+                    ${window.pnIcon(slide.icon, {
+                        size: 46,
+                        className: 'pn-icon onboarding-svg-icon'
+                    })}
+                </div>
+                <div class="onboarding-copy">
+                    <h2 class="onboarding-title">${slide.title}</h2>
+                    <p class="onboarding-text">${slide.text}</p>
+                </div>
             </div>
-
-            <div class="onboarding-title">
-                ${slide.title}
-            </div>
-
-            <div class="onboarding-text">
-                ${slide.text}
+            <div class="onboarding-visual" aria-label="Возможности этого раздела">
+                <div class="onboarding-visual-orbit onboarding-visual-orbit-one"></div>
+                <div class="onboarding-visual-orbit onboarding-visual-orbit-two"></div>
+                <div class="onboarding-visual-mark">
+                    ${window.pnIcon(slide.icon, {
+                        size: 58,
+                        className: 'pn-icon'
+                    })}
+                </div>
+                <div class="onboarding-features">${features}</div>
             </div>
         `;
 
-        dotsContainer.innerHTML = slides.map(
-            (_, i) => `
-                <div class="onboarding-dot ${
-                    i === index ? 'active' : ''
-                }"></div>
-            `
-        ).join('');
+        dotsContainer.innerHTML = slides.map((_, i) => `
+            <span class="onboarding-dot ${i === index ? 'active' : ''}"
+                  ${i === index ? 'aria-current="step"' : 'aria-hidden="true"'}></span>
+        `).join('');
 
-        progress.style.width =
-            ((index + 1) / slides.length * 100) + '%';
-
-        prevButton.style.visibility =
-            index === 0 ? 'hidden' : 'visible';
-
-        nextButton.textContent =
-            index === slides.length - 1
-                ? 'Начать пользоваться!'
-                : 'Далее →';
-
+        progress.style.width = ((index + 1) / slides.length * 100) + '%';
+        prevButton.style.visibility = index === 0 ? 'hidden' : 'visible';
+        nextButton.textContent = index === slides.length - 1
+            ? 'Начать пользоваться!'
+            : 'Далее →';
         skipButton.textContent = 'Пропустить';
     }
 
