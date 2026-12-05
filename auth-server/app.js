@@ -3503,6 +3503,7 @@ app.get('/api/parkings', parkingListRateLimiter, async (req, res) => {
     'longitude',
     'coords',
     'coordinates',
+    'layoutType',
     'totalSpots',
     'occupiedSpots',
     'isPaid',
