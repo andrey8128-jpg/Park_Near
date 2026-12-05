@@ -60,5 +60,8 @@ jobs:
             node --check "$file"
           done
 
+      - name: Run parking capacity tests
+        run: node --test js/parking-capacity.test.js
+
       - name: Check Service Worker
         run: node --check sw.js
