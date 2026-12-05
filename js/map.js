@@ -154,25 +154,8 @@ console.log('✅ Карта инициализирована');
 /* ===== ВРЕМЕННАЯ ДИАГНОСТИКА IOS VIEWPORT ===== */
 /* ===== СИНХРОНИЗАЦИЯ РАЗМЕРА ЯНДЕКС.КАРТЫ ===== */
 function resizeParkNearMap() {
-    // В установленной iOS PWA visualViewport может не включать нижнюю safe area.
-    // Для standalone используем высоту окна приложения, чтобы карта доходила до низа экрана.
-    const isStandalonePwa =
-        window.matchMedia?.('(display-mode: standalone)').matches ||
-        window.navigator.standalone === true;
-
-    // В Safari учитываем видимую область браузера, в установленной PWA — высоту окна приложения.
-    // screen.height не является CSS viewport и не подходит для расчёта геометрии DOM.
-    const viewportHeight = isStandalonePwa
-        ? window.innerHeight
-        : (window.visualViewport?.height || window.innerHeight);
-
-    if (Number.isFinite(viewportHeight) && viewportHeight > 0) {
-        document.documentElement.style.setProperty(
-            '--pn-viewport-height',
-            viewportHeight + 'px'
-        );
-    }
-
+    // Карта занимает тот же fixed viewport, что и плавающие элементы.
+    // Здесь только просим Яндекс.Карты пересчитать тайлы и проекцию после изменения окна.
     if (!map || !map.container) return;
 
     requestAnimationFrame(() => {
