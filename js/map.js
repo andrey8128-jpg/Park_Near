@@ -40,6 +40,7 @@ function refreshParkingOccupancyStatuses() {
         placemark.options.set('iconColor', occupancy.color);
         // Обновляем цвет полигона, если он существует.
         const polygon = placemark.properties.get('polygon');
+        removeParkingStallOverlays(placemark);
         if (polygon) {
             polygon.options.set({
                 fillColor: occupancy.color + '33',
@@ -643,6 +644,45 @@ function getParkingMarkerOccupancy(data) {
         color
     };
 }
+function createParkingStallOverlays(data) {
+    if (
+        data?.layoutType !== 'perpendicular' ||
+        !Array.isArray(data.coordinates) ||
+        !window.ParkNearParkingLayout ||
+        typeof ymaps === 'undefined'
+    ) return [];
+    return window.ParkNearParkingLayout
+        .generatePerpendicularStalls(data.coordinates)
+        .map(coordinates => new ymaps.Polygon(
+            [coordinates],
+            {},
+            {
+                fillColor: '#FFFFFF08',
+                strokeColor: '#FFFFFF',
+                strokeWidth: 1.5,
+                strokeOpacity: 0.9,
+                visible: false,
+                zIndex: 1001,
+                interactivityModel: 'default#transparent',
+                openBalloonOnClick: false,
+                openHintOnHover: false
+            }
+        ));
+}
+function setParkingStallOverlaysVisible(placemark, visible) {
+    const overlays = placemark?.properties.get('stallOverlays') || [];
+    overlays.forEach(polygon => polygon.options.set('visible', visible));
+}
+function removeParkingStallOverlays(placemark) {
+    const overlays = placemark?.properties.get('stallOverlays') || [];
+    overlays.forEach(polygon => map.geoObjects.remove(polygon));
+    if (placemark) placemark.properties.set('stallOverlays', []);
+}
+function hideAllParkingStallOverlays() {
+    Object.values(mapMarkers).forEach(placemark =>
+        setParkingStallOverlaysVisible(placemark, false)
+    );
+}
 function addMarkerToMap(id, data) {
     if (!map || !data || typeof ymaps === 'undefined') {
         return;
@@ -651,6 +691,7 @@ function addMarkerToMap(id, data) {
     if (mapMarkers[id]) {
         const oldPlacemark = mapMarkers[id];
         const oldPolygon = oldPlacemark.properties.get('polygon');
+        removeParkingStallOverlays(oldPlacemark);
         if (clusterer) {
             clusterer.remove(oldPlacemark);
         } else {
@@ -725,6 +766,8 @@ function addMarkerToMap(id, data) {
         map.geoObjects.add(polygon);
         polygon.__parkingId = id;
     }
+    const stallOverlays = createParkingStallOverlays(data);
+    stallOverlays.forEach(stall => map.geoObjects.add(stall));
     // Создаём маркер.
     const placemark = new ymaps.Placemark(
         [centerLat, centerLng],
@@ -737,6 +780,7 @@ function addMarkerToMap(id, data) {
              occupancyStatus: status,
              parkingId: id,
              polygon: polygon,
+             stallOverlays: stallOverlays,
              iconContent: markerContent
         },
           {
@@ -746,7 +790,9 @@ function addMarkerToMap(id, data) {
     );
     // Обработка нажатия на маркер.
     placemark.events.add('click', function() {
+        hideAllParkingStallOverlays();
         const selectedPolygon = placemark.properties.get('polygon');
+        setParkingStallOverlaysVisible(placemark, true);
         if (activePolygon && activePolygon !== selectedPolygon) {
             activePolygon.options.set('visible', false);
         }
@@ -849,11 +895,19 @@ function updateParkingMarker(id, data) {
     }
     const coordinatesChanged =
         JSON.stringify(oldCoords) !== JSON.stringify(newCoords);
+    const previousLayoutType = parkingDataCache[id]?.layoutType || 'perpendicular';
+    const layoutChanged = previousLayoutType !== (data.layoutType || 'perpendicular');
     // Удаляем старый полигон, если координаты изменились
     // или новые координаты отсутствуют.
     if (oldPolygon && (!hasValidPolygon || coordinatesChanged)) {
         map.geoObjects.remove(oldPolygon);
         placemark.properties.set('polygon', null);
+    }
+    if (coordinatesChanged || layoutChanged) {
+        removeParkingStallOverlays(placemark);
+        const stalls = createParkingStallOverlays(data);
+        stalls.forEach(stall => map.geoObjects.add(stall));
+        placemark.properties.set('stallOverlays', stalls);
     }
     // Создаём новый полигон или обновляем его стиль.
     if (hasValidPolygon) {
@@ -937,6 +991,7 @@ function removeParkingMarker(id) {
     const placemark = mapMarkers[id];
     if (!placemark || !map) return;
     const polygon = placemark.properties.get('polygon');
+    removeParkingStallOverlays(placemark);
     if (polygon) {
         map.geoObjects.remove(polygon);
         if (activePolygon === polygon) activePolygon = null;
@@ -956,6 +1011,7 @@ function clearAllMarkers() {
         const placemark = mapMarkers[id];
         if (!placemark) return;
         const polygon = placemark.properties.get('polygon');
+        removeParkingStallOverlays(placemark);
         if (polygon) {
             map.geoObjects.remove(polygon);
         }

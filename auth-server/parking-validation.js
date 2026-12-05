@@ -26,7 +26,8 @@ const MODERATION_FIELDS = new Set([
     'totalSpots',
     'lat',
     'lng',
-    'coordinates'
+    'coordinates',
+    'layoutType'
 ]);
 
 const TEXT_LIMITS = {
@@ -268,6 +269,12 @@ function validateModerationEditBody(body) {
     }
 
     const updates = {};
+    if (body.layoutType !== undefined) {
+        if (!['street', 'angled', 'perpendicular'].includes(body.layoutType)) {
+            return { error: 'Некорректный тип парковочной зоны' };
+        }
+        updates.layoutType = body.layoutType;
+    }
     for (const [field, maxLength] of Object.entries(TEXT_LIMITS)) {
         if (body[field] === undefined) continue;
         if (
@@ -378,7 +385,9 @@ function validateModerationProposedData(data) {
         !Number.isFinite(data.lng) ||
         data.lng < -180 ||
         data.lng > 180 ||
-        Boolean(validateParkingCoordinates(data.coordinates))
+        Boolean(validateParkingCoordinates(data.coordinates)) ||
+        (data.layoutType !== undefined &&
+            !['street', 'angled', 'perpendicular'].includes(data.layoutType))
     );
 }
 
