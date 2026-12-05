@@ -970,6 +970,25 @@ if (pendingOperation) {
     })
 );
         }
+        // Диагностика вместимости: сравниваем значение формы, payload и повторный расчёт.
+        const diagnosticLayoutType = requestParkingData.layoutType ||
+            document.getElementById('parkLayoutType')?.value || 'perpendicular';
+        const diagnosticCoordinates = requestParkingData.coordinates || coordsToSave;
+        const diagnosticEstimate = calculateParkingSpots(
+            diagnosticCoordinates,
+            diagnosticLayoutType
+        );
+        console.info('[ParkNear capacity diagnostic]', {
+            layoutType: diagnosticLayoutType,
+            formTotalSpots: totalSpots,
+            payloadTotalSpots: requestParkingData.totalSpots,
+            recalculatedTotalSpots: diagnosticEstimate,
+            coordinatesCount: Array.isArray(diagnosticCoordinates)
+                ? diagnosticCoordinates.length
+                : 0,
+            isPendingRetry: Boolean(pendingOperation)
+        });
+
         // 5. Отправляем запрос. При повторе operationId и payload не меняются.
         if (btn) btn.textContent = 'Сохраняем парковку...';
 
