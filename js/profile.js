@@ -823,9 +823,9 @@ async function loadModerationQueue(options = {}) {
         // Если очередь была синхронизирована во время обработки,
         // блокируем действия для уже отправленных заявок.
         moderationRequestsInFlight.forEach(id => {
-            const card = container.querySelector(
-                `[data-moderation-card="${CSS.escape(String(id))}"]`
-            );
+            const card = Array.from(
+                container.querySelectorAll('[data-moderation-card]')
+            ).find(element => element.dataset.moderationCard === String(id));
             if (card) {
                 card.querySelectorAll('button').forEach(button => {
                     button.disabled = true;
@@ -1593,7 +1593,8 @@ async function moderateParkingRequest(moderationId, action, sourceButton = null)
     }
 
     const card = sourceButton?.closest('[data-moderation-card]') ||
-        document.querySelector(`[data-moderation-card="${CSS.escape(id)}"]`);
+        Array.from(document.querySelectorAll('[data-moderation-card]'))
+            .find(element => element.dataset.moderationCard === id);
     const cardButtons = card
         ? Array.from(card.querySelectorAll('button'))
         : [];
