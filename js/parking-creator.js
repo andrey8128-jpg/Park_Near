@@ -297,12 +297,6 @@ function openAddPanelWithPolygon(coordinates, sizeCheck, restoreData = null) {
 <div class="form-group">
     <label>Тип парковочной зоны</label>
 <select id="parkLayoutType" class="input-field">
-    <option value="lot">
-        Отдельная парковочная площадка
-    </option>
-    <option value="yard">
-        Парковка во дворе
-    </option>
     <option value="street">
         Параллельно улице
     </option>
@@ -334,7 +328,10 @@ function openAddPanelWithPolygon(coordinates, sizeCheck, restoreData = null) {
         id="parkingEstimateHint"
         style="color:var(--text-secondary); font-size:12px; display:block; margin-top:4px;"
     >
-        Предварительная оценка. Количество можно изменить вручную.
+        ${suggestedSpots > 0
+            ? `Предварительно рассчитано: ${suggestedSpots} мест.`
+            : 'Не удалось оценить вместимость по контуру.'}
+        Можно изменить вручную.
     </small>
 </div>
             ${pendingOperation ? `

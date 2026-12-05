@@ -671,7 +671,7 @@ function calculatePolygonArea(coordinates) {
     }
     return Math.abs(area) / 2;
 }
-function calculateParkingSpots(coordinates, layoutType = 'lot') {
+function calculateParkingSpots(coordinates, layoutType = 'perpendicular') {
     if (!Array.isArray(coordinates) || coordinates.length < 4) {
         return 0;
     }
@@ -745,10 +745,6 @@ function calculateParkingSpots(coordinates, layoutType = 'lot') {
     if (length <= 0 || depth <= 0) {
         return 0;
     }
-    const settings = getUserParkingSettings() || {};
-    const spotArea = Number(settings.spotArea) > 0
-        ? Number(settings.spotArea)
-        : 12.5;
     let spots = 0;
     switch (layoutType) {
 // Параллельная парковка вдоль улицы.
@@ -781,16 +777,8 @@ case 'perpendicular': {
     spots = Math.floor(length / metersPerSpot);
     break;
 }
-        // Парковка во дворе.
-        case 'yard': {
-            spots = Math.floor(area / (spotArea * 2.4));
-            break;
-        }
-        // Отдельная площадка.
-        case 'lot':
         default: {
-            spots = Math.floor(area / (spotArea * 2));
-            break;
+            return 0;
         }
     }
     return Math.max(0, spots);
