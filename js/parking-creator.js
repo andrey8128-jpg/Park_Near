@@ -322,7 +322,7 @@ function openAddPanelWithPolygon(coordinates, sizeCheck, restoreData = null) {
     >
         ${suggestedSpots > 0
             ? `Предварительно рассчитано: ${suggestedSpots} мест.`
-            : 'Не удалось оценить вместимость по контуру.'}
+            : 'Не удалось автоматически рассчитать места для этой геометрии. Укажите количество вручную.'}
         Можно изменить вручную.
     </small>
 </div>
@@ -386,9 +386,15 @@ function openAddPanelWithPolygon(coordinates, sizeCheck, restoreData = null) {
                 manuallyChanged
             });
             spotsInput.value = estimated > 0 ? estimated : '';
+            if (spotsInput) {
+                spotsInput.placeholder = estimated > 0
+                    ? `Например: ${estimated}`
+                    : 'Укажите количество вручную';
+            }
             if (estimateHint) {
-                estimateHint.textContent =
-                    `Предварительно рассчитано: ${estimated} мест. Можно изменить вручную.`;
+                estimateHint.textContent = estimated > 0
+                    ? `Предварительно рассчитано: ${estimated} мест. Можно изменить вручную.`
+                    : 'Не удалось автоматически рассчитать места для этой геометрии. Укажите количество вручную.';
             }
         });
     }
