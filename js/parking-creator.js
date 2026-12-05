@@ -168,21 +168,7 @@ newParkingCoords = coordinates.map(c => [
         addBtn.textContent = '+';
     }
     isDrawingMode = false;
-const spots = calculateParkingSpots(
-    newParkingCoords,
-    'perpendicular'
-);
-if (spots > 0) {
-    showToast(
-        `🚗 Предварительно помещается около ${spots} мест`,
-        3000
-    );
-} else {
-    showToast(
-        '⚠️ Не удалось определить вместимость зоны',
-        2500
-    );
-}
+// Вместимость рассчитывается в форме после выбора типа парковки.
     openParkingForm();
 }
 function openParkingForm() {
@@ -394,7 +380,23 @@ function openAddPanelWithPolygon(coordinates, sizeCheck, restoreData = null) {
         });
     }
     if (pendingOperation) {
-        if (layoutInput) layoutInput.value = pendingOperation.payload.layoutType || 'perpendicular';
+        if (layoutInput) {
+            layoutInput.value = pendingOperation.payload.layoutType || 'perpendicular';
+        }
+        // При восстановлении черновика пересчитываем оценку для сохранённого типа,
+        // а не оставляем первоначальное значение для перпендикулярной парковки.
+        if (spotsInput) {
+            const estimated = calculateParkingSpots(
+                coordinates,
+                layoutInput?.value || 'perpendicular'
+            );
+            spotsInput.value = estimated > 0 ? estimated : '';
+            if (estimateHint) {
+                estimateHint.textContent = estimated > 0
+                    ? `Предварительно рассчитано: ${estimated} мест. Можно изменить вручную.`
+                    : 'Не удалось оценить вместимость для выбранного типа зоны. Можно указать количество вручную.';
+            }
+        }
         initMiniMap(coordinates);
         return;
     }
