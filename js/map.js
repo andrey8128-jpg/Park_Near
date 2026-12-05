@@ -991,6 +991,7 @@ function removeParkingMarker(id) {
     const placemark = mapMarkers[id];
     if (!placemark || !map) return;
     const polygon = placemark.properties.get('polygon');
+    removeParkingStallOverlays(placemark);
     if (polygon) {
         map.geoObjects.remove(polygon);
         if (activePolygon === polygon) activePolygon = null;
@@ -1010,6 +1011,7 @@ function clearAllMarkers() {
         const placemark = mapMarkers[id];
         if (!placemark) return;
         const polygon = placemark.properties.get('polygon');
+        removeParkingStallOverlays(placemark);
         if (polygon) {
             map.geoObjects.remove(polygon);
         }
