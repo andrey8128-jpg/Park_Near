@@ -3676,6 +3676,7 @@ app.post(
         'lat',
         'lng',
         'coordinates',
+        'layoutType',
         'occupiedSpots',
         'groupId',
         'isPaid',
