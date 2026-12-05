@@ -1647,7 +1647,14 @@ async function moderateParkingRequest(moderationId, action, sourceButton = null)
         void loadModerationQueue({ silent: true });
     } catch (error) {
         console.error('Ошибка обработки заявки:', error);
-        cardButtons.forEach(button => {
+        const currentCard = Array.from(
+            document.querySelectorAll('[data-moderation-card]')
+        ).find(element => element.dataset.moderationCard === id);
+        const buttonsToRestore = new Set([
+            ...cardButtons,
+            ...(currentCard ? currentCard.querySelectorAll('button') : [])
+        ]);
+        buttonsToRestore.forEach(button => {
             button.disabled = false;
         });
         if (sourceButton) {
