@@ -83,4 +83,7 @@
     }
 
     root.ParkNearParkingLayout = { generatePerpendicularStalls };
+    if (typeof module !== 'undefined' && module.exports) {
+        module.exports = { generatePerpendicularStalls };
+    }
 })(typeof window !== 'undefined' ? window : globalThis);
