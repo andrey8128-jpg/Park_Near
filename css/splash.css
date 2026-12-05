@@ -290,11 +290,16 @@
 }
 
 
-/* В установленной PWA заставка также должна заходить под нижнюю safe area. */
+/* В установленной PWA заставка растягивается по large viewport.
+   Нативный launch screen до загрузки HTML по-прежнему управляется iOS. */
 @media (display-mode: standalone), (display-mode: fullscreen) {
     #splashScreen {
+        position: absolute;
         top: 0;
-        bottom: calc(-1 * env(safe-area-inset-bottom, 0px));
-        height: auto;
+        right: 0;
+        bottom: auto;
+        left: 0;
+        height: 100vh;
+        min-height: 100vh;
     }
 }
