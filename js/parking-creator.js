@@ -297,12 +297,6 @@ function openAddPanelWithPolygon(coordinates, sizeCheck, restoreData = null) {
 <div class="form-group">
     <label>Тип парковочной зоны</label>
 <select id="parkLayoutType" class="input-field">
-    <option value="lot">
-        Отдельная парковочная площадка
-    </option>
-    <option value="yard">
-        Парковка во дворе
-    </option>
     <option value="street">
         Параллельно улице
     </option>
