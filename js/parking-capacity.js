@@ -74,7 +74,7 @@
         return fullModules * 2 + (remainder >= stallDepth ? 1 : 0);
     }
 
-    function calculateParkingSpots(coordinates, layoutType = 'lot', settings = {}) {
+    function calculateParkingSpots(coordinates, layoutType = 'perpendicular') {
         const points = toMetricPoints(coordinates);
         if (points.length < 3) return 0;
         const area = polygonArea(points);
@@ -82,21 +82,9 @@
         const { length, depth } = getOrientedDimensions(points);
         if (!Number.isFinite(length) || !Number.isFinite(depth) || length <= 0 || depth <= 0) return 0;
 
-        const configuredSpotArea = Number(settings.spotArea);
-        const spotArea = configuredSpotArea > 0 ? configuredSpotArea : 12.5;
         let spots = 0;
 
         switch (layoutType) {
-            // Самостоятельная площадка: площадь учитывает места, проезды и манёвры.
-            case 'lot':
-                spots = Math.floor(area / (spotArea * 2));
-                break;
-
-            // Двор: больше площади уходит на проезды, развороты и свободные зоны.
-            case 'yard':
-                spots = Math.floor(area / (spotArea * 2.4));
-                break;
-
             // Параллельная уличная парковка: один ряд вдоль бордюра.
             case 'street': {
                 if (depth < 2.2) return 0;
@@ -125,7 +113,7 @@
             }
 
             default:
-                spots = Math.floor(area / (spotArea * 2));
+                return 0;
         }
 
         return Number.isFinite(spots) ? Math.max(0, spots) : 0;
