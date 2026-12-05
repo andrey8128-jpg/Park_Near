@@ -43,3 +43,26 @@ test('only the three supported zone layouts are calculated', () => {
 test('invalid geometry returns zero', () => {
     assert.equal(calculateParkingSpots([[52, 13], [52, 13.1]], 'perpendicular'), 0);
 });
+
+test('angled parking keeps the same estimate for a rotated rectangular zone', () => {
+    const lat = 52.52;
+    const lng = 13.405;
+    const angle = Math.PI / 6;
+    const length = 60;
+    const depth = 6;
+    const localCorners = [
+        [0, 0],
+        [length, 0],
+        [length, depth],
+        [0, depth]
+    ].map(([x, y]) => [
+        x * Math.cos(angle) - y * Math.sin(angle),
+        x * Math.sin(angle) + y * Math.cos(angle)
+    ]);
+    const coordinates = localCorners.map(([x, y]) => [
+        lat + y / METERS_PER_LAT_DEGREE,
+        lng + x / (METERS_PER_LAT_DEGREE * Math.cos(lat * Math.PI / 180))
+    ]);
+
+    assert.equal(calculateParkingSpots(coordinates, 'angled'), 16);
+});

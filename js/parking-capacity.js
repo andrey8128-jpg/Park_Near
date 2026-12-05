@@ -36,34 +36,44 @@
         return Math.abs(twiceArea) / 2;
     }
 
+    // Ищем минимальный ориентированный ограничивающий прямоугольник.
+    // В отличие от PCA, ориентация не зависит от распределения вершин
+    // относительно центра и точнее следует рёбрам нарисованной зоны.
     function getOrientedDimensions(points) {
-        const center = points.reduce((sum, point) => ({
-            x: sum.x + point.x / points.length,
-            y: sum.y + point.y / points.length
-        }), { x: 0, y: 0 });
-        let xx = 0, yy = 0, xy = 0;
-        for (const point of points) {
-            const dx = point.x - center.x;
-            const dy = point.y - center.y;
-            xx += dx * dx;
-            yy += dy * dy;
-            xy += dx * dy;
+        let best = null;
+
+        for (let i = 0; i < points.length; i++) {
+            const a = points[i];
+            const b = points[(i + 1) % points.length];
+            const dx = b.x - a.x;
+            const dy = b.y - a.y;
+            const edgeLength = Math.hypot(dx, dy);
+            if (edgeLength < 0.01) continue;
+
+            const axisX = dx / edgeLength;
+            const axisY = dy / edgeLength;
+            const along = [];
+            const across = [];
+
+            for (const point of points) {
+                along.push(point.x * axisX + point.y * axisY);
+                across.push(-point.x * axisY + point.y * axisX);
+            }
+
+            const rawLength = Math.max(...along) - Math.min(...along);
+            const rawDepth = Math.max(...across) - Math.min(...across);
+            const area = rawLength * rawDepth;
+
+            if (!best || area < best.area) {
+                best = {
+                    area,
+                    length: Math.max(rawLength, rawDepth),
+                    depth: Math.min(rawLength, rawDepth)
+                };
+            }
         }
-        const angle = 0.5 * Math.atan2(2 * xy, xx - yy);
-        const axisX = Math.cos(angle);
-        const axisY = Math.sin(angle);
-        const along = [];
-        const across = [];
-        for (const point of points) {
-            const dx = point.x - center.x;
-            const dy = point.y - center.y;
-            along.push(dx * axisX + dy * axisY);
-            across.push(-dx * axisY + dy * axisX);
-        }
-        return {
-            length: Math.max(...along) - Math.min(...along),
-            depth: Math.max(...across) - Math.min(...across)
-        };
+
+        return best || { length: 0, depth: 0 };
     }
 
     function countParkingRows(depth, stallDepth, aisleDepth) {
