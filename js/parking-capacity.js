@@ -120,8 +120,10 @@
         const moduleDepth = stallDepth * 2 + aisleDepth;
 
         if (aisleDepth <= 0) {
-            for (let row = first; row + stallDepth <= maxAcross + EPSILON; row += stallDepth) {
-                rows.push({ position: row, aisleStart: null });
+            // Параллельная парковка считается одним рядом вдоль бордюра;
+            // второй ряд потребовал бы отдельного проезда.
+            if (first + stallDepth <= maxAcross + EPSILON) {
+                rows.push({ position: first, aisleStart: null });
             }
             return rows;
         }
