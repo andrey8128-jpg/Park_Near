@@ -117,35 +117,34 @@
     function getRows(minAcross, maxAcross, stallDepth, aisleDepth, offset) {
         const rows = [];
         const first = minAcross + offset;
-        const availableDepth = maxAcross - first;
+        const moduleDepth = stallDepth * 2 + aisleDepth;
 
         if (aisleDepth <= 0) {
             for (let row = first; row + stallDepth <= maxAcross + EPSILON; row += stallDepth) {
-                rows.push(row);
+                rows.push({ position: row, aisleStart: null });
             }
             return rows;
         }
 
-        // В модуле: парковочное место + проезд + парковочное место.
-        const moduleDepth = stallDepth * 2 + aisleDepth;
+        // Проезд входит в нарисованную зону. Без места для проезда
+        // ряд не считается пригодным для реального использования.
         for (let moduleStart = first;
-            moduleStart + stallDepth <= maxAcross + EPSILON;
+            moduleStart + stallDepth + aisleDepth <= maxAcross + EPSILON;
             moduleStart += moduleDepth) {
-            rows.push(moduleStart);
+            rows.push({
+                position: moduleStart,
+                aisleStart: moduleStart + stallDepth
+            });
+
             const secondRow = moduleStart + stallDepth + aisleDepth;
             if (secondRow + stallDepth <= maxAcross + EPSILON) {
-                rows.push(secondRow);
+                rows.push({
+                    position: secondRow,
+                    aisleStart: moduleStart + stallDepth
+                });
             }
         }
 
-        // Если в остатке после полного модуля помещается ещё один ряд,
-        // он может использоваться как односторонний ряд.
-        const usedModules = Math.floor(availableDepth / moduleDepth);
-        const remainderStart = first + usedModules * moduleDepth;
-        if (remainderStart + stallDepth <= maxAcross + EPSILON &&
-            !rows.some(row => Math.abs(row - remainderStart) < EPSILON)) {
-            rows.push(remainderStart);
-        }
         return rows;
     }
 
@@ -176,16 +175,23 @@
                 );
                 let count = 0;
 
-                for (const rowStart of rows) {
+                for (const row of rows) {
                     for (
                         let start = minAlong + alongOffset;
                         start + config.pitch <= maxAlong + EPSILON;
                         start += config.pitch
                     ) {
-                        if (rectangleFits(
-                            points, axis, start, rowStart,
+                        const stallFits = rectangleFits(
+                            points, axis, start, row.position,
                             config.pitch, config.stallDepth
-                        )) {
+                        );
+                        const aisleFits = row.aisleStart === null ||
+                            rectangleFits(
+                                points, axis, start, row.aisleStart,
+                                config.pitch, config.aisleDepth
+                            );
+
+                        if (stallFits && aisleFits) {
                             count++;
                             if (count >= 500) return 500;
                         }
