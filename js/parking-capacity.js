@@ -198,8 +198,8 @@
         const minAcross = Math.min(...projected.map(p => p.across));
         const maxAcross = Math.max(...projected.map(p => p.across));
 
-        if (maxAlong - minAlong < config.pitch ||
-            maxAcross - minAcross < config.stallDepth) return 0;
+        if (maxAlong - minAlong < config.pitch - EPSILON ||
+            maxAcross - minAcross < config.stallDepth - EPSILON) return 0;
 
         let best = 0;
         for (const alongOffset of [0, config.pitch / 2]) {
