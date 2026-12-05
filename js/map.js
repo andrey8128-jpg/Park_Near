@@ -1086,11 +1086,16 @@ function loadAllParkings(city = '', force = false, requireCachePersistence = fal
     });
 }
 let markerCount = 0;
+        const markerCreationFailures = [];
         visibleEntries.forEach(([id, parking]) => {
             try {
                 addMarkerToMap(id, parking);
                 markerCount++;
             } catch (error) {
+                markerCreationFailures.push({
+                    id,
+                    error: error?.message || String(error)
+                });
                 console.error(
                     'Ошибка создания маркера:',
                     id,
@@ -1098,6 +1103,12 @@ let markerCount = 0;
                 );
             }
         });
+        loadDiagnostics = {
+            ...loadDiagnostics,
+            markerCount,
+            markerCreationFailures
+        };
+        window.ParkNearParkingLoadDiagnostics = loadDiagnostics;
         updateTotalFreeCircle();
         console.log('Отображение парковок:', {
             total: entries.length,
