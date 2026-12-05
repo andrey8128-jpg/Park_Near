@@ -1,6 +1,6 @@
 /*
  * Предварительная оценка вместимости по фактическому контуру зоны.
- * Размеры мест и проездов являются расчётными допущениями, а не нормативным проектом.
+ * Расчёт использует типовые габариты автомобиля и проезды, поэтому является оценкой.
  */
 (function (root) {
     'use strict';
@@ -8,8 +8,7 @@
     const METERS_PER_DEGREE = 111320;
     const VEHICLE_WIDTH = 2.5;
     const VEHICLE_LENGTH = 5;
-    const AISLE_PERPENDICULAR = 5.5;
-    const AISLE_ANGLED = 5;
+    const EPSILON = 0.02;
 
     function toMetricPoints(coordinates) {
         if (!Array.isArray(coordinates)) return [];
@@ -57,9 +56,18 @@
         for (let i = 0, j = polygon.length - 1; i < polygon.length; j = i++) {
             const a = polygon[i];
             const b = polygon[j];
+            const dx = b.x - a.x;
+            const dy = b.y - a.y;
+            const cross = (point.x - a.x) * dy - (point.y - a.y) * dx;
+            const within =
+                point.x >= Math.min(a.x, b.x) - EPSILON &&
+                point.x <= Math.max(a.x, b.x) + EPSILON &&
+                point.y >= Math.min(a.y, b.y) - EPSILON &&
+                point.y <= Math.max(a.y, b.y) + EPSILON;
+            if (Math.abs(cross) <= EPSILON && within) return true;
+
             const crosses = ((a.y > point.y) !== (b.y > point.y)) &&
-                (point.x < (b.x - a.x) * (point.y - a.y) /
-                    (b.y - a.y) + a.x);
+                (point.x < dx * (point.y - a.y) / dy + a.x);
             if (crosses) inside = !inside;
         }
         return inside;
@@ -78,7 +86,6 @@
             if (length < 0.5) continue;
 
             let angle = Math.atan2(dy, dx);
-            // Направление оси несущественно: угол нормализуется в диапазон [0, PI).
             angle = ((angle % Math.PI) + Math.PI) % Math.PI;
             const key = Math.round(angle * 1000);
             if (seen.has(key)) continue;
@@ -88,22 +95,11 @@
         return axes;
     }
 
-    function projectPolygon(points, axis) {
-        const vx = -axis.uy;
-        const vy = axis.ux;
-        return points.map(point => ({
-            along: point.x * axis.ux + point.y * axis.uy,
-            across: point.x * vx + point.y * vy
-        }));
-    }
-
     function rectangleFits(polygon, axis, along, across, width, depth) {
         const vx = -axis.uy;
         const vy = axis.ux;
-
-        // Проверяем не только углы, но и внутренние точки прямоугольника:
-        // это отсекает места, пересекающие вогнутые участки границы.
         const samples = [0, 0.5, 1];
+
         for (const xPart of samples) {
             for (const yPart of samples) {
                 const x = along + width * xPart;
@@ -118,32 +114,72 @@
         return true;
     }
 
+    function getRows(minAcross, maxAcross, stallDepth, aisleDepth, offset) {
+        const rows = [];
+        const first = minAcross + offset;
+        const availableDepth = maxAcross - first;
+
+        if (aisleDepth <= 0) {
+            for (let row = first; row + stallDepth <= maxAcross + EPSILON; row += stallDepth) {
+                rows.push(row);
+            }
+            return rows;
+        }
+
+        // В модуле: парковочное место + проезд + парковочное место.
+        const moduleDepth = stallDepth * 2 + aisleDepth;
+        for (let moduleStart = first;
+            moduleStart + stallDepth <= maxAcross + EPSILON;
+            moduleStart += moduleDepth) {
+            rows.push(moduleStart);
+            const secondRow = moduleStart + stallDepth + aisleDepth;
+            if (secondRow + stallDepth <= maxAcross + EPSILON) {
+                rows.push(secondRow);
+            }
+        }
+
+        // Если в остатке после полного модуля помещается ещё один ряд,
+        // он может использоваться как односторонний ряд.
+        const usedModules = Math.floor(availableDepth / moduleDepth);
+        const remainderStart = first + usedModules * moduleDepth;
+        if (remainderStart + stallDepth <= maxAcross + EPSILON &&
+            !rows.some(row => Math.abs(row - remainderStart) < EPSILON)) {
+            rows.push(remainderStart);
+        }
+        return rows;
+    }
+
     function countForAxis(points, axis, config) {
-        const projected = projectPolygon(points, axis);
+        const vx = -axis.uy;
+        const vy = axis.ux;
+        const projected = points.map(point => ({
+            along: point.x * axis.ux + point.y * axis.uy,
+            across: point.x * vx + point.y * vy
+        }));
         const minAlong = Math.min(...projected.map(p => p.along));
         const maxAlong = Math.max(...projected.map(p => p.along));
         const minAcross = Math.min(...projected.map(p => p.across));
         const maxAcross = Math.max(...projected.map(p => p.across));
-        const length = maxAlong - minAlong;
-        const depth = maxAcross - minAcross;
 
-        if (length < config.pitch || depth < config.stallDepth) return 0;
+        if (maxAlong - minAlong < config.pitch ||
+            maxAcross - minAcross < config.stallDepth) return 0;
 
         let best = 0;
-        // Сдвиг сетки позволяет не терять места из-за произвольного положения
-        // первой вершины полигона относительно парковочного ряда.
         const alongOffsets = [0, config.pitch / 2];
         const acrossOffsets = [0, config.stallDepth / 2];
 
         for (const alongOffset of alongOffsets) {
             for (const acrossOffset of acrossOffsets) {
+                const rows = getRows(
+                    minAcross, maxAcross, config.stallDepth,
+                    config.aisleDepth, acrossOffset
+                );
                 let count = 0;
-                let rowStart = minAcross + acrossOffset;
 
-                while (rowStart + config.stallDepth <= maxAcross + 0.001) {
+                for (const rowStart of rows) {
                     for (
                         let start = minAlong + alongOffset;
-                        start + config.pitch <= maxAlong + 0.001;
+                        start + config.pitch <= maxAlong + EPSILON;
                         start += config.pitch
                     ) {
                         if (rectangleFits(
@@ -152,25 +188,6 @@
                         )) {
                             count++;
                             if (count >= 500) return 500;
-                        }
-                    }
-
-                    if (config.aisleDepth === 0) {
-                        rowStart += config.stallDepth;
-                    } else {
-                        // После первого ряда оставляем проезд, затем второй ряд.
-                        const rowInModule = Math.round(
-                            (rowStart - (minAcross + acrossOffset)) /
-                            (2 * config.stallDepth + config.aisleDepth)
-                        );
-                        const withinModule = rowStart -
-                            (minAcross + acrossOffset) -
-                            rowInModule * (2 * config.stallDepth + config.aisleDepth);
-
-                        if (withinModule < config.stallDepth / 2) {
-                            rowStart += config.stallDepth + config.aisleDepth;
-                        } else {
-                            rowStart += config.stallDepth + config.aisleDepth;
                         }
                     }
                 }
@@ -182,16 +199,13 @@
 
     function calculateParkingSpots(coordinates, layoutType = 'perpendicular') {
         const points = toMetricPoints(coordinates);
-        if (points.length < 3) return 0;
-
-        const area = polygonArea(points);
-        if (!Number.isFinite(area) || area < 1) return 0;
+        if (points.length < 3 || polygonArea(points) < 1) return 0;
 
         let config;
         switch (layoutType) {
             case 'street':
                 // Параллельный ряд: 6 м вдоль улицы и 2,5 м глубины.
-                // Проезд считается находящимся за пределами выделенной зоны.
+                // Проезд считается за пределами нарисованной парковочной зоны.
                 config = { pitch: 6, stallDepth: VEHICLE_WIDTH, aisleDepth: 0 };
                 break;
             case 'angled': {
@@ -200,7 +214,7 @@
                     pitch: VEHICLE_WIDTH / Math.sin(angle),
                     stallDepth: VEHICLE_LENGTH * Math.sin(angle) +
                         VEHICLE_WIDTH * Math.cos(angle),
-                    aisleDepth: AISLE_ANGLED
+                    aisleDepth: 5
                 };
                 break;
             }
@@ -208,18 +222,15 @@
                 config = {
                     pitch: VEHICLE_WIDTH,
                     stallDepth: VEHICLE_LENGTH,
-                    aisleDepth: AISLE_PERPENDICULAR
+                    aisleDepth: 5.5
                 };
                 break;
             default:
                 return 0;
         }
 
-        const axes = makeAxes(points);
-        if (!axes.length) return 0;
-
         let best = 0;
-        for (const axis of axes) {
+        for (const axis of makeAxes(points)) {
             best = Math.max(best, countForAxis(points, axis, config));
             if (best >= 500) return 500;
         }
