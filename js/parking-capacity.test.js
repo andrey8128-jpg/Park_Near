@@ -31,9 +31,13 @@ test('angled parking uses a wider stall pitch than perpendicular parking', () =>
     assert.equal(calculateParkingSpots(zone, 'angled'), 16);
 });
 
-test('yard and standalone lot use different area efficiency factors', () => {
-    const zone = rectangle(50, 20);
-    assert.ok(calculateParkingSpots(zone, 'lot') > calculateParkingSpots(zone, 'yard'));
+test('only the three supported zone layouts are calculated', () => {
+    const zone = rectangle(60, 16);
+    assert.ok(calculateParkingSpots(zone, 'street') > 0);
+    assert.ok(calculateParkingSpots(zone, 'angled') > 0);
+    assert.ok(calculateParkingSpots(zone, 'perpendicular') > 0);
+    assert.equal(calculateParkingSpots(zone, 'lot'), 0);
+    assert.equal(calculateParkingSpots(zone, 'yard'), 0);
 });
 
 test('invalid geometry returns zero', () => {
