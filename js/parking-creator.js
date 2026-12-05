@@ -249,6 +249,12 @@ function openAddPanelWithPolygon(coordinates, sizeCheck, restoreData = null) {
             coordinates,
             defaultLayoutType
         );
+        console.info('[ParkNear capacity diagnostic]', {
+            phase: 'form-open',
+            layoutType: defaultLayoutType,
+            estimatedTotalSpots: suggestedSpots,
+            coordinatesCount: Array.isArray(coordinates) ? coordinates.length : 0
+        });
         const spotsPlaceholder = suggestedSpots > 0 ? `Например: ${suggestedSpots}` : 'Например: 10';
         panelContent.innerHTML = `
             <div class="form-group">
@@ -372,6 +378,13 @@ function openAddPanelWithPolygon(coordinates, sizeCheck, restoreData = null) {
                 coordinates,
                 layoutInput.value
             );
+            console.info('[ParkNear capacity diagnostic]', {
+                phase: 'layout-change',
+                layoutType: layoutInput.value,
+                estimatedTotalSpots: estimated,
+                coordinatesCount: Array.isArray(coordinates) ? coordinates.length : 0,
+                manuallyChanged
+            });
             spotsInput.value = estimated > 0 ? estimated : '';
             if (estimateHint) {
                 estimateHint.textContent =
@@ -970,25 +983,6 @@ if (pendingOperation) {
     })
 );
         }
-        // Диагностика вместимости: сравниваем значение формы, payload и повторный расчёт.
-        const diagnosticLayoutType = requestParkingData.layoutType ||
-            document.getElementById('parkLayoutType')?.value || 'perpendicular';
-        const diagnosticCoordinates = requestParkingData.coordinates || coordsToSave;
-        const diagnosticEstimate = calculateParkingSpots(
-            diagnosticCoordinates,
-            diagnosticLayoutType
-        );
-        console.info('[ParkNear capacity diagnostic]', {
-            layoutType: diagnosticLayoutType,
-            formTotalSpots: totalSpots,
-            payloadTotalSpots: requestParkingData.totalSpots,
-            recalculatedTotalSpots: diagnosticEstimate,
-            coordinatesCount: Array.isArray(diagnosticCoordinates)
-                ? diagnosticCoordinates.length
-                : 0,
-            isPendingRetry: Boolean(pendingOperation)
-        });
-
         // 5. Отправляем запрос. При повторе operationId и payload не меняются.
         if (btn) btn.textContent = 'Сохраняем парковку...';
 
