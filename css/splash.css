@@ -290,16 +290,10 @@
 }
 
 
-/* В установленной PWA заставка растягивается по large viewport.
-   Нативный launch screen до загрузки HTML по-прежнему управляется iOS. */
-@media (display-mode: standalone), (display-mode: fullscreen) {
-    #splashScreen {
-        position: absolute;
-        top: 0;
-        right: 0;
-        bottom: auto;
-        left: 0;
-        height: 100vh;
-        min-height: 100vh;
-    }
+/* Заставка использует тот же фиксированный экранный viewport во всех режимах. */
+#splashScreen {
+    position: fixed;
+    inset: 0;
+    width: 100%;
+    height: 100%;
 }
