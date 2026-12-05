@@ -232,13 +232,11 @@ body {
 }
 /* ===== КАРТА НА ВСЮ ВЫСОТУ ЭКРАНА ===== */
 #map {
+    /* Единый фиксированный viewport для карты и всех плавающих элементов. */
     position: fixed;
-    top: 0;
-    right: 0;
-    bottom: auto;
-    left: 0;
+    inset: 0;
     width: 100%;
-    height: var(--pn-viewport-height, 100vh);
+    height: auto;
     min-height: 0;
     margin: 0;
     padding: 0;
@@ -2246,34 +2244,6 @@ body.dark-theme #donateBtn {
     }
 }
 
-
-
-/* ===== IOS PWA: EXPERIMENTAL SAFE-AREA EXTENSION =====
-   iOS 26 standalone reports a 812px fixed viewport while 100vh is 874px.
-   Use an absolute map surface sized to the large viewport so it can paint
-   beyond the fixed-position containing block. Safari browser mode is untouched.
-*/
-@media (display-mode: standalone), (display-mode: fullscreen) {
-    html,
-    body {
-        overflow: visible;
-    }
-
-    body {
-        min-height: 100vh;
-        height: 100vh;
-    }
-
-    #map {
-        position: absolute;
-        top: 0;
-        right: 0;
-        bottom: auto;
-        left: 0;
-        height: 100vh;
-        min-height: 100vh;
-    }
-}
 
 
 /* ========================================
