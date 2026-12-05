@@ -1033,7 +1033,42 @@ function loadAllParkings(city = '', force = false, requireCachePersistence = fal
     const selectedCity = String(
         city || currentCity || ''
     ).trim();
+    let loadDiagnostics = {};
     function renderMarkers(data) {
+        const entries = Object.entries(data || {});
+        const matching = selectedCity
+            ? entries.filter(([, parking]) =>
+                normalizeCity(getParkingCity(parking)) === normalizeCity(selectedCity)
+            )
+            : entries;
+        const filteredOut = selectedCity
+            ? entries.filter(([, parking]) =>
+                normalizeCity(getParkingCity(parking)) !== normalizeCity(selectedCity)
+            ).map(([id, parking]) => ({
+                id,
+                city: parking?.city || '',
+                addressCity: parking?.addressCity || '',
+                regionCity: parking?.regionCity || '',
+                address: parking?.address || ''
+            }))
+            : [];
+
+        loadDiagnostics = {
+            ...loadDiagnostics,
+            selectedCity: selectedCity || '',
+            cachedRows: entries.length,
+            visibleRows: matching.length,
+            cityFilteredOut: filteredOut
+        };
+        window.ParkNearParkingLoadDiagnostics = loadDiagnostics;
+
+        if (filteredOut.length > 0) {
+            console.warn(
+                'Park Near: парковки исключены фильтром города:',
+                filteredOut
+            );
+        }
+
         // Если карта ещё не готова, сохраняем данные.
         // Маркеры будут добавлены после повторного вызова функции.
         if (!map) {
@@ -1043,12 +1078,6 @@ function loadAllParkings(city = '', force = false, requireCachePersistence = fal
             return false;
         }
         clearAllMarkers();
-        const entries = Object.entries(data || {});
-        const matching = selectedCity
-    ? entries.filter(([, parking]) => {
-        return normalizeCity(getParkingCity(parking)) === normalizeCity(selectedCity);
-    })
-    : entries;
         const visibleEntries = matching;
         if (selectedCity && matching.length === 0) {
            console.warn('Для выбранного города парковки не найдены:', {
@@ -1125,6 +1154,9 @@ if (parkingsLoadPromise) {
     );
     const requestPromise = (async () => {
     const newCache = {};
+    let apiRowsReceived = 0;
+    const invalidCoordinateParkings = [];
+    const missingCityParkings = [];
     const pageSize = 500;
     let offset = 0;
     let total = null;
@@ -1171,6 +1203,7 @@ if (parkingsLoadPromise) {
         if (total === null) {
             total = Number(result.total);
         }
+        apiRowsReceived += result.parkings.length;
         if (result.parkings.length === 0 && offset < total) {
             throw new Error('Сервер вернул пустую страницу парковок');
         }
@@ -1186,8 +1219,18 @@ if (parkingsLoadPromise) {
                 Math.abs(lat) > 90 ||
                 Math.abs(lng) > 180
             ) {
-                console.warn('Некорректные координаты парковки:', id, node);
+                invalidCoordinateParkings.push({
+                    id,
+                    lat: node.lat ?? null,
+                    lng: node.lng ?? null
+                });
                 return;
+            }
+            if (!getParkingCity(node)) {
+                missingCityParkings.push({
+                    id,
+                    address: node.address || ''
+                });
             }
             const totalSpots = Math.max(0, Number(node.totalSpots) || 0);
             const occupiedSpots = Math.min(
@@ -1207,6 +1250,24 @@ if (parkingsLoadPromise) {
         offset += result.parkings.length;
     }
     // Сохраняем данные только после загрузки всех страниц.
+    loadDiagnostics = {
+        apiTotal: total,
+        apiRowsReceived,
+        invalidCoordinateParkings,
+        missingCityParkings
+    };
+    if (invalidCoordinateParkings.length > 0) {
+        console.error(
+            'Park Near: записи получены от API, но исключены из кэша из-за координат:',
+            invalidCoordinateParkings
+        );
+    }
+    if (missingCityParkings.length > 0) {
+        console.warn(
+            'Park Near: у парковок отсутствуют все поддерживаемые поля города:',
+            missingCityParkings
+        );
+    }
     parkingDataCache = newCache;
     lastDataRefresh = Date.now();
     window.isOfflineMode = false;
