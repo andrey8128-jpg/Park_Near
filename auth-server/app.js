@@ -2123,6 +2123,7 @@ const PUBLIC_PARKING_FIELDS = [
     'longitude',
     'coords',
     'coordinates',
+    'layoutType',
     'totalSpots',
     'occupiedSpots',
     'isPaid',
@@ -3720,6 +3721,12 @@ app.post(
     const lat = parking.lat;
     const lng = parking.lng;
     const coordinates = parking.coordinates;
+    const layoutType = parking.layoutType === undefined
+        ? 'perpendicular'
+        : parking.layoutType;
+    if (!['street', 'angled', 'perpendicular'].includes(layoutType)) {
+        return invalid('Некорректный тип парковочной зоны');
+    }
 
     if (
         !Number.isInteger(totalSpots) ||
@@ -3773,6 +3780,7 @@ app.post(
         lat,
         lng,
         coordinates,
+        layoutType,
         totalSpots,
         manualOccupiedSpots: 0,
         occupiedSpots: 0,
