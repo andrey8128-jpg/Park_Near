@@ -393,7 +393,11 @@ function openAddPanelWithPolygon(coordinates, sizeCheck, restoreData = null) {
             }
         });
     }
-    if (pendingOperation) return;
+    if (pendingOperation) {
+        if (layoutInput) layoutInput.value = pendingOperation.payload.layoutType || 'perpendicular';
+        initMiniMap(coordinates);
+        return;
+    }
     // Восстанавливаем сохранённые значения формы.
     if (restoreData) {
         const streetTypeInput = document.getElementById('parkStreetType');
@@ -746,7 +750,9 @@ let coordsToSave = pendingOperation
     const fingerprint = JSON.stringify({
         userId: currentUser.id,
         coordinates: coordsToSave,
-        layoutType: document.getElementById('parkLayoutType')?.value || 'perpendicular',
+        ...(pendingOperation?.formData?.layoutType === undefined && pendingOperation
+            ? {}
+            : { layoutType: document.getElementById('parkLayoutType')?.value || 'perpendicular' }),
         totalSpots,
         streetType,
         streetName,
@@ -951,6 +957,7 @@ if (pendingOperation) {
             streetName,
             houseNumber,
             totalSpots,
+            layoutType: document.getElementById('parkLayoutType')?.value || 'perpendicular',
             coordinates: coordsToSave
         },
 
