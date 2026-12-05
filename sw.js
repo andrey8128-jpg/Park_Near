@@ -1,4 +1,4 @@
-const CACHE_NAME = 'parknear-shell-v140';
+const CACHE_NAME = 'parknear-shell-v141';
 const BASE_PATH = new URL('.', self.location.href).pathname;
 const DEFAULT_ICON = `${BASE_PATH}assets/images/logo.png`;
 
@@ -9,33 +9,33 @@ const APP_FILES = [
     './assets/images/logo.png',
 
     // CSS
-    './css/style.css?v=20261205-2',
-    './css/splash.css?v=20261205-2',
-    './css/edit.park.css?v=20261204-1',
-    './css/park.card.css?v=20261201-1',
-    './css/active-parking.css?v=20261124-4',
-    './css/tab-bar.css?v=20261124-4',
-    './css/favorites.css?v=20261126-5',
-    './css/profile.css?v=20261204-1',
+    './css/style.css?v=20261205-5',
+    './css/splash.css?v=20261205-5',
+    './css/edit.park.css?v=20261205-5',
+    './css/park.card.css?v=20261205-5',
+    './css/active-parking.css?v=20261205-5',
+    './css/tab-bar.css?v=20261205-5',
+    './css/favorites.css?v=20261205-5',
+    './css/profile.css?v=20261205-5',
 
     // JavaScript
-    './js/offline-storage.js?v=20261203-3',
-    './js/parking-layout.js?v=20261205-1',
-    './js/map.js?v=20261205-1',
-    './js/app.js?v=20261204-1',
-    './js/parking-capacity.js?v=20261205-1',
-    './js/push-notifications.js',
-    './js/navigation.js?v=20261204-1',
-    './js/city-selector.js?v=20261118-2',
-    './js/icons.js?v=20261201-2',
-    './js/car-selector.js',
-    './js/active-parking.js?v=20261116-4',
-    './js/parking-creator.js?v=20261205-2',
-    './js/profile.js?v=20261205-3',
-    './js/my-addresses.js?v=20261116-5',
-    './js/favorites.js?v=20261203-3',
-    './js/settings.js?v=20261204-1',
-    './js/onboarding.js?v=20261126-3',
+    './js/offline-storage.js?v=20261205-5',
+    './js/parking-layout.js?v=20261205-5',
+    './js/map.js?v=20261205-5',
+    './js/app.js?v=20261205-5',
+    './js/parking-capacity.js?v=20261205-5',
+    './js/push-notifications.js?v=20261205-5',
+    './js/navigation.js?v=20261205-5',
+    './js/city-selector.js?v=20261205-5',
+    './js/icons.js?v=20261205-5',
+    './js/car-selector.js?v=20261205-5',
+    './js/active-parking.js?v=20261205-5',
+    './js/parking-creator.js?v=20261205-5',
+    './js/profile.js?v=20261205-5',
+    './js/my-addresses.js?v=20261205-5',
+    './js/favorites.js?v=20261205-5',
+    './js/settings.js?v=20261205-5',
+    './js/onboarding.js?v=20261205-5',
 ];
 
 self.addEventListener('install', event => {
