@@ -783,6 +783,9 @@ if (pendingOperation) {
         const currentDraftFingerprint = JSON.stringify({
             userId: currentUser.id,
             coordinates: currentDraftCoords,
+            ...(pendingOperation?.formData?.layoutType === undefined && pendingOperation
+                ? {}
+                : { layoutType: document.getElementById('parkLayoutType')?.value || 'perpendicular' }),
             totalSpots: currentDraftSpots,
             streetType,
             streetName,
