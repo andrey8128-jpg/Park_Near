@@ -1,6 +1,6 @@
 /*
  * Предварительная оценка вместимости по фактическому контуру зоны.
- * Расчёт использует типовые габариты автомобиля и проезды, поэтому является оценкой.
+ * Габариты типовые; результат является оценкой, а не проектом организации движения.
  */
 (function (root) {
     'use strict';
@@ -51,102 +51,138 @@
         return Math.abs(twiceArea) / 2;
     }
 
+    function pointOnSegment(point, a, b) {
+        const dx = b.x - a.x;
+        const dy = b.y - a.y;
+        const cross = (point.x - a.x) * dy - (point.y - a.y) * dx;
+        if (Math.abs(cross) > EPSILON) return false;
+        return point.x >= Math.min(a.x, b.x) - EPSILON &&
+            point.x <= Math.max(a.x, b.x) + EPSILON &&
+            point.y >= Math.min(a.y, b.y) - EPSILON &&
+            point.y <= Math.max(a.y, b.y) + EPSILON;
+    }
+
     function pointInPolygon(point, polygon) {
         let inside = false;
         for (let i = 0, j = polygon.length - 1; i < polygon.length; j = i++) {
-            const a = polygon[i];
-            const b = polygon[j];
-            const dx = b.x - a.x;
-            const dy = b.y - a.y;
-            const cross = (point.x - a.x) * dy - (point.y - a.y) * dx;
-            const within =
-                point.x >= Math.min(a.x, b.x) - EPSILON &&
-                point.x <= Math.max(a.x, b.x) + EPSILON &&
-                point.y >= Math.min(a.y, b.y) - EPSILON &&
-                point.y <= Math.max(a.y, b.y) + EPSILON;
-            if (Math.abs(cross) <= EPSILON && within) return true;
+            const a = polygon[j];
+            const b = polygon[i];
+            if (pointOnSegment(point, a, b)) return true;
 
-            const crosses = ((a.y > point.y) !== (b.y > point.y)) &&
-                (point.x < dx * (point.y - a.y) / dy + a.x);
-            if (crosses) inside = !inside;
+            if ((a.y > point.y) !== (b.y > point.y)) {
+                const intersectionX = a.x +
+                    (point.y - a.y) * (b.x - a.x) / (b.y - a.y);
+                if (point.x < intersectionX) inside = !inside;
+            }
         }
         return inside;
     }
 
-    function makeAxes(points) {
-        const axes = [];
-        const seen = new Set();
-
-        for (let i = 0; i < points.length; i++) {
-            const a = points[i];
-            const b = points[(i + 1) % points.length];
-            const dx = b.x - a.x;
-            const dy = b.y - a.y;
-            const length = Math.hypot(dx, dy);
-            if (length < 0.5) continue;
-
-            let angle = Math.atan2(dy, dx);
-            angle = ((angle % Math.PI) + Math.PI) % Math.PI;
-            const key = Math.round(angle * 1000);
-            if (seen.has(key)) continue;
-            seen.add(key);
-            axes.push({ ux: Math.cos(angle), uy: Math.sin(angle) });
-        }
-        return axes;
+    function orientation(a, b, c) {
+        return (b.x - a.x) * (c.y - a.y) -
+            (b.y - a.y) * (c.x - a.x);
     }
 
+    function segmentsProperlyIntersect(a, b, c, d) {
+        const o1 = orientation(a, b, c);
+        const o2 = orientation(a, b, d);
+        const o3 = orientation(c, d, a);
+        const o4 = orientation(c, d, b);
+        return ((o1 > EPSILON && o2 < -EPSILON) ||
+                (o1 < -EPSILON && o2 > EPSILON)) &&
+            ((o3 > EPSILON && o4 < -EPSILON) ||
+                (o3 < -EPSILON && o4 > EPSILON));
+    }
+
+    // Проверяем не только углы: ребро вогнутого полигона не должно
+    // пересекать внутренность прямоугольника.
     function rectangleFits(polygon, axis, along, across, width, depth) {
         const vx = -axis.uy;
         const vy = axis.ux;
-        const samples = [0, 0.5, 1];
+        const toWorld = (x, y) => ({
+            x: x * axis.ux + y * vx,
+            y: x * axis.uy + y * vy
+        });
+        const corners = [
+            toWorld(along, across),
+            toWorld(along + width, across),
+            toWorld(along + width, across + depth),
+            toWorld(along, across + depth)
+        ];
 
-        for (const xPart of samples) {
-            for (const yPart of samples) {
-                const x = along + width * xPart;
-                const y = across + depth * yPart;
-                const point = {
-                    x: x * axis.ux + y * vx,
-                    y: x * axis.uy + y * vy
-                };
-                if (!pointInPolygon(point, polygon)) return false;
+        if (!corners.every(point => pointInPolygon(point, polygon))) {
+            return false;
+        }
+
+        for (let i = 0; i < polygon.length; i++) {
+            const a = polygon[i];
+            const b = polygon[(i + 1) % polygon.length];
+            for (let j = 0; j < corners.length; j++) {
+                if (segmentsProperlyIntersect(
+                    a, b, corners[j], corners[(j + 1) % corners.length]
+                )) return false;
+            }
+            // Вершина полигона строго внутри прямоугольника означает,
+            // что граница зоны проходит через его внутреннюю часть.
+            const localX = (a.x * axis.ux + a.y * axis.uy) - along;
+            const localY = (a.x * vx + a.y * vy) - across;
+            if (localX > EPSILON && localX < width - EPSILON &&
+                localY > EPSILON && localY < depth - EPSILON) {
+                return false;
             }
         }
         return true;
     }
 
-    function getRows(minAcross, maxAcross, stallDepth, aisleDepth, offset) {
-        const rows = [];
+    // Главная ось зоны по PCA. Это не позволяет алгоритму искусственно
+    // повернуть схему на 90° ради большего числа мест.
+    function getMainAxis(points) {
+        const center = points.reduce((sum, p) => ({
+            x: sum.x + p.x / points.length,
+            y: sum.y + p.y / points.length
+        }), { x: 0, y: 0 });
+        let xx = 0;
+        let yy = 0;
+        let xy = 0;
+        for (const point of points) {
+            const x = point.x - center.x;
+            const y = point.y - center.y;
+            xx += x * x;
+            yy += y * y;
+            xy += x * y;
+        }
+        const angle = 0.5 * Math.atan2(2 * xy, xx - yy);
+        return { ux: Math.cos(angle), uy: Math.sin(angle) };
+    }
+
+    function getRows(minAcross, maxAcross, config, offset) {
         const first = minAcross + offset;
-        const moduleDepth = stallDepth * 2 + aisleDepth;
-
-        if (aisleDepth <= 0) {
-            // Параллельная парковка считается одним рядом вдоль бордюра;
-            // второй ряд потребовал бы отдельного проезда.
-            if (first + stallDepth <= maxAcross + EPSILON) {
-                rows.push({ position: first, aisleStart: null });
-            }
-            return rows;
+        if (config.aisleDepth <= 0) {
+            return first + config.stallDepth <= maxAcross + EPSILON
+                ? [{ position: first, aisleStart: null }]
+                : [];
         }
 
-        // Проезд входит в нарисованную зону. Без места для проезда
-        // ряд не считается пригодным для реального использования.
-        for (let moduleStart = first;
-            moduleStart + stallDepth + aisleDepth <= maxAcross + EPSILON;
-            moduleStart += moduleDepth) {
+        const moduleDepth = config.stallDepth * 2 + config.aisleDepth;
+        const rows = [];
+
+        // Два ряда учитываются только вместе с полноценным проездом.
+        for (let start = first;
+            start + moduleDepth <= maxAcross + EPSILON;
+            start += moduleDepth) {
+            rows.push({ position: start, aisleStart: start + config.stallDepth });
             rows.push({
-                position: moduleStart,
-                aisleStart: moduleStart + stallDepth
+                position: start + config.stallDepth + config.aisleDepth,
+                aisleStart: start + config.stallDepth
             });
-
-            const secondRow = moduleStart + stallDepth + aisleDepth;
-            if (secondRow + stallDepth <= maxAcross + EPSILON) {
-                rows.push({
-                    position: secondRow,
-                    aisleStart: moduleStart + stallDepth
-                });
-            }
         }
 
+        // Для одного ряда проезд может находиться за границей нарисованной
+        // зоны. Это сохраняет корректную оценку узких уличных карманов.
+        if (rows.length === 0 &&
+            first + config.stallDepth <= maxAcross + EPSILON) {
+            rows.push({ position: first, aisleStart: null });
+        }
         return rows;
     }
 
@@ -166,23 +202,15 @@
             maxAcross - minAcross < config.stallDepth) return 0;
 
         let best = 0;
-        const alongOffsets = [0, config.pitch / 2];
-        const acrossOffsets = [0, config.stallDepth / 2];
-
-        for (const alongOffset of alongOffsets) {
-            for (const acrossOffset of acrossOffsets) {
-                const rows = getRows(
-                    minAcross, maxAcross, config.stallDepth,
-                    config.aisleDepth, acrossOffset
-                );
+        for (const alongOffset of [0, config.pitch / 2]) {
+            for (const acrossOffset of [0, config.stallDepth / 2]) {
+                const rows = getRows(minAcross, maxAcross, config, acrossOffset);
                 let count = 0;
 
                 for (const row of rows) {
-                    for (
-                        let start = minAlong + alongOffset;
+                    for (let start = minAlong + alongOffset;
                         start + config.pitch <= maxAlong + EPSILON;
-                        start += config.pitch
-                    ) {
+                        start += config.pitch) {
                         const stallFits = rectangleFits(
                             points, axis, start, row.position,
                             config.pitch, config.stallDepth
@@ -192,7 +220,6 @@
                                 points, axis, start, row.aisleStart,
                                 config.pitch, config.aisleDepth
                             );
-
                         if (stallFits && aisleFits) {
                             count++;
                             if (count >= 500) return 500;
@@ -212,8 +239,6 @@
         let config;
         switch (layoutType) {
             case 'street':
-                // Параллельный ряд: 6 м вдоль улицы и 2,5 м глубины.
-                // Проезд считается за пределами нарисованной парковочной зоны.
                 config = { pitch: 6, stallDepth: VEHICLE_WIDTH, aisleDepth: 0 };
                 break;
             case 'angled': {
@@ -237,12 +262,7 @@
                 return 0;
         }
 
-        let best = 0;
-        for (const axis of makeAxes(points)) {
-            best = Math.max(best, countForAxis(points, axis, config));
-            if (best >= 500) return 500;
-        }
-        return best;
+        return countForAxis(points, getMainAxis(points), config);
     }
 
     root.ParkNearParkingCapacity = { calculateParkingSpots };
