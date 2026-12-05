@@ -21,7 +21,7 @@ const APP_FILES = [
     // JavaScript
     './js/offline-storage.js?v=20261203-3',
     './js/parking-layout.js?v=20261205-1',
-    './js/map.js?v=20261204-8',
+    './js/map.js?v=20261205-1',
     './js/app.js?v=20261204-1',
     './js/parking-capacity.js?v=20261205-1',
     './js/push-notifications.js',
