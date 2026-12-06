@@ -2666,9 +2666,10 @@ function getDistanceInMeters(lat1, lng1, lat2, lng2) {
         Math.cos(toRadians(lat1)) *
         Math.cos(toRadians(lat2)) *
         Math.sin(longitudeDelta / 2) ** 2;
+    const clampedHaversine = Math.min(1, Math.max(0, haversine));
     return earthRadiusMeters * 2 * Math.atan2(
-        Math.sqrt(haversine),
-        Math.sqrt(1 - haversine)
+        Math.sqrt(clampedHaversine),
+        Math.sqrt(1 - clampedHaversine)
     );
 }
 async function getParkingOccupancyBreakdown(client, parkingId, parking) {

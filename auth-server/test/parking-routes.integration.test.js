@@ -351,6 +351,18 @@ test('parking session start requires accurate coordinates near the parking', asy
     });
     assert.equal(remoteLocation.status, 403);
 
+    const antipodalLocation = await request('/api/parking-sessions', {
+        token: user.token,
+        method: 'POST',
+        body: {
+            parkingId: parking.id,
+            latitude: -52.52,
+            longitude: -166.595,
+            accuracy: 10
+        }
+    });
+    assert.equal(antipodalLocation.status, 403);
+
     const activeSessions = await pool.query(
         `SELECT id FROM parking_sessions
          WHERE data->>'userId' = $1
@@ -550,27 +562,19 @@ test('concurrent session starts for one user create only one active session', as
     const parking = await createParking(user.id);
     const startPath = '/api/parking-sessions';
 
+    const startOptions = {
+        token: user.token,
+        method: 'POST',
+        body: {
+            parkingId: parking.id,
+            latitude: 52.52,
+            longitude: 13.405,
+            accuracy: 10
+        }
+    };
     const responses = await Promise.all([
-        request(startPath, {
-            token: user.token,
-            method: 'POST',
-            body: {
-            parkingId: parking.id,
-            latitude: 52.52,
-            longitude: 13.405,
-            accuracy: 10
-        }
-        }),
-        request(startPath, {
-            token: user.token,
-            method: 'POST',
-            body: {
-            parkingId: parking.id,
-            latitude: 52.52,
-            longitude: 13.405,
-            accuracy: 10
-        }
-        })
+        request(startPath, startOptions),
+        request(startPath, startOptions)
     ]);
     const statuses = responses.map(response => response.status).sort();
 
