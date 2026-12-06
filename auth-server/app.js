@@ -354,6 +354,49 @@ async function initializeDatabase() {
              ON processed_operations (created_at, user_id, operation_id)
              WHERE operation_type LIKE 'parking_occupancy:%'`
         );
+        // CREATE INDEX CONCURRENTLY can leave an INVALID index after a failure.
+        // IF NOT EXISTS would then silently skip rebuilding it on the next startup.
+        const activeParkingIndex = await indexClient.query(
+            `SELECT
+                index_relation.relkind,
+                index_state.indisvalid,
+                index_state.indisready,
+                table_relation.relname AS table_name,
+                table_namespace.nspname AS table_schema
+             FROM pg_class AS index_relation
+             JOIN pg_namespace AS index_namespace
+               ON index_namespace.oid = index_relation.relnamespace
+             LEFT JOIN pg_index AS index_state
+               ON index_state.indexrelid = index_relation.oid
+             LEFT JOIN pg_class AS table_relation
+               ON table_relation.oid = index_state.indrelid
+             LEFT JOIN pg_namespace AS table_namespace
+               ON table_namespace.oid = table_relation.relnamespace
+             WHERE index_namespace.nspname = current_schema()
+               AND index_relation.relname = 'idx_parking_sessions_active_parking'`
+        );
+        if (activeParkingIndex.rows.length > 0) {
+            const existingIndex = activeParkingIndex.rows[0];
+            if (!['i', 'I'].includes(existingIndex.relkind)) {
+                throw new Error(
+                    'Имя idx_parking_sessions_active_parking занято не индексом'
+                );
+            }
+            const isExpectedIndex =
+                existingIndex.table_schema === (await indexClient.query(
+                    'SELECT current_schema() AS schema_name'
+                )).rows[0].schema_name &&
+                existingIndex.table_name === 'parking_sessions';
+            if (
+                !existingIndex.indisvalid ||
+                !existingIndex.indisready ||
+                !isExpectedIndex
+            ) {
+                await indexClient.query(
+                    'DROP INDEX CONCURRENTLY IF EXISTS idx_parking_sessions_active_parking'
+                );
+            }
+        }
         await indexClient.query(
             `CREATE INDEX CONCURRENTLY IF NOT EXISTS
                 idx_parking_sessions_active_parking
