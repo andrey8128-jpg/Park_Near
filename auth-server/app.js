@@ -246,6 +246,14 @@ async function initializeDatabase() {
         )
         `,
         `
+        CREATE INDEX IF NOT EXISTS idx_api_rate_limits_window
+        ON api_rate_limits (window_started_at)
+        `,
+        `
+        CREATE INDEX IF NOT EXISTS idx_api_ip_rate_limits_window
+        ON api_ip_rate_limits (window_started_at)
+        `,
+        `
         CREATE TABLE IF NOT EXISTS parking_moderation (
             id TEXT PRIMARY KEY,
             parking_id TEXT,
@@ -5029,23 +5037,62 @@ async function cleanupExpiredLoginTokens() {
 // ============================================
 // ОЧИСТКА УСТАРЕВШИХ ЗАПИСЕЙ RATE LIMITS
 // ============================================
+const RATE_LIMIT_CLEANUP_BATCH_SIZE = 1000;
+const RATE_LIMIT_CLEANUP_MAX_BATCHES = 5;
+async function cleanupRateLimitTable(client, tableName, identityColumn) {
+    let deletedTotal = 0;
+    for (let batch = 0; batch < RATE_LIMIT_CLEANUP_MAX_BATCHES; batch += 1) {
+        const result = await client.query(
+            `WITH expired AS (
+                SELECT ${identityColumn}, action
+                FROM ${tableName}
+                WHERE window_started_at < NOW() - INTERVAL '24 hours'
+                ORDER BY window_started_at, ${identityColumn}, action
+                LIMIT $1
+                FOR UPDATE SKIP LOCKED
+            )
+            DELETE FROM ${tableName} AS limits
+            USING expired
+            WHERE limits.${identityColumn} = expired.${identityColumn}
+              AND limits.action = expired.action
+            RETURNING 1`,
+            [RATE_LIMIT_CLEANUP_BATCH_SIZE]
+        );
+        deletedTotal += result.rowCount;
+        if (result.rowCount < RATE_LIMIT_CLEANUP_BATCH_SIZE) break;
+    }
+    return deletedTotal;
+}
 async function cleanupExpiredRateLimits() {
-    const results = await Promise.all([
-        pool.query(
-            `DELETE FROM api_rate_limits
-             WHERE window_started_at < NOW() - INTERVAL '24 hours'`
-        ),
-        pool.query(
-            `DELETE FROM api_ip_rate_limits
-             WHERE window_started_at < NOW() - INTERVAL '24 hours'`
-        )
-    ]);
-    const deletedCount = results.reduce(
-        (sum, result) => sum + result.rowCount,
-        0
-    );
-    if (deletedCount > 0) {
-        console.log('Удалено устаревших записей лимитов:', deletedCount);
+    const client = await pool.connect();
+    try {
+        await client.query('BEGIN');
+        const lockResult = await client.query(
+            'SELECT pg_try_advisory_xact_lock(72419036) AS locked'
+        );
+        if (!lockResult.rows[0]?.locked) {
+            await client.query('COMMIT');
+            return 0;
+        }
+        const userDeleted = await cleanupRateLimitTable(
+            client, 'api_rate_limits', 'user_id'
+        );
+        const ipDeleted = await cleanupRateLimitTable(
+            client, 'api_ip_rate_limits', 'ip_hash'
+        );
+        await client.query('COMMIT');
+        const deletedCount = userDeleted + ipDeleted;
+        if (deletedCount > 0) {
+            console.log('Удалено устаревших записей лимитов:', deletedCount);
+        }
+        return deletedCount;
+    } catch (error) {
+        try { await client.query('ROLLBACK'); } catch (rollbackError) {
+            console.error('Ошибка отката очистки лимитов:', rollbackError.message);
+        }
+        throw error;
+    } finally {
+        client.release();
     }
 }
 // ============================================
