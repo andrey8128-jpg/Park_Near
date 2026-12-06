@@ -107,11 +107,41 @@ async function initializeDatabase() {
         ON auth_sessions (user_id)
         `,
         `
+        CREATE INDEX IF NOT EXISTS idx_auth_sessions_expires_at
+        ON auth_sessions (expires_at)
+        `,
+        `
         CREATE TABLE IF NOT EXISTS login_tokens (
             token TEXT PRIMARY KEY,
             data JSONB NOT NULL,
             created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
         )
+        `,
+        `
+        CREATE OR REPLACE FUNCTION parknear_history_entry_is_expired(
+            entry JSONB, cutoff_ms BIGINT
+        ) RETURNS BOOLEAN AS $parknear_history_expiry$
+        DECLARE
+            timestamp_text TEXT;
+        BEGIN
+            timestamp_text := entry->>'timestamp';
+            IF timestamp_text IS NULL THEN
+                RETURN TRUE;
+            END IF;
+            IF timestamp_text ~ '^-?[0-9]+([.][0-9]+)?$' THEN
+                RETURN timestamp_text::numeric < cutoff_ms;
+            END IF;
+            BEGIN
+                RETURN EXTRACT(EPOCH FROM timestamp_text::timestamptz) * 1000 < cutoff_ms;
+            EXCEPTION WHEN OTHERS THEN
+                RETURN TRUE;
+            END;
+        END;
+        $parknear_history_expiry$ LANGUAGE plpgsql STABLE
+        `,
+        `
+        CREATE INDEX IF NOT EXISTS idx_login_tokens_created_at
+        ON login_tokens (created_at)
         `,
         `
         CREATE TABLE IF NOT EXISTS parkings (
@@ -216,6 +246,14 @@ async function initializeDatabase() {
         )
         `,
         `
+        CREATE INDEX IF NOT EXISTS idx_api_rate_limits_window
+        ON api_rate_limits (window_started_at)
+        `,
+        `
+        CREATE INDEX IF NOT EXISTS idx_api_ip_rate_limits_window
+        ON api_ip_rate_limits (window_started_at)
+        `,
+        `
         CREATE TABLE IF NOT EXISTS parking_moderation (
             id TEXT PRIMARY KEY,
             parking_id TEXT,
@@ -296,6 +334,26 @@ async function initializeDatabase() {
         )
         `,
         `
+        CREATE OR REPLACE FUNCTION parknear_json_coordinate(
+            source JSONB, primary_key TEXT, secondary_key TEXT,
+            min_value DOUBLE PRECISION, max_value DOUBLE PRECISION
+        ) RETURNS DOUBLE PRECISION
+        LANGUAGE SQL IMMUTABLE PARALLEL SAFE
+        AS $parknear_coordinate$
+            SELECT CASE
+                WHEN length(COALESCE(source->>primary_key, '')) <= 32
+                 AND COALESCE(source->>primary_key, '') ~ '^[+-]?([0-9]+([.][0-9]*)?|[.][0-9]+)$'
+                THEN CASE WHEN (source->>primary_key)::numeric BETWEEN min_value::numeric AND max_value::numeric
+                          THEN (source->>primary_key)::double precision ELSE NULL END
+                WHEN length(COALESCE(source->>secondary_key, '')) <= 32
+                 AND COALESCE(source->>secondary_key, '') ~ '^[+-]?([0-9]+([.][0-9]*)?|[.][0-9]+)$'
+                THEN CASE WHEN (source->>secondary_key)::numeric BETWEEN min_value::numeric AND max_value::numeric
+                          THEN (source->>secondary_key)::double precision ELSE NULL END
+                ELSE NULL
+            END
+        $parknear_coordinate$
+        `,
+        `
         CREATE INDEX IF NOT EXISTS idx_parkings_city
         ON parkings ((data->>'city'))
         `,
@@ -348,14 +406,90 @@ async function initializeDatabase() {
     const indexClient = await pool.connect();
     try {
         await indexClient.query('SELECT pg_advisory_lock(72419033)');
+        const processedOperationsIndex = await indexClient.query(
+            `SELECT index_relation.relkind, index_state.indisvalid,
+                    index_state.indisready, table_relation.relname AS table_name
+             FROM pg_class AS index_relation
+             JOIN pg_namespace AS index_namespace
+               ON index_namespace.oid = index_relation.relnamespace
+             LEFT JOIN pg_index AS index_state
+               ON index_state.indexrelid = index_relation.oid
+             LEFT JOIN pg_class AS table_relation
+               ON table_relation.oid = index_state.indrelid
+             WHERE index_namespace.nspname = current_schema()
+               AND index_relation.relname = 'idx_processed_operations_created'`
+        );
+        if (processedOperationsIndex.rows.length > 0) {
+            const existingIndex = processedOperationsIndex.rows[0];
+            if (!['i', 'I'].includes(existingIndex.relkind)) {
+                throw new Error('Имя idx_processed_operations_created занято не индексом');
+            }
+            if (!existingIndex.indisvalid || !existingIndex.indisready || existingIndex.table_name !== 'processed_operations') {
+                await indexClient.query('DROP INDEX CONCURRENTLY IF EXISTS idx_processed_operations_created');
+            }
+        }
         await indexClient.query(
             `CREATE INDEX CONCURRENTLY IF NOT EXISTS
-                idx_processed_operations_occupancy_created
-             ON processed_operations (created_at, user_id, operation_id)
-             WHERE operation_type LIKE 'parking_occupancy:%'`
+                idx_processed_operations_created
+             ON processed_operations (created_at, user_id, operation_id)`
         );
-        // CREATE INDEX CONCURRENTLY can leave an INVALID index after a failure.
+        await indexClient.query(
+            'DROP INDEX CONCURRENTLY IF EXISTS idx_processed_operations_occupancy_created'
+        );
+        
+        // CREATE INDEX CONCURRENTLY can leave an INVALID index after a failure.        // CREATE INDEX CONCURRENTLY can leave an INVALID index after a failure.
         // IF NOT EXISTS would then silently skip rebuilding it on the next startup.
+        const cityIndex = await indexClient.query(
+            `SELECT index_relation.relkind, index_state.indisvalid,
+                    index_state.indisready, table_relation.relname AS table_name
+             FROM pg_class AS index_relation
+             JOIN pg_namespace AS index_namespace
+               ON index_namespace.oid = index_relation.relnamespace
+             LEFT JOIN pg_index AS index_state
+               ON index_state.indexrelid = index_relation.oid
+             LEFT JOIN pg_class AS table_relation
+               ON table_relation.oid = index_state.indrelid
+             WHERE index_namespace.nspname = current_schema()
+               AND index_relation.relname = 'idx_parkings_city_normalized'`
+        );
+        if (cityIndex.rows.length > 0) {
+            const existingIndex = cityIndex.rows[0];
+            if (!['i', 'I'].includes(existingIndex.relkind)) {
+                throw new Error('Имя idx_parkings_city_normalized занято не индексом');
+            }
+            if (!existingIndex.indisvalid || !existingIndex.indisready || existingIndex.table_name !== 'parkings') {
+                await indexClient.query('DROP INDEX CONCURRENTLY IF EXISTS idx_parkings_city_normalized');
+            }
+        }
+        await indexClient.query(
+            `CREATE INDEX CONCURRENTLY IF NOT EXISTS idx_parkings_city_normalized
+             ON parkings ((LOWER(TRIM(data->>'city'))))`
+        );
+        
+        const coordinateIndexes = [
+            { name: 'idx_parkings_latitude', expression: "parknear_json_coordinate(data, 'lat', 'latitude', -90, 90)" },
+            { name: 'idx_parkings_longitude', expression: "parknear_json_coordinate(data, 'lng', 'longitude', -180, 180)" }
+        ];
+        for (const coordinateIndex of coordinateIndexes) {
+            const existing = await indexClient.query(
+                `SELECT index_relation.relkind, index_state.indisvalid,
+                        index_state.indisready, table_relation.relname AS table_name
+                 FROM pg_class AS index_relation
+                 JOIN pg_namespace AS index_namespace ON index_namespace.oid = index_relation.relnamespace
+                 LEFT JOIN pg_index AS index_state ON index_state.indexrelid = index_relation.oid
+                 LEFT JOIN pg_class AS table_relation ON table_relation.oid = index_state.indrelid
+                 WHERE index_namespace.nspname = current_schema() AND index_relation.relname = $1`,
+                [coordinateIndex.name]
+            );
+            if (existing.rows.length > 0) {
+                const current = existing.rows[0];
+                if (!['i', 'I'].includes(current.relkind)) throw new Error('Имя индекса занято не индексом: ' + coordinateIndex.name);
+                if (!current.indisvalid || !current.indisready || current.table_name !== 'parkings') {
+                    await indexClient.query('DROP INDEX CONCURRENTLY IF EXISTS ' + coordinateIndex.name);
+                }
+            }
+            await indexClient.query('CREATE INDEX CONCURRENTLY IF NOT EXISTS ' + coordinateIndex.name + ' ON parkings (' + coordinateIndex.expression + ')');
+        }
         const activeParkingIndex = await indexClient.query(
             `SELECT
                 index_relation.relkind,
@@ -3586,81 +3720,71 @@ app.get('/api/parkings', parkingListRateLimiter, async (req, res) => {
         const city = String(req.query.city || '').trim();
         const requestedLimit = Number(req.query.limit);
         const requestedOffset = Number(req.query.offset);
-        const limit = Number.isInteger(requestedLimit) && requestedLimit > 0
-            ? Math.min(requestedLimit, 500)
-            : 500;
-        const offset = Number.isSafeInteger(requestedOffset) && requestedOffset >= 0
-            ? requestedOffset
-            : 0;
-        const countResult = await pool.query(
-            city
-                ? `SELECT COUNT(*)::int AS total FROM parkings WHERE LOWER(TRIM(data->>'city')) = LOWER($1)`
-                : `SELECT COUNT(*)::int AS total FROM parkings`,
-            city ? [city] : []
-        );
-        const result = await pool.query(
-            city
-                ? `SELECT id, data FROM parkings
-                   WHERE LOWER(TRIM(data->>'city')) = LOWER($1)
-                   ORDER BY id LIMIT $2 OFFSET $3`
-                : `SELECT id, data FROM parkings
-                   ORDER BY id LIMIT $1 OFFSET $2`,
-            city ? [city, limit, offset] : [limit, offset]
-        );
-        const PUBLIC_PARKING_FIELDS = [
-    'name',
-    'description',
-    'address',
-    'city',
-    'addressCity',
-    'regionCity',
-    'region',
-    'street',
-    'addressStreet',
-    'houseNumber',
-    'house',
-    'lat',
-    'lng',
-    'latitude',
-    'longitude',
-    'coords',
-    'coordinates',
-    'layoutType',
-    'totalSpots',
-    'occupiedSpots',
-    'isPaid',
-    'status',
-    'lastUpdatedAt',
-    'timestamp',
-    'authorId'
-];
-const parkings = result.rows.map(row => {
-    const source = row.data || {};
-    const publicData = {};
-    for (const field of PUBLIC_PARKING_FIELDS) {
-        if (Object.prototype.hasOwnProperty.call(source, field)) {
-            publicData[field] = source[field];
-        }
-    }
-    return {
-        ...publicData,
-        id: row.id
-    };
-});
-        return res.json({
-            success: true,
-            count: parkings.length,
-            total: countResult.rows[0].total,
-            limit,
-            offset,
-            parkings
+        const limit = Number.isInteger(requestedLimit) && requestedLimit > 0 ? Math.min(requestedLimit, 500) : 500;
+        const hasBounds = ['minLat', 'maxLat', 'minLng', 'maxLng'].some(key => req.query[key] !== undefined);
+        const PUBLIC_PARKING_FIELDS = ['name','description','address','city','addressCity','regionCity','region','street','addressStreet','houseNumber','house','lat','lng','latitude','longitude','coords','coordinates','layoutType','totalSpots','occupiedSpots','isPaid','status','lastUpdatedAt','timestamp','authorId'];
+        const serializeParkings = rows => rows.map(row => {
+            const source = row.data || {};
+            const publicData = {};
+            for (const field of PUBLIC_PARKING_FIELDS) {
+                if (Object.prototype.hasOwnProperty.call(source, field)) publicData[field] = source[field];
+            }
+            return { ...publicData, id: row.id };
         });
+        const hasCursor = req.query.cursor !== undefined;
+        if (hasBounds || hasCursor) {
+            const cursor = String(req.query.cursor || '');
+            if (cursor.length > 256) {
+                return res.status(400).json({ success: false, error: 'Некорректный курсор парковок' });
+            }
+            let result;
+            if (hasBounds) {
+                const minLat = Number(req.query.minLat), maxLat = Number(req.query.maxLat);
+                const minLng = Number(req.query.minLng), maxLng = Number(req.query.maxLng);
+                if (![minLat,maxLat,minLng,maxLng].every(Number.isFinite) ||
+                    minLat < -90 || minLat > 90 || maxLat < -90 || maxLat > 90 ||
+                    minLat >= maxLat || minLng < -180 || minLng > 180 ||
+                    maxLng < -180 || maxLng > 180) {
+                    return res.status(400).json({ success: false, error: 'Некорректные границы области карты' });
+                }
+                result = await pool.query(
+                    `SELECT id, data FROM parkings
+                     WHERE parknear_json_coordinate(data, 'lat', 'latitude', -90, 90) BETWEEN $1::double precision AND $2::double precision
+                       AND (($3::double precision <= $4::double precision AND parknear_json_coordinate(data, 'lng', 'longitude', -180, 180) BETWEEN $3::double precision AND $4::double precision)
+                         OR ($3::double precision > $4::double precision AND (parknear_json_coordinate(data, 'lng', 'longitude', -180, 180) >= $3::double precision OR parknear_json_coordinate(data, 'lng', 'longitude', -180, 180) <= $4::double precision)))
+                       AND ($5 = '' OR LOWER(TRIM(data->>'city')) = LOWER($5))
+                       AND id > $6
+                     ORDER BY id LIMIT $7`,
+                    [minLat,maxLat,minLng,maxLng,city,cursor,limit+1]
+                );
+            } else {
+                result = await pool.query(
+                    `SELECT id, data FROM parkings
+                     WHERE ($1 = '' OR LOWER(TRIM(data->>'city')) = LOWER($1))
+                       AND id > $2
+                     ORDER BY id LIMIT $3`,
+                    [city,cursor,limit+1]
+                );
+            }
+            const hasMore = result.rows.length > limit;
+            const pageRows = hasMore ? result.rows.slice(0,limit) : result.rows;
+            return res.json({
+                success: true,
+                count: pageRows.length,
+                limit,
+                nextCursor: pageRows.length ? pageRows[pageRows.length-1].id : cursor,
+                hasMore,
+                parkings: serializeParkings(pageRows)
+            });
+        }
+        const offset = Number.isSafeInteger(requestedOffset) && requestedOffset >= 0 ? requestedOffset : 0;
+        const countResult = await pool.query(city ? `SELECT COUNT(*)::int AS total FROM parkings WHERE LOWER(TRIM(data->>'city')) = LOWER($1)` : 'SELECT COUNT(*)::int AS total FROM parkings', city ? [city] : []);
+        const result = await pool.query(city ? "SELECT id,data FROM parkings WHERE LOWER(TRIM(data->>'city')) = LOWER($1) ORDER BY id LIMIT $2 OFFSET $3" : 'SELECT id,data FROM parkings ORDER BY id LIMIT $1 OFFSET $2', city ? [city,limit,offset] : [limit,offset]);
+        const parkings = serializeParkings(result.rows);
+        return res.json({ success:true,count:parkings.length,total:countResult.rows[0].total,limit,offset,parkings });
     } catch (error) {
         console.error('Ошибка получения парковок:', error.message);
-        return res.status(500).json({
-            success: false,
-            error: 'Не удалось загрузить парковки'
-        });
+        return res.status(500).json({ success:false,error:'Не удалось загрузить парковки' });
     }
 });
 // Инкрементальная синхронизация изменений парковок.
@@ -4685,55 +4809,74 @@ function pruneParkingHistory(history) {
     });
 }
 
-// Физическая очистка старой истории в PostgreSQL
-async function cleanupExpiredParkingHistory() {
-    const result = await pool.query(
-        `SELECT id, data
-         FROM parkings
-         WHERE data ? 'history'`
-    );
+const PARKING_HISTORY_CLEANUP_BATCH_SIZE = 250;
+const PARKING_HISTORY_CLEANUP_MAX_BATCHES = 4;
 
+// За один запуск обрабатываем не более 1000 парковок.
+// Запрос выбирает только парковки, где ещё остались устаревшие события.
+async function cleanupExpiredParkingHistory() {
+    let lastId = null;
     let cleanedCount = 0;
 
-    for (const row of result.rows) {
-        const originalData = row.data || {};
-        const oldHistory = Array.isArray(originalData.history)
-            ? originalData.history
-            : Object.values(originalData.history || {});
+    for (
+        let batchNumber = 0;
+        batchNumber < PARKING_HISTORY_CLEANUP_MAX_BATCHES;
+        batchNumber += 1
+    ) {
+        const cutoffTimestampMs = Date.now() - PARKING_HISTORY_RETENTION_MS;
+        const result = await pool.query(
+            `SELECT id, data
+             FROM parkings
+             WHERE ($1::text IS NULL OR id > $1)
+               AND data ? 'history'
+               AND EXISTS (
+                   SELECT 1
+                   FROM jsonb_array_elements(
+                       CASE jsonb_typeof(data->'history')
+                           WHEN 'array' THEN data->'history'
+                           WHEN 'object' THEN (
+                               SELECT COALESCE(jsonb_agg(history_value), '[]'::jsonb)
+                               FROM jsonb_each(data->'history')
+                                   AS history_entries(history_key, history_value)
+                           )
+                           ELSE '[]'::jsonb
+                       END
+                   ) AS history_entries(entry)
+                   WHERE parknear_history_entry_is_expired(
+                       history_entries.entry, $2::bigint
+                   )
+               )
+             ORDER BY id
+             LIMIT $3`,
+            [lastId, cutoffTimestampMs, PARKING_HISTORY_CLEANUP_BATCH_SIZE]
+        );
+        if (result.rows.length === 0) break;
 
-        const newHistory = pruneParkingHistory(oldHistory);
+        for (const row of result.rows) {
+            lastId = row.id;
+            const originalData = row.data || {};
+            const oldHistory = Array.isArray(originalData.history)
+                ? originalData.history
+                : Object.values(originalData.history || {});
+            const newHistory = pruneParkingHistory(oldHistory);
+            if (newHistory.length === oldHistory.length) continue;
 
-        if (newHistory.length === oldHistory.length) {
-            continue;
+            // Не перезаписываем парковку, если параллельно изменились её данные.
+            const updateResult = await pool.query(
+                `UPDATE parkings
+                 SET data = jsonb_set(COALESCE(data, '{}'::jsonb), '{history}', $2::jsonb, true)
+                 WHERE id = $1 AND data = $3::jsonb`,
+                [row.id, JSON.stringify(newHistory), JSON.stringify(originalData)]
+            );
+            cleanedCount += updateResult.rowCount;
         }
+        if (result.rows.length < PARKING_HISTORY_CLEANUP_BATCH_SIZE) break;
+    }
 
-        // Не перезаписываем парковку, если параллельно
-        // кто-то изменил её данные или добавил событие.
-        const updateResult = await pool.query(
-            `UPDATE parkings
-             SET data = jsonb_set(
-                 COALESCE(data, '{}'::jsonb),
-                 '{history}',
-                 $2::jsonb,
-                 true
-             )
-             WHERE id = $1
-               AND data = $3::jsonb`,
-            [
-                row.id,
-                JSON.stringify(newHistory),
-                JSON.stringify(originalData)
-            ]
-        );
-        cleanedCount += updateResult.rowCount;
-    }
     if (cleanedCount > 0) {
-        console.log(
-            'Очищена история старше 7 дней:',
-            cleanedCount,
-            'парковок'
-        );
+        console.log('Очищена история старше 7 дней:', cleanedCount, 'парковок');
     }
+    return cleanedCount;
 }
 // Очистка журнала изменений включается только явной настройкой Timeweb.
 const PARKING_CHANGES_RETENTION_DAYS = Number(
@@ -4795,11 +4938,10 @@ async function cleanupExpiredParkingChanges() {
         client.release();
     }
 }
-// Очистка ключей идемпотентности операций занятости старше 30 дней.
-// За один запуск удаляется только один небольшой пакет.
+// Очистка всех ключей идемпотентности старше 30 дней пакетами.
 const PROCESSED_OPERATIONS_RETENTION_DAYS = 30;
 const PROCESSED_OPERATIONS_CLEANUP_BATCH_SIZE = 1000;
-async function cleanupExpiredOccupancyOperations() {
+async function cleanupExpiredProcessedOperations() {
     const startedAt = Date.now();
     const client = await pool.connect();
     try {
@@ -4809,18 +4951,14 @@ async function cleanupExpiredOccupancyOperations() {
         );
         if (!lockResult.rows[0]?.locked) {
             await client.query('COMMIT');
-            console.info(
-                'Очистка ключей операций занятости пропущена: другой запуск уже выполняется',
-                { durationMs: Date.now() - startedAt }
-            );
+            console.info('Очистка ключей идемпотентности пропущена: другой запуск уже выполняется');
             return 0;
         }
         const result = await client.query(
             `WITH expired AS (
                 SELECT user_id, operation_id
                 FROM processed_operations
-                WHERE operation_type LIKE 'parking_occupancy:%'
-                  AND created_at < NOW() - ($1::integer * INTERVAL '1 day')
+                WHERE created_at < NOW() - ($1::integer * INTERVAL '1 day')
                 ORDER BY created_at, user_id, operation_id
                 LIMIT $2
                 FOR UPDATE SKIP LOCKED
@@ -4829,33 +4967,102 @@ async function cleanupExpiredOccupancyOperations() {
             USING expired
             WHERE operations.user_id = expired.user_id
               AND operations.operation_id = expired.operation_id`,
-            [
-                PROCESSED_OPERATIONS_RETENTION_DAYS,
-                PROCESSED_OPERATIONS_CLEANUP_BATCH_SIZE
-            ]
+            [PROCESSED_OPERATIONS_RETENTION_DAYS, PROCESSED_OPERATIONS_CLEANUP_BATCH_SIZE]
         );
         await client.query('COMMIT');
-        console.info(
-            'Очистка ключей операций занятости завершена',
-            {
-                deletedCount: result.rowCount,
-                batchLimit: PROCESSED_OPERATIONS_CLEANUP_BATCH_SIZE,
-                retentionDays: PROCESSED_OPERATIONS_RETENTION_DAYS,
-                durationMs: Date.now() - startedAt
-            }
-        );
+        console.info('Очистка ключей идемпотентности завершена', {
+            deletedCount: result.rowCount,
+            batchLimit: PROCESSED_OPERATIONS_CLEANUP_BATCH_SIZE,
+            retentionDays: PROCESSED_OPERATIONS_RETENTION_DAYS,
+            durationMs: Date.now() - startedAt
+        });
         return result.rowCount;
     } catch (error) {
         try { await client.query('ROLLBACK'); } catch (rollbackError) {
-            console.error(
-                'Ошибка отката очистки операций занятости:',
-                rollbackError.message
-            );
+            console.error('Ошибка отката очистки ключей идемпотентности:', rollbackError.message);
         }
-        console.error(
-            'Очистка ключей операций занятости завершилась ошибкой',
-            { durationMs: Date.now() - startedAt, error: error.message }
+        console.error('Очистка ключей идемпотентности завершилась ошибкой', {
+            durationMs: Date.now() - startedAt, error: error.message
+        });
+        throw error;
+    } finally {
+        client.release();
+    }
+}
+
+// Удаляем истёкшие сессии авторизации небольшими пакетами.
+const AUTH_SESSION_CLEANUP_BATCH_SIZE = 1000;
+async function cleanupExpiredAuthSessions() {
+    const client = await pool.connect();
+    try {
+        await client.query('BEGIN');
+        const lockResult = await client.query(
+            'SELECT pg_try_advisory_xact_lock(72419034) AS locked'
         );
+        if (!lockResult.rows[0]?.locked) {
+            await client.query('COMMIT');
+            return 0;
+        }
+        const result = await client.query(
+            `WITH expired AS (
+                SELECT id FROM auth_sessions
+                WHERE expires_at <= NOW()
+                ORDER BY expires_at, id
+                LIMIT $1
+                FOR UPDATE SKIP LOCKED
+            )
+            DELETE FROM auth_sessions AS sessions
+            USING expired
+            WHERE sessions.id = expired.id
+            RETURNING sessions.id`,
+            [AUTH_SESSION_CLEANUP_BATCH_SIZE]
+        );
+        await client.query('COMMIT');
+        if (result.rowCount > 0) console.info('Удалены истёкшие сессии авторизации:', result.rowCount);
+        return result.rowCount;
+    } catch (error) {
+        try { await client.query('ROLLBACK'); } catch (rollbackError) {
+            console.error('Ошибка отката очистки сессий:', rollbackError.message);
+        }
+        throw error;
+    } finally {
+        client.release();
+    }
+}
+// Login state expires after ten minutes; one-day age is a safe cleanup threshold.
+const LOGIN_TOKEN_CLEANUP_BATCH_SIZE = 1000;
+async function cleanupExpiredLoginTokens() {
+    const client = await pool.connect();
+    try {
+        await client.query('BEGIN');
+        const lockResult = await client.query(
+            'SELECT pg_try_advisory_xact_lock(72419035) AS locked'
+        );
+        if (!lockResult.rows[0]?.locked) {
+            await client.query('COMMIT');
+            return 0;
+        }
+        const result = await client.query(
+            `WITH expired AS (
+                SELECT token FROM login_tokens
+                WHERE created_at < NOW() - INTERVAL '1 day'
+                ORDER BY created_at, token
+                LIMIT $1
+                FOR UPDATE SKIP LOCKED
+            )
+            DELETE FROM login_tokens AS tokens
+            USING expired
+            WHERE tokens.token = expired.token
+            RETURNING tokens.token`,
+            [LOGIN_TOKEN_CLEANUP_BATCH_SIZE]
+        );
+        await client.query('COMMIT');
+        if (result.rowCount > 0) console.info('Удалены устаревшие login-токены:', result.rowCount);
+        return result.rowCount;
+    } catch (error) {
+        try { await client.query('ROLLBACK'); } catch (rollbackError) {
+            console.error('Ошибка отката очистки login-токенов:', rollbackError.message);
+        }
         throw error;
     } finally {
         client.release();
@@ -4864,23 +5071,62 @@ async function cleanupExpiredOccupancyOperations() {
 // ============================================
 // ОЧИСТКА УСТАРЕВШИХ ЗАПИСЕЙ RATE LIMITS
 // ============================================
+const RATE_LIMIT_CLEANUP_BATCH_SIZE = 1000;
+const RATE_LIMIT_CLEANUP_MAX_BATCHES = 5;
+async function cleanupRateLimitTable(client, tableName, identityColumn) {
+    let deletedTotal = 0;
+    for (let batch = 0; batch < RATE_LIMIT_CLEANUP_MAX_BATCHES; batch += 1) {
+        const result = await client.query(
+            `WITH expired AS (
+                SELECT ${identityColumn}, action
+                FROM ${tableName}
+                WHERE window_started_at < NOW() - INTERVAL '24 hours'
+                ORDER BY window_started_at, ${identityColumn}, action
+                LIMIT $1
+                FOR UPDATE SKIP LOCKED
+            )
+            DELETE FROM ${tableName} AS limits
+            USING expired
+            WHERE limits.${identityColumn} = expired.${identityColumn}
+              AND limits.action = expired.action
+            RETURNING 1`,
+            [RATE_LIMIT_CLEANUP_BATCH_SIZE]
+        );
+        deletedTotal += result.rowCount;
+        if (result.rowCount < RATE_LIMIT_CLEANUP_BATCH_SIZE) break;
+    }
+    return deletedTotal;
+}
 async function cleanupExpiredRateLimits() {
-    const results = await Promise.all([
-        pool.query(
-            `DELETE FROM api_rate_limits
-             WHERE window_started_at < NOW() - INTERVAL '24 hours'`
-        ),
-        pool.query(
-            `DELETE FROM api_ip_rate_limits
-             WHERE window_started_at < NOW() - INTERVAL '24 hours'`
-        )
-    ]);
-    const deletedCount = results.reduce(
-        (sum, result) => sum + result.rowCount,
-        0
-    );
-    if (deletedCount > 0) {
-        console.log('Удалено устаревших записей лимитов:', deletedCount);
+    const client = await pool.connect();
+    try {
+        await client.query('BEGIN');
+        const lockResult = await client.query(
+            'SELECT pg_try_advisory_xact_lock(72419036) AS locked'
+        );
+        if (!lockResult.rows[0]?.locked) {
+            await client.query('COMMIT');
+            return 0;
+        }
+        const userDeleted = await cleanupRateLimitTable(
+            client, 'api_rate_limits', 'user_id'
+        );
+        const ipDeleted = await cleanupRateLimitTable(
+            client, 'api_ip_rate_limits', 'ip_hash'
+        );
+        await client.query('COMMIT');
+        const deletedCount = userDeleted + ipDeleted;
+        if (deletedCount > 0) {
+            console.log('Удалено устаревших записей лимитов:', deletedCount);
+        }
+        return deletedCount;
+    } catch (error) {
+        try { await client.query('ROLLBACK'); } catch (rollbackError) {
+            console.error('Ошибка отката очистки лимитов:', rollbackError.message);
+        }
+        throw error;
+    } finally {
+        client.release();
     }
 }
 // ============================================
@@ -4894,7 +5140,9 @@ async function startServer() {
 await cleanupExpiredRateLimits();
 await cleanupExpiredParkingHistory();
 await cleanupExpiredParkingChanges();
-await cleanupExpiredOccupancyOperations();
+await cleanupExpiredProcessedOperations();
+await cleanupExpiredAuthSessions();
+await cleanupExpiredLoginTokens();
 
 // Очистка лимитов каждые 6 часов
 const rateLimitCleanupTimer = setInterval(() => {
@@ -4926,12 +5174,27 @@ parkingChangesCleanupTimer.unref();
 // Очистка ключей идемпотентности занятости каждый час.
 // Один запуск удаляет не более 1000 записей.
 const processedOperationsCleanupTimer = setInterval(() => {
-    cleanupExpiredOccupancyOperations().catch(error => {
-        console.error('Ошибка очистки операций занятости:', error.message);
+    cleanupExpiredProcessedOperations().catch(error => {
+        console.error('Ошибка очистки ключей идемпотентности:', error.message);
     });
 }, 60 * 60 * 1000);
 
 processedOperationsCleanupTimer.unref();
+
+// Очистка истёкших сессий авторизации каждый час.
+const authSessionCleanupTimer = setInterval(() => {
+    cleanupExpiredAuthSessions().catch(error => {
+        console.error('Ошибка очистки истёкших сессий:', error.message);
+    });
+}, 60 * 60 * 1000);
+authSessionCleanupTimer.unref();
+// Очистка устаревших OAuth state-токенов каждый час.
+const loginTokenCleanupTimer = setInterval(() => {
+    cleanupExpiredLoginTokens().catch(error => {
+        console.error('Ошибка очистки login-токенов:', error.message);
+    });
+}, 60 * 60 * 1000);
+loginTokenCleanupTimer.unref();
 
 app.listen(PORT, '0.0.0.0', () => {
             console.log(
@@ -4954,6 +5217,10 @@ if (require.main === module) {
 module.exports = {
     app,
     initializeDatabase,
-    cleanupExpiredOccupancyOperations,
+    cleanupExpiredProcessedOperations,
+    cleanupExpiredParkingHistory,
+    cleanupExpiredAuthSessions,
+    cleanupExpiredLoginTokens,
+    cleanupExpiredRateLimits,
     pool
 };

@@ -1,0 +1,248 @@
+const { test, expect } = require('@playwright/test');
+
+test.beforeEach(async ({ page }) => {
+    // The map provider is external and is not part of these deterministic browser tests.
+    await page.route('https://api-maps.yandex.ru/**', route => route.abort());
+});
+
+async function prepareMapDataHarness(page) {
+    await page.addInitScript(() => localStorage.clear());
+    await page.goto('/');
+    await page.waitForFunction(() =>
+        typeof window.loadAllParkings === 'function' &&
+        typeof window.scheduleViewportParkingRefresh === 'function'
+    );
+
+    await page.evaluate(() => {
+        window.PARKNEAR_API_URL = window.location.origin;
+        window.__testBounds = [[55, 37], [56, 38]];
+        // Exercise the production loader and viewport logic without booting the
+        // external Yandex Maps SDK or creating visual map objects.
+        map = {
+            getBounds: () => window.__testBounds,
+            geoObjects: {
+                add() {},
+                remove() {}
+            }
+        };
+        window.addMarkerToMap = () => {};
+        window.updateTotalFreeCircle = () => {};
+    });
+}
+
+test('mobile app shell starts when the map provider is unavailable', async ({ page }) => {
+    const pageErrors = [];
+    page.on('pageerror', error => pageErrors.push(error.message));
+
+    await page.goto('/');
+    await expect(page.locator('#map')).toBeVisible();
+    await expect(page.locator('#splashScreen')).toHaveCount(0);
+    await expect(page.locator('#parkNearInitError')).toHaveCount(0);
+
+    const layout = await page.evaluate(() => ({
+        viewportWidth: document.documentElement.clientWidth,
+        documentWidth: document.documentElement.scrollWidth,
+        bodyWidth: document.body.scrollWidth,
+        mapWidth: document.getElementById('map')?.getBoundingClientRect().width,
+        viewportMeta: document.querySelector('meta[name="viewport"]')?.content || ''
+    }));
+
+    expect(layout.viewportMeta).toContain('width=device-width');
+    expect(layout.mapWidth).toBeGreaterThan(0);
+    expect(layout.documentWidth).toBeLessThanOrEqual(layout.viewportWidth + 1);
+    expect(layout.bodyWidth).toBeLessThanOrEqual(layout.viewportWidth + 1);
+    expect(pageErrors).toEqual([]);
+});
+
+test.describe('viewport loader', () => {
+    // Keep the app's service worker out of these network interception tests.
+    // The dedicated offline-shell test below verifies Service Worker behavior.
+    test.use({ serviceWorkers: 'block' });
+
+    test('sends bounds and follows keyset pagination after map movement', async ({ page }) => {
+        const requests = [];
+        await page.route('**/api/parkings**', async route => {
+            const url = new URL(route.request().url());
+            requests.push(url);
+            const cursor = url.searchParams.get('cursor') || '';
+            const payload = cursor
+                ? {
+                    success: true,
+                    parkings: [{ id: '102', lat: 55.2, lng: 37.2, totalSpots: 10, occupiedSpots: 2 }],
+                    hasMore: false,
+                    nextCursor: '102'
+                }
+                : {
+                    success: true,
+                    parkings: [{ id: '101', lat: 55.1, lng: 37.1, totalSpots: 8, occupiedSpots: 1 }],
+                    hasMore: true,
+                    nextCursor: '101'
+                };
+            await route.fulfill({
+                status: 200,
+                contentType: 'application/json',
+                body: JSON.stringify(payload)
+            });
+        });
+
+        await prepareMapDataHarness(page);
+        await page.evaluate(() => window.loadAllParkings('', true));
+
+        expect(requests).toHaveLength(2);
+        for (const request of requests) {
+            expect(request.pathname).toBe('/api/parkings');
+            expect(request.searchParams.get('minLat')).toBe('55');
+            expect(request.searchParams.get('maxLat')).toBe('56');
+            expect(request.searchParams.get('minLng')).toBe('37');
+            expect(request.searchParams.get('maxLng')).toBe('38');
+            expect(request.searchParams.get('limit')).toBe('500');
+        }
+        expect(requests[0].searchParams.has('cursor')).toBe(false);
+        expect(requests[1].searchParams.get('cursor')).toBe('101');
+
+        await page.evaluate(() => {
+            window.__testBounds = [[54, 36], [55, 37]];
+            window.scheduleViewportParkingRefresh();
+        });
+        await expect.poll(() => requests.length, { timeout: 5_000 }).toBe(4);
+
+        const movedViewportRequest = requests[2];
+        expect(movedViewportRequest.searchParams.get('minLat')).toBe('54');
+        expect(movedViewportRequest.searchParams.get('maxLat')).toBe('55');
+        expect(movedViewportRequest.searchParams.get('minLng')).toBe('36');
+        expect(movedViewportRequest.searchParams.get('maxLng')).toBe('37');
+    });
+
+    test('rebuilds a complete all-city snapshot when change history requires resync', async ({ page }) => {
+        const requests = [];
+        await page.route('**/api/parkings**', async route => {
+            const url = new URL(route.request().url());
+            requests.push(url);
+            const cursor = url.searchParams.get('cursor') || '';
+            const isFirstPage = cursor === '';
+            const parkings = isFirstPage
+                ? [{ id: 'snapshot-1', lat: 55.1, lng: 37.1, totalSpots: 5, occupiedSpots: 1 }]
+                : [{ id: 'snapshot-2', lat: 55.2, lng: 37.2, totalSpots: 8, occupiedSpots: 2 }];
+            await route.fulfill({
+                status: 200,
+                contentType: 'application/json',
+                body: JSON.stringify({
+                    success: true,
+                    parkings,
+                    count: 1,
+                    limit: 1,
+                    nextCursor: isFirstPage ? 'snapshot-1' : 'snapshot-2',
+                    hasMore: isFirstPage
+                })
+            });
+        });
+
+        await prepareMapDataHarness(page);
+        await page.evaluate(async () => {
+            currentCity = 'Berlin';
+            localStorage.setItem('parkingCache', JSON.stringify({
+                timestamp: Date.now(),
+                data: {
+                    stale: { id: 'stale', lat: 55.3, lng: 37.3, totalSpots: 2, occupiedSpots: 0 }
+                }
+            }));
+            await window.loadAllParkings('', true, true);
+        });
+        await expect.poll(() => requests.length).toBe(2);
+
+        expect(requests[0].searchParams.get('cursor')).toBe('');
+        expect(requests[1].searchParams.get('cursor')).toBe('snapshot-1');
+        for (const request of requests) {
+            expect(request.searchParams.has('minLat')).toBe(false);
+            expect(request.searchParams.has('maxLat')).toBe(false);
+            expect(request.searchParams.has('city')).toBe(false);
+        }
+
+        const cachedIds = await page.evaluate(() =>
+            Object.keys(JSON.parse(localStorage.getItem('parkingCache') || '{}').data || {}).sort()
+        );
+        expect(cachedIds).toEqual(['snapshot-1', 'snapshot-2']);
+    });
+
+    test('falls back to cached data during network loss and recovers online', async ({ page }) => {
+        let networkAvailable = false;
+        const requests = [];
+        await page.route('**/api/parkings**', async route => {
+            requests.push(route.request().url());
+            if (!networkAvailable) {
+                await route.abort('failed');
+                return;
+            }
+            await route.fulfill({
+                status: 200,
+                contentType: 'application/json',
+                body: JSON.stringify({
+                    success: true,
+                    parkings: [{ id: '201', lat: 55.3, lng: 37.3, totalSpots: 12, occupiedSpots: 3 }],
+                    hasMore: false,
+                    nextCursor: '201'
+                })
+            });
+        });
+
+        await prepareMapDataHarness(page);
+        await page.evaluate(() => {
+            localStorage.setItem('parkingCache', JSON.stringify({
+                city: 'all',
+                timestamp: Date.now(),
+                data: {
+                    cached: {
+                        id: 'cached',
+                        lat: 55.15,
+                        lng: 37.15,
+                        totalSpots: 5,
+                        occupiedSpots: 1
+                    }
+                }
+            }));
+        });
+
+        await page.evaluate(() => window.loadAllParkings('', true));
+        const offlineState = await page.evaluate(() => ({
+            isOffline: window.isOfflineMode,
+            cache: JSON.parse(localStorage.getItem('parkingCache') || '{}').data || {}
+        }));
+        expect(offlineState.isOffline).toBe(true);
+        expect(offlineState.cache.cached).toBeTruthy();
+
+        networkAvailable = true;
+        await page.evaluate(() => window.loadAllParkings('', true));
+        const recoveredState = await page.evaluate(() => ({
+            isOffline: window.isOfflineMode,
+            cache: JSON.parse(localStorage.getItem('parkingCache') || '{}').data || {}
+        }));
+        expect(recoveredState.isOffline).toBe(false);
+        expect(recoveredState.cache['201']).toBeTruthy();
+        expect(requests).toHaveLength(2);
+    });
+});
+
+test('app shell can be reopened offline after the service worker caches it', async ({ page, context, browserName }) => {
+    test.skip(
+        browserName === 'webkit',
+        'Playwright WebKit on the Linux runner errors during offline page.reload; iOS shell startup is tested separately.'
+    );
+    test.setTimeout(45_000);
+
+    await page.goto('/');
+    await expect(page.locator('#map')).toBeVisible();
+
+    await page.evaluate(async () => {
+        await navigator.serviceWorker.ready;
+    });
+    await page.waitForFunction(() => Boolean(navigator.serviceWorker.controller), null, {
+        timeout: 15_000
+    });
+
+    await context.setOffline(true);
+    await page.reload({ waitUntil: 'domcontentloaded' });
+
+    await expect(page.locator('#map')).toBeVisible();
+    await expect(page.locator('#splashScreen')).toHaveCount(0);
+    await expect(page.locator('#parkNearInitError')).toHaveCount(0);
+});

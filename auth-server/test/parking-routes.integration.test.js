@@ -8,7 +8,11 @@ process.env.PARKNEAR_MODERATOR_USER_ID = 'integration-moderator';
 const {
     app,
     initializeDatabase,
-    cleanupExpiredOccupancyOperations,
+    cleanupExpiredProcessedOperations,
+    cleanupExpiredParkingHistory,
+    cleanupExpiredAuthSessions,
+    cleanupExpiredLoginTokens,
+    cleanupExpiredRateLimits,
     pool
 } = require('../app');
 
@@ -99,6 +103,98 @@ test.after(async () => {
     await pool.end();
 });
 
+test('database has a city index matching the normalized city filter', async () => {
+    const result = await pool.query(
+        "SELECT indexdef FROM pg_indexes WHERE schemaname = current_schema() AND indexname = 'idx_parkings_city_normalized'"
+    );
+    assert.equal(result.rowCount, 1);
+    assert.match(result.rows[0].indexdef, /lower/i);
+    assert.match(result.rows[0].indexdef, /trim/i);
+    assert.match(result.rows[0].indexdef, /data\s*->>\s*'city'/i);
+});
+test('viewport parking endpoint filters coordinates and paginates by stable cursor', async () => {
+    const user = await createUser();
+    const first = await createParking(user.id, { lat: 52.5201, lng: 13.4051 });
+    const second = await createParking(user.id, { lat: 52.5202, lng: 13.4052 });
+    await createParking(user.id, { lat: 53.1, lng: 13.405 });
+
+    const query = '?minLat=52.51&maxLat=52.53&minLng=13.39&maxLng=13.42&limit=1';
+    const firstResponse = await request(`/api/parkings${query}`);
+    const firstPage = await firstResponse.json();
+    assert.equal(firstResponse.status, 200);
+    assert.equal(firstPage.success, true);
+    assert.equal(firstPage.count, 1);
+    assert.equal(firstPage.hasMore, true);
+    assert.ok(firstPage.nextCursor);
+
+    const secondResponse = await request(`/api/parkings${query}&cursor=${encodeURIComponent(firstPage.nextCursor)}`);
+    const secondPage = await secondResponse.json();
+    assert.equal(secondResponse.status, 200);
+    assert.equal(secondPage.count, 1);
+    assert.equal(secondPage.hasMore, false);
+    assert.notEqual(firstPage.parkings[0].id, secondPage.parkings[0].id);
+    assert.deepEqual(
+        [firstPage.parkings[0].id, secondPage.parkings[0].id].sort(),
+        [first.id, second.id].sort()
+    );
+});
+
+test('full parking snapshot supports keyset pagination without viewport bounds', async () => {
+    const user = await createUser();
+    const first = await createParking(user.id, {
+        city: 'snapshot-keyset-test', lat: 52.5201, lng: 13.4051
+    });
+    const second = await createParking(user.id, {
+        city: 'snapshot-keyset-test', lat: 52.5202, lng: 13.4052
+    });
+
+    const firstResponse = await request(
+        '/api/parkings?city=snapshot-keyset-test&limit=1&cursor='
+    );
+    const firstPage = await firstResponse.json();
+    assert.equal(firstResponse.status, 200);
+    assert.equal(firstPage.success, true);
+    assert.equal(firstPage.count, 1);
+    assert.equal(firstPage.hasMore, true);
+    assert.ok(firstPage.nextCursor);
+
+    const secondResponse = await request(
+        `/api/parkings?city=snapshot-keyset-test&limit=1&cursor=${encodeURIComponent(firstPage.nextCursor)}`
+    );
+    const secondPage = await secondResponse.json();
+    assert.equal(secondResponse.status, 200);
+    assert.equal(secondPage.count, 1);
+    assert.equal(secondPage.hasMore, false);
+    assert.notEqual(firstPage.parkings[0].id, secondPage.parkings[0].id);
+    assert.deepEqual(
+        [firstPage.parkings[0].id, secondPage.parkings[0].id].sort(),
+        [first.id, second.id].sort()
+    );
+});
+
+test('viewport parking endpoint rejects incomplete or invalid bounds', async () => {
+    const incomplete = await request('/api/parkings?minLat=52&maxLat=53');
+    assert.equal(incomplete.status, 400);
+    const invalidCases = [
+        '?minLat=-91&maxLat=53&minLng=13&maxLng=14',
+        '?minLat=52&maxLat=-91&minLng=13&maxLng=14',
+        '?minLat=52&maxLat=53&minLng=181&maxLng=-179',
+        '?minLat=52&maxLat=53&minLng=13&maxLng=-181'
+    ];
+    for (const bounds of invalidCases) {
+        const invalid = await request(`/api/parkings${bounds}`);
+        assert.equal(invalid.status, 400, `Expected invalid viewport ${bounds} to be rejected`);
+    }
+});
+
+test('viewport coordinate indexes exist', async () => {
+    const result = await pool.query(
+        "SELECT indexname FROM pg_indexes WHERE schemaname = current_schema() AND indexname = ANY($1::text[])",
+        [['idx_parkings_latitude', 'idx_parkings_longitude']]
+    );
+    assert.deepEqual(result.rows.map(row => row.indexname).sort(),
+        ['idx_parkings_latitude', 'idx_parkings_longitude']);
+});
 test('PUT updates parking data for its owner and persists the transaction', async () => {
     const user = await createUser('user', { nickname: 'Автор' });
     const parking = await createParking(user.id);
@@ -751,7 +847,97 @@ test('failed session completion rolls back session, occupancy, history and user 
     assert.equal(completed.rows[0].data.stats.parkingSessionsCompleted, 1);
 });
 
-test('occupancy idempotency cleanup deletes one expired batch and preserves other operations', async () => {
+test('rate limit cleanup removes expired rows and preserves recent rows', async () => {
+    const user = await createUser();
+    await pool.query(
+        "INSERT INTO api_rate_limits (user_id, action, window_started_at, request_count) SELECT $1, 'expired-user-' || sequence_number, NOW() - INTERVAL '2 days', 1 FROM generate_series(1, 1001) AS sequence_number",
+        [user.id]
+    );
+    await pool.query(
+        "INSERT INTO api_ip_rate_limits (ip_hash, action, window_started_at, request_count) SELECT 'expired-ip-' || sequence_number, 'parking_list', NOW() - INTERVAL '2 days', 1 FROM generate_series(1, 1001) AS sequence_number"
+    );
+    await pool.query(
+        "INSERT INTO api_rate_limits (user_id, action, window_started_at, request_count) VALUES ($1, 'recent-user', NOW() - INTERVAL '1 hour', 1)",
+        [user.id]
+    );
+
+    const firstBatch = await cleanupExpiredRateLimits();
+    assert.ok(firstBatch >= 2000);
+
+    const remainingExpired = await pool.query(
+        "SELECT (SELECT COUNT(*) FROM api_rate_limits WHERE user_id = $1 AND action LIKE 'expired-user-%')::int + (SELECT COUNT(*) FROM api_ip_rate_limits WHERE ip_hash LIKE 'expired-ip-%')::int AS count",
+        [user.id]
+    );
+    assert.equal(remainingExpired.rows[0].count, 0);
+
+    const secondBatch = await cleanupExpiredRateLimits();
+    assert.equal(secondBatch, 0);
+
+    const recent = await pool.query(
+        "SELECT action FROM api_rate_limits WHERE user_id = $1 AND action = 'recent-user'",
+        [user.id]
+    );
+    assert.equal(recent.rowCount, 1);
+});
+test('expired OAuth login tokens are cleaned while recent tokens remain', async () => {
+    const expiredToken = `expired-login-${crypto.randomUUID()}`;
+    const recentToken = `recent-login-${crypto.randomUUID()}`;
+    await pool.query(
+        "INSERT INTO login_tokens (token, data, created_at) VALUES ($1, '{}'::jsonb, NOW() - INTERVAL '2 days'), ($2, '{}'::jsonb, NOW() - INTERVAL '1 hour')",
+        [expiredToken, recentToken]
+    );
+
+    const deletedCount = await cleanupExpiredLoginTokens();
+    assert.equal(deletedCount, 1);
+
+    const remaining = await pool.query(
+        'SELECT token FROM login_tokens WHERE token = ANY($1::text[])',
+        [[expiredToken, recentToken]]
+    );
+    assert.deepEqual(remaining.rows.map(row => row.token), [recentToken]);
+});
+test('expired auth session cleanup removes expired rows and preserves active sessions', async () => {
+    const user = await createUser();
+    const expiredTokenHash = crypto.createHash('sha256')
+        .update(`expired-${crypto.randomUUID()}`)
+        .digest('hex');
+    await pool.query(
+        "INSERT INTO auth_sessions (id, user_id, token_hash, expires_at) VALUES ($1, $2, $3, NOW() - INTERVAL '1 hour')",
+        [`expired-session-${crypto.randomUUID()}`, user.id, expiredTokenHash]
+    );
+
+    const deletedCount = await cleanupExpiredAuthSessions();
+    assert.equal(deletedCount, 1);
+
+    const sessions = await pool.query(
+        'SELECT expires_at FROM auth_sessions WHERE user_id = $1 ORDER BY expires_at',
+        [user.id]
+    );
+    assert.equal(sessions.rowCount, 1);
+    assert.ok(new Date(sessions.rows[0].expires_at).getTime() > Date.now());
+});
+test('parking history cleanup processes a bounded number of rows and preserves recent history', async () => {
+    await pool.query(
+        "INSERT INTO parkings (id, data) SELECT 'integration-history-cleanup-' || sequence_number, jsonb_build_object('name', 'История для очистки', 'history', jsonb_build_array(jsonb_build_object('action', 'occupied', 'timestamp', (EXTRACT(EPOCH FROM NOW() - INTERVAL '8 days') * 1000)::bigint), jsonb_build_object('action', 'freed', 'timestamp', (EXTRACT(EPOCH FROM NOW() - INTERVAL '1 day') * 1000)::bigint), jsonb_build_object('action', 'legacy', 'timestamp', 'not-a-date'))) FROM generate_series(1, 1001) AS sequence_number"
+    );
+
+    const firstBatch = await cleanupExpiredParkingHistory();
+    assert.equal(firstBatch, 1000);
+
+    const remainingExpired = await pool.query(
+        "SELECT COUNT(*)::int AS count FROM parkings WHERE id LIKE 'integration-history-cleanup-%' AND EXISTS (SELECT 1 FROM jsonb_array_elements(data->'history') AS entry WHERE (entry->>'timestamp')::bigint < (EXTRACT(EPOCH FROM NOW() - INTERVAL '7 days') * 1000)::bigint)"
+    );
+    assert.equal(remainingExpired.rows[0].count, 1);
+
+    const secondBatch = await cleanupExpiredParkingHistory();
+    assert.equal(secondBatch, 1);
+
+    const stored = await pool.query(
+        "SELECT COUNT(*)::int AS count FROM parkings WHERE id LIKE 'integration-history-cleanup-%' AND jsonb_array_length(data->'history') = 1 AND data->'history'->0->>'action' = 'freed'"
+    );
+    assert.equal(stored.rows[0].count, 1001);
+});
+test('idempotency cleanup deletes expired operation types in bounded batches and preserves recent keys', async () => {
     const user = await createUser();
     await pool.query(
         `INSERT INTO processed_operations
@@ -777,7 +963,7 @@ test('occupancy idempotency cleanup deletes one expired batch and preserves othe
         [user.id]
     );
 
-    const firstBatch = await cleanupExpiredOccupancyOperations();
+    const firstBatch = await cleanupExpiredProcessedOperations();
     assert.equal(firstBatch, 1000);
 
     const afterFirstBatch = await pool.query(
@@ -793,14 +979,14 @@ test('occupancy idempotency cleanup deletes one expired batch and preserves othe
         1
     );
     assert.ok(afterFirstBatch.rows.some(
-        row => row.operation_id === 'recent-occupancy'
-    ));
-    assert.ok(afterFirstBatch.rows.some(
         row => row.operation_id === 'old-create-parking'
     ));
+    assert.ok(afterFirstBatch.rows.some(
+        row => row.operation_id === 'recent-occupancy'
+    ));
 
-    const secondBatch = await cleanupExpiredOccupancyOperations();
-    assert.equal(secondBatch, 1);
+    const secondBatch = await cleanupExpiredProcessedOperations();
+    assert.equal(secondBatch, 2);
 
     const remaining = await pool.query(
         `SELECT operation_id
@@ -811,7 +997,7 @@ test('occupancy idempotency cleanup deletes one expired batch and preserves othe
     );
     assert.deepEqual(
         remaining.rows.map(row => row.operation_id).sort(),
-        ['old-create-parking', 'recent-occupancy']
+        ['recent-occupancy']
     );
 });
 

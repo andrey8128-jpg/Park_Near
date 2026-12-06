@@ -1,7 +1,7 @@
 (function () {
     'use strict';
     const DB_NAME = 'ParkNearOfflineDB';
-    const DB_VERSION = 2;
+    const DB_VERSION = 3;
     let dbPromise = null;
     
 function openDB() {
@@ -24,11 +24,26 @@ function openDB() {
                 });
                 store.createIndex('createdAt', 'createdAt');
             }
+            const queueStore = event.target.transaction.objectStore('syncQueue');
+            if (!queueStore.indexNames.contains('createdAt')) {
+                queueStore.createIndex('createdAt', 'createdAt');
+            }
+            if (!queueStore.indexNames.contains('userId')) {
+                queueStore.createIndex('userId', 'userId');
+            }
             if (!db.objectStoreNames.contains('userData')) {
                 db.createObjectStore('userData', { keyPath: 'key' });
             }
         };
-        request.onsuccess = () => resolve(request.result);
+        request.onsuccess = () => {
+            const db = request.result;
+            // Освобождаем соединение перед обновлением схемы из другой вкладки.
+            db.onversionchange = () => {
+                db.close();
+                dbPromise = null;
+            };
+            resolve(db);
+        };
         request.onerror = () => {
             dbPromise = null;
             reject(request.error);
@@ -106,12 +121,13 @@ function openDB() {
         }
         const db = await openDB();
         return new Promise((resolve, reject) => {
-            const request = db.transaction('syncQueue', 'readonly')
-                .objectStore('syncQueue').getAll();
+            const store = db.transaction('syncQueue', 'readonly')
+                .objectStore('syncQueue');
+            const request = store.index('userId').getAll(ownerId);
             request.onsuccess = () => {
-                const userQueue = request.result
-                    .filter(item => String(item.userId ?? '') === ownerId)
-                    .sort((a, b) => a.createdAt - b.createdAt);
+                const userQueue = request.result.sort((a, b) =>
+                    (a.createdAt - b.createdAt) || (a.id - b.id)
+                );
                 resolve(userQueue);
             };
             request.onerror = () => reject(request.error);
