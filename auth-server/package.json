@@ -1,6 +1,6 @@
 {
   "name": "parknear-auth-server",
-  "version": "1.0.0",
+  "version": "1.0.1",
   "description": "Backend авторизации Park Near",
   "main": "app.js",
   "scripts": {
