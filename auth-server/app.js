@@ -334,6 +334,24 @@ async function initializeDatabase() {
         )
         `,
         `
+        CREATE OR REPLACE FUNCTION parknear_json_coordinate(
+            source JSONB, primary_key TEXT, secondary_key TEXT,
+            min_value DOUBLE PRECISION, max_value DOUBLE PRECISION
+        ) RETURNS DOUBLE PRECISION
+        LANGUAGE SQL IMMUTABLE PARALLEL SAFE
+        AS $parknear_coordinate$
+            SELECT CASE
+                WHEN COALESCE(source->>primary_key, '') ~ '^[+-]?([0-9]+([.][0-9]*)?|[.][0-9]+)([eE][+-]?[0-9]+)?$'
+                 AND (source->>primary_key)::double precision BETWEEN min_value AND max_value
+                    THEN (source->>primary_key)::double precision
+                WHEN COALESCE(source->>secondary_key, '') ~ '^[+-]?([0-9]+([.][0-9]*)?|[.][0-9]+)([eE][+-]?[0-9]+)?$'
+                 AND (source->>secondary_key)::double precision BETWEEN min_value AND max_value
+                    THEN (source->>secondary_key)::double precision
+                ELSE NULL
+            END
+        $parknear_coordinate$
+        `,
+        `
         CREATE INDEX IF NOT EXISTS idx_parkings_city
         ON parkings ((data->>'city'))
         `,
@@ -446,6 +464,30 @@ async function initializeDatabase() {
              ON parkings ((LOWER(TRIM(data->>'city'))))`
         );
         
+        const coordinateIndexes = [
+            { name: 'idx_parkings_latitude', expression: "parknear_json_coordinate(data, 'lat', 'latitude', -90, 90)" },
+            { name: 'idx_parkings_longitude', expression: "parknear_json_coordinate(data, 'lng', 'longitude', -180, 180)" }
+        ];
+        for (const coordinateIndex of coordinateIndexes) {
+            const existing = await indexClient.query(
+                `SELECT index_relation.relkind, index_state.indisvalid,
+                        index_state.indisready, table_relation.relname AS table_name
+                 FROM pg_class AS index_relation
+                 JOIN pg_namespace AS index_namespace ON index_namespace.oid = index_relation.relnamespace
+                 LEFT JOIN pg_index AS index_state ON index_state.indexrelid = index_relation.oid
+                 LEFT JOIN pg_class AS table_relation ON table_relation.oid = index_state.indrelid
+                 WHERE index_namespace.nspname = current_schema() AND index_relation.relname = $1`,
+                [coordinateIndex.name]
+            );
+            if (existing.rows.length > 0) {
+                const current = existing.rows[0];
+                if (!['i', 'I'].includes(current.relkind)) throw new Error('Имя индекса занято не индексом: ' + coordinateIndex.name);
+                if (!current.indisvalid || !current.indisready || current.table_name !== 'parkings') {
+                    await indexClient.query('DROP INDEX CONCURRENTLY IF EXISTS ' + coordinateIndex.name);
+                }
+            }
+            await indexClient.query('CREATE INDEX CONCURRENTLY IF NOT EXISTS ' + coordinateIndex.name + ' ON parkings (' + coordinateIndex.expression + ')');
+        }
         const activeParkingIndex = await indexClient.query(
             `SELECT
                 index_relation.relkind,
@@ -3676,81 +3718,47 @@ app.get('/api/parkings', parkingListRateLimiter, async (req, res) => {
         const city = String(req.query.city || '').trim();
         const requestedLimit = Number(req.query.limit);
         const requestedOffset = Number(req.query.offset);
-        const limit = Number.isInteger(requestedLimit) && requestedLimit > 0
-            ? Math.min(requestedLimit, 500)
-            : 500;
-        const offset = Number.isSafeInteger(requestedOffset) && requestedOffset >= 0
-            ? requestedOffset
-            : 0;
-        const countResult = await pool.query(
-            city
-                ? `SELECT COUNT(*)::int AS total FROM parkings WHERE LOWER(TRIM(data->>'city')) = LOWER($1)`
-                : `SELECT COUNT(*)::int AS total FROM parkings`,
-            city ? [city] : []
-        );
-        const result = await pool.query(
-            city
-                ? `SELECT id, data FROM parkings
-                   WHERE LOWER(TRIM(data->>'city')) = LOWER($1)
-                   ORDER BY id LIMIT $2 OFFSET $3`
-                : `SELECT id, data FROM parkings
-                   ORDER BY id LIMIT $1 OFFSET $2`,
-            city ? [city, limit, offset] : [limit, offset]
-        );
-        const PUBLIC_PARKING_FIELDS = [
-    'name',
-    'description',
-    'address',
-    'city',
-    'addressCity',
-    'regionCity',
-    'region',
-    'street',
-    'addressStreet',
-    'houseNumber',
-    'house',
-    'lat',
-    'lng',
-    'latitude',
-    'longitude',
-    'coords',
-    'coordinates',
-    'layoutType',
-    'totalSpots',
-    'occupiedSpots',
-    'isPaid',
-    'status',
-    'lastUpdatedAt',
-    'timestamp',
-    'authorId'
-];
-const parkings = result.rows.map(row => {
-    const source = row.data || {};
-    const publicData = {};
-    for (const field of PUBLIC_PARKING_FIELDS) {
-        if (Object.prototype.hasOwnProperty.call(source, field)) {
-            publicData[field] = source[field];
-        }
-    }
-    return {
-        ...publicData,
-        id: row.id
-    };
-});
-        return res.json({
-            success: true,
-            count: parkings.length,
-            total: countResult.rows[0].total,
-            limit,
-            offset,
-            parkings
+        const limit = Number.isInteger(requestedLimit) && requestedLimit > 0 ? Math.min(requestedLimit, 500) : 500;
+        const hasBounds = ['minLat', 'maxLat', 'minLng', 'maxLng'].some(key => req.query[key] !== undefined);
+        const PUBLIC_PARKING_FIELDS = ['name','description','address','city','addressCity','regionCity','region','street','addressStreet','houseNumber','house','lat','lng','latitude','longitude','coords','coordinates','layoutType','totalSpots','occupiedSpots','isPaid','status','lastUpdatedAt','timestamp','authorId'];
+        const serializeParkings = rows => rows.map(row => {
+            const source = row.data || {};
+            const publicData = {};
+            for (const field of PUBLIC_PARKING_FIELDS) {
+                if (Object.prototype.hasOwnProperty.call(source, field)) publicData[field] = source[field];
+            }
+            return { ...publicData, id: row.id };
         });
+        if (hasBounds) {
+            const minLat = Number(req.query.minLat), maxLat = Number(req.query.maxLat);
+            const minLng = Number(req.query.minLng), maxLng = Number(req.query.maxLng);
+            if (![minLat,maxLat,minLng,maxLng].every(Number.isFinite) || minLat < -90 || maxLat > 90 || minLat >= maxLat || minLng < -180 || minLng > 180 || maxLng < -180 || maxLng > 180) {
+                return res.status(400).json({ success: false, error: 'Некорректные границы области карты' });
+            }
+            const cursor = String(req.query.cursor || '');
+            if (cursor.length > 256) return res.status(400).json({ success: false, error: 'Некорректный курсор парковок' });
+            const result = await pool.query(
+                `SELECT id, data FROM parkings
+                 WHERE parknear_json_coordinate(data, 'lat', 'latitude', -90, 90) BETWEEN $1 AND $2
+                   AND (($3 <= $4 AND parknear_json_coordinate(data, 'lng', 'longitude', -180, 180) BETWEEN $3 AND $4)
+                     OR ($3 > $4 AND (parknear_json_coordinate(data, 'lng', 'longitude', -180, 180) >= $3 OR parknear_json_coordinate(data, 'lng', 'longitude', -180, 180) <= $4)))
+                   AND ($5 = '' OR LOWER(TRIM(data->>'city')) = LOWER($5))
+                   AND id > $6
+                 ORDER BY id LIMIT $7`,
+                [minLat,maxLat,minLng,maxLng,city,cursor,limit+1]
+            );
+            const hasMore = result.rows.length > limit;
+            const pageRows = hasMore ? result.rows.slice(0,limit) : result.rows;
+            return res.json({ success:true,count:pageRows.length,limit,nextCursor:pageRows.length?pageRows[pageRows.length-1].id:cursor,hasMore,parkings:serializeParkings(pageRows) });
+        }
+        const offset = Number.isSafeInteger(requestedOffset) && requestedOffset >= 0 ? requestedOffset : 0;
+        const countResult = await pool.query(city ? `SELECT COUNT(*)::int AS total FROM parkings WHERE LOWER(TRIM(data->>'city')) = LOWER($1)` : 'SELECT COUNT(*)::int AS total FROM parkings', city ? [city] : []);
+        const result = await pool.query(city ? "SELECT id,data FROM parkings WHERE LOWER(TRIM(data->>'city')) = LOWER($1) ORDER BY id LIMIT $2 OFFSET $3" : 'SELECT id,data FROM parkings ORDER BY id LIMIT $1 OFFSET $2', city ? [city,limit,offset] : [limit,offset]);
+        const parkings = serializeParkings(result.rows);
+        return res.json({ success:true,count:parkings.length,total:countResult.rows[0].total,limit,offset,parkings });
     } catch (error) {
         console.error('Ошибка получения парковок:', error.message);
-        return res.status(500).json({
-            success: false,
-            error: 'Не удалось загрузить парковки'
-        });
+        return res.status(500).json({ success:false,error:'Не удалось загрузить парковки' });
     }
 });
 // Инкрементальная синхронизация изменений парковок.
