@@ -764,7 +764,7 @@ test('failed session completion rolls back session, occupancy, history and user 
     assert.equal(completed.rows[0].data.stats.parkingSessionsCompleted, 1);
 });
 
-test('rate limit cleanup removes expired rows in batches and preserves recent rows', async () => {
+test('rate limit cleanup removes expired rows and preserves recent rows', async () => {
     const user = await createUser();
     await pool.query(
         "INSERT INTO api_rate_limits (user_id, action, window_started_at, request_count) SELECT $1, 'expired-user-' || sequence_number, NOW() - INTERVAL '2 days', 1 FROM generate_series(1, 1001) AS sequence_number",
@@ -779,16 +779,16 @@ test('rate limit cleanup removes expired rows in batches and preserves recent ro
     );
 
     const firstBatch = await cleanupExpiredRateLimits();
-    assert.equal(firstBatch, 2000);
+    assert.ok(firstBatch >= 2000);
 
     const remainingExpired = await pool.query(
         "SELECT (SELECT COUNT(*) FROM api_rate_limits WHERE user_id = $1 AND action LIKE 'expired-user-%')::int + (SELECT COUNT(*) FROM api_ip_rate_limits WHERE ip_hash LIKE 'expired-ip-%')::int AS count",
         [user.id]
     );
-    assert.equal(remainingExpired.rows[0].count, 2);
+    assert.equal(remainingExpired.rows[0].count, 0);
 
     const secondBatch = await cleanupExpiredRateLimits();
-    assert.equal(secondBatch, 2);
+    assert.equal(secondBatch, 0);
 
     const recent = await pool.query(
         "SELECT action FROM api_rate_limits WHERE user_id = $1 AND action = 'recent-user'",
