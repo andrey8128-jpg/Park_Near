@@ -128,7 +128,19 @@ async function initializeDatabase() {
             IF timestamp_text IS NULL THEN
                 RETURN FALSE;
             END IF;
-            IF timestamp_text ~ '^-?[0-9]+(\\.[0-9]+)?
+            IF timestamp_text ~ '^-?[0-9]+([.][0-9]+)?$' THEN
+                RETURN timestamp_text::numeric < cutoff_ms;
+            END IF;
+            BEGIN
+                RETURN EXTRACT(EPOCH FROM timestamp_text::timestamptz) * 1000 < cutoff_ms;
+            EXCEPTION WHEN OTHERS THEN
+                RETURN FALSE;
+            END;
+        END;
+        $parknear_history_expiry$ LANGUAGE plpgsql STABLE
+        `,
+        `
+        CREATE TABLE IF NOT EXISTS parkings (
             id TEXT PRIMARY KEY,
             data JSONB NOT NULL DEFAULT '{}'::jsonb,
             created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
