@@ -112,6 +112,48 @@ test('database has a city index matching the normalized city filter', async () =
     assert.match(result.rows[0].indexdef, /trim/i);
     assert.match(result.rows[0].indexdef, /data\s*->>\s*'city'/i);
 });
+test('viewport parking endpoint filters coordinates and paginates by stable cursor', async () => {
+    const user = await createUser();
+    const first = await createParking(user.id, { lat: 52.5201, lng: 13.4051 });
+    const second = await createParking(user.id, { lat: 52.5202, lng: 13.4052 });
+    await createParking(user.id, { lat: 53.1, lng: 13.405 });
+
+    const query = '?minLat=52.51&maxLat=52.53&minLng=13.39&maxLng=13.42&limit=1';
+    const firstResponse = await request(`/api/parkings${query}`);
+    const firstPage = await firstResponse.json();
+    assert.equal(firstResponse.status, 200);
+    assert.equal(firstPage.success, true);
+    assert.equal(firstPage.count, 1);
+    assert.equal(firstPage.hasMore, true);
+    assert.ok(firstPage.nextCursor);
+
+    const secondResponse = await request(`/api/parkings${query}&cursor=${encodeURIComponent(firstPage.nextCursor)}`);
+    const secondPage = await secondResponse.json();
+    assert.equal(secondResponse.status, 200);
+    assert.equal(secondPage.count, 1);
+    assert.equal(secondPage.hasMore, false);
+    assert.notEqual(firstPage.parkings[0].id, secondPage.parkings[0].id);
+    assert.deepEqual(
+        [firstPage.parkings[0].id, secondPage.parkings[0].id].sort(),
+        [first.id, second.id].sort()
+    );
+});
+
+test('viewport parking endpoint rejects incomplete or invalid bounds', async () => {
+    const incomplete = await request('/api/parkings?minLat=52&maxLat=53');
+    assert.equal(incomplete.status, 400);
+    const invalid = await request('/api/parkings?minLat=-91&maxLat=53&minLng=13&maxLng=14');
+    assert.equal(invalid.status, 400);
+});
+
+test('viewport coordinate indexes exist', async () => {
+    const result = await pool.query(
+        "SELECT indexname FROM pg_indexes WHERE schemaname = current_schema() AND indexname = ANY($1::text[])",
+        [['idx_parkings_latitude', 'idx_parkings_longitude']]
+    );
+    assert.deepEqual(result.rows.map(row => row.indexname).sort(),
+        ['idx_parkings_latitude', 'idx_parkings_longitude']);
+});
 test('PUT updates parking data for its owner and persists the transaction', async () => {
     const user = await createUser('user', { nickname: 'Автор' });
     const parking = await createParking(user.id);
