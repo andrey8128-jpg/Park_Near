@@ -142,8 +142,16 @@ test('viewport parking endpoint filters coordinates and paginates by stable curs
 test('viewport parking endpoint rejects incomplete or invalid bounds', async () => {
     const incomplete = await request('/api/parkings?minLat=52&maxLat=53');
     assert.equal(incomplete.status, 400);
-    const invalid = await request('/api/parkings?minLat=-91&maxLat=53&minLng=13&maxLng=14');
-    assert.equal(invalid.status, 400);
+    const invalidCases = [
+        '?minLat=-91&maxLat=53&minLng=13&maxLng=14',
+        '?minLat=52&maxLat=-91&minLng=13&maxLng=14',
+        '?minLat=52&maxLat=53&minLng=181&maxLng=-179',
+        '?minLat=52&maxLat=53&minLng=13&maxLng=-181'
+    ];
+    for (const bounds of invalidCases) {
+        const invalid = await request(`/api/parkings${bounds}`);
+        assert.equal(invalid.status, 400, `Expected invalid viewport ${bounds} to be rejected`);
+    }
 });
 
 test('viewport coordinate indexes exist', async () => {
