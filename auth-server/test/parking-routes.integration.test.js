@@ -11,6 +11,7 @@ const {
     cleanupExpiredProcessedOperations,
     cleanupExpiredParkingHistory,
     cleanupExpiredAuthSessions,
+    cleanupExpiredLoginTokens,
     pool
 } = require('../app');
 
@@ -762,6 +763,23 @@ test('failed session completion rolls back session, occupancy, history and user 
     assert.equal(completed.rows[0].data.stats.parkingSessionsCompleted, 1);
 });
 
+test('expired OAuth login tokens are cleaned while recent tokens remain', async () => {
+    const expiredToken = `expired-login-${crypto.randomUUID()}`;
+    const recentToken = `recent-login-${crypto.randomUUID()}`;
+    await pool.query(
+        "INSERT INTO login_tokens (token, data, created_at) VALUES ($1, '{}'::jsonb, NOW() - INTERVAL '2 days'), ($2, '{}'::jsonb, NOW() - INTERVAL '1 hour')",
+        [expiredToken, recentToken]
+    );
+
+    const deletedCount = await cleanupExpiredLoginTokens();
+    assert.equal(deletedCount, 1);
+
+    const remaining = await pool.query(
+        'SELECT token FROM login_tokens WHERE token = ANY($1::text[])',
+        [[expiredToken, recentToken]]
+    );
+    assert.deepEqual(remaining.rows.map(row => row.token), [recentToken]);
+});
 test('expired auth session cleanup removes expired rows and preserves active sessions', async () => {
     const user = await createUser();
     const expiredTokenHash = crypto.createHash('sha256')
