@@ -191,7 +191,11 @@ console.log('✅ Карта инициализирована');
 /* ===== ВРЕМЕННАЯ ДИАГНОСТИКА IOS VIEWPORT ===== */
 /* ===== СИНХРОНИЗАЦИЯ РАЗМЕРА ЯНДЕКС.КАРТЫ ===== */
 function updateParkNearViewportDebug() {
-    if (!new URLSearchParams(window.location.search).has('viewport-debug')) return;
+    const isStandalonePwa =
+        window.matchMedia?.('(display-mode: standalone)').matches ||
+        window.navigator.standalone === true;
+    const isDebugRequested = new URLSearchParams(window.location.search).has('viewport-debug');
+    if (!isStandalonePwa && !isDebugRequested) return;
 
     let panel = document.getElementById('pn-viewport-debug');
     if (!panel) {
