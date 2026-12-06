@@ -190,6 +190,70 @@ console.log('✅ Карта инициализирована');
 
 /* ===== ВРЕМЕННАЯ ДИАГНОСТИКА IOS VIEWPORT ===== */
 /* ===== СИНХРОНИЗАЦИЯ РАЗМЕРА ЯНДЕКС.КАРТЫ ===== */
+function updateParkNearViewportDebug() {
+    if (!new URLSearchParams(window.location.search).has('viewport-debug')) return;
+
+    let panel = document.getElementById('pn-viewport-debug');
+    if (!panel) {
+        panel = document.createElement('pre');
+        panel.id = 'pn-viewport-debug';
+        panel.style.cssText = [
+            'position:fixed',
+            'left:8px',
+            'right:8px',
+            'bottom:8px',
+            'z-index:2147483647',
+            'max-height:42vh',
+            'overflow:auto',
+            'margin:0',
+            'padding:10px',
+            'border:1px solid #65d6ad',
+            'border-radius:10px',
+            'background:rgba(8,18,27,.94)',
+            'color:#eaf4f8',
+            'font:11px/1.4 ui-monospace,SFMono-Regular,Menlo,monospace',
+            'white-space:pre-wrap',
+            'pointer-events:none'
+        ].join(';');
+        document.body.appendChild(panel);
+    }
+
+    let safeAreaProbe = document.getElementById('pn-safe-area-probe');
+    if (!safeAreaProbe) {
+        safeAreaProbe = document.createElement('div');
+        safeAreaProbe.id = 'pn-safe-area-probe';
+        safeAreaProbe.style.cssText = 'position:fixed;visibility:hidden;pointer-events:none;padding-bottom:env(safe-area-inset-bottom, 0px);';
+        document.body.appendChild(safeAreaProbe);
+    }
+
+    const mapElement = document.getElementById('map');
+    const mapRect = mapElement ? mapElement.getBoundingClientRect() : null;
+    const mapStyle = mapElement ? window.getComputedStyle(mapElement) : null;
+    const visual = window.visualViewport;
+    const values = {
+        mode: (window.matchMedia?.('(display-mode: standalone)').matches || window.navigator.standalone === true) ? 'standalone PWA' : 'browser',
+        innerHeight: window.innerHeight,
+        visualViewport: visual ? {
+            height: Math.round(visual.height * 100) / 100,
+            offsetTop: Math.round(visual.offsetTop * 100) / 100,
+            scale: visual.scale
+        } : 'unavailable',
+        screenHeight: window.screen.height,
+        documentClientHeight: document.documentElement.clientHeight,
+        bodyClientHeight: document.body.clientHeight,
+        cssViewportHeight: document.documentElement.style.getPropertyValue('--pn-viewport-height') || 'not set',
+        safeAreaBottom: window.getComputedStyle(safeAreaProbe).paddingBottom,
+        map: mapRect ? {
+            top: Math.round(mapRect.top * 100) / 100,
+            bottom: Math.round(mapRect.bottom * 100) / 100,
+            height: Math.round(mapRect.height * 100) / 100,
+            computedHeight: mapStyle.height
+        } : 'not found',
+        timestamp: new Date().toLocaleTimeString()
+    };
+    panel.textContent = 'PARKNEAR VIEWPORT DIAGNOSTICS\\n' + JSON.stringify(values, null, 2);
+}
+
 function resizeParkNearMap() {
     // В установленной iOS PWA visualViewport может не включать нижнюю safe area.
     // Для standalone используем высоту окна приложения, чтобы карта доходила до низа экрана.
@@ -209,6 +273,8 @@ function resizeParkNearMap() {
             viewportHeight + 'px'
         );
     }
+
+    updateParkNearViewportDebug();
 
     if (!map || !map.container) return;
 
