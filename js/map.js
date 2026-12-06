@@ -191,11 +191,8 @@ console.log('✅ Карта инициализирована');
 /* ===== ВРЕМЕННАЯ ДИАГНОСТИКА IOS VIEWPORT ===== */
 /* ===== СИНХРОНИЗАЦИЯ РАЗМЕРА ЯНДЕКС.КАРТЫ ===== */
 function updateParkNearViewportDebug() {
-    const isStandalonePwa =
-        window.matchMedia?.('(display-mode: standalone)').matches ||
-        window.navigator.standalone === true;
     const isDebugRequested = new URLSearchParams(window.location.search).has('viewport-debug');
-    if (!isStandalonePwa && !isDebugRequested) return;
+    if (!isDebugRequested) return;
 
     let panel = document.getElementById('pn-viewport-debug');
     if (!panel) {
@@ -253,63 +250,22 @@ function updateParkNearViewportDebug() {
     panel.textContent = 'PARKNEAR VIEWPORT DIAGNOSTICS\\n' + JSON.stringify(values, null, 2);
 }
 
-function getParkNearSafeAreaProbe() {
-    let probe = document.getElementById('pn-safe-area-probe');
-    if (!probe) {
-        probe = document.createElement('div');
-        probe.id = 'pn-safe-area-probe';
-        probe.style.cssText = [
-            'position:fixed',
-            'left:0',
-            'top:0',
-            'width:0',
-            'height:0',
-            'visibility:hidden',
-            'pointer-events:none',
-            'padding-top:env(safe-area-inset-top, 0px)',
-            'padding-bottom:env(safe-area-inset-bottom, 0px)'
-        ].join(';');
-        document.body.appendChild(probe);
-    }
-    return probe;
-}
-
 function resizeParkNearMap() {
-    // В установленной iOS PWA visualViewport может не включать нижнюю safe area.
-    // Для standalone используем высоту окна приложения, чтобы карта доходила до низа экрана.
     const isStandalonePwa =
         window.matchMedia?.('(display-mode: standalone)').matches ||
         window.navigator.standalone === true;
 
-    // В Safari учитываем видимую область браузера, в установленной PWA — высоту окна приложения.
-    // screen.height не является CSS viewport и не подходит для расчёта геометрии DOM.
+    // Standalone CSS expands the initial root viewport by the top safe area.
+    // innerHeight is therefore already the full app height; do not add it again.
     const viewportHeight = isStandalonePwa
         ? window.innerHeight
         : (window.visualViewport?.height || window.innerHeight);
 
     if (Number.isFinite(viewportHeight) && viewportHeight > 0) {
-        const safeAreaProbe = getParkNearSafeAreaProbe();
-        const safeAreaTop = parseFloat(
-            window.getComputedStyle(safeAreaProbe).paddingTop
-        ) || 0;
-        // В standalone PWA viewport начинается под верхней системной областью.
-        // Добавляем верхнюю safe area к карте, чтобы её нижний край совпал с экраном.
-        const mapHeight = viewportHeight + (isStandalonePwa ? safeAreaTop : 0);
-
-        document.documentElement.style.setProperty(
-            '--pn-viewport-height',
-            viewportHeight + 'px'
-        );
-        document.documentElement.style.setProperty(
-            '--pn-map-height',
-            mapHeight + 'px'
-        );
-        // Корневой контейнер и splash должны иметь ту же полноэкранную высоту,
-        // иначе html/body с overflow:hidden обрежут карту по высоте viewport.
-        document.documentElement.style.setProperty(
-            '--pn-app-height',
-            mapHeight + 'px'
-        );
+        const height = viewportHeight + 'px';
+        document.documentElement.style.setProperty('--pn-viewport-height', height);
+        document.documentElement.style.setProperty('--pn-map-height', height);
+        document.documentElement.style.setProperty('--pn-app-height', height);
     }
 
     updateParkNearViewportDebug();
@@ -320,10 +276,7 @@ function resizeParkNearMap() {
         try {
             map.container.fitToViewport();
         } catch (error) {
-            console.warn(
-                'Park Near: ошибка пересчёта карты',
-                error
-            );
+            console.warn('Park Near: ошибка пересчёта карты', error);
         }
     });
 }
