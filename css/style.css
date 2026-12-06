@@ -243,7 +243,7 @@ body {
     bottom: auto;
     left: 0;
     width: 100%;
-    height: calc(var(--pn-viewport-height, 100vh) + env(safe-area-inset-bottom, 0px));
+    height: var(--pn-map-height, var(--pn-viewport-height, 100vh));
     min-height: 0;
     margin: 0;
     padding: 0;
