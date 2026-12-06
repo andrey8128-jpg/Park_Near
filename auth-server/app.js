@@ -4767,9 +4767,8 @@ const PARKING_HISTORY_CLEANUP_BATCH_SIZE = 250;
 const PARKING_HISTORY_CLEANUP_MAX_BATCHES = 4;
 
 // За один запуск обрабатываем не более 1000 парковок.
-// Курсор по id не загружает всю таблицу в память и не использует OFFSET.
+// Запрос выбирает только парковки, где ещё остались устаревшие события.
 async function cleanupExpiredParkingHistory() {
-    let lastId = null;
     let cleanedCount = 0;
 
     for (
@@ -4806,7 +4805,6 @@ async function cleanupExpiredParkingHistory() {
         if (result.rows.length === 0) break;
 
         for (const row of result.rows) {
-            lastId = row.id;
             const originalData = row.data || {};
             const oldHistory = Array.isArray(originalData.history)
                 ? originalData.history
