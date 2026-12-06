@@ -140,6 +140,12 @@ test.describe('viewport loader', () => {
         await prepareMapDataHarness(page);
         await page.evaluate(async () => {
             currentCity = 'Berlin';
+            localStorage.setItem('parkingCache', JSON.stringify({
+                timestamp: Date.now(),
+                data: {
+                    stale: { id: 'stale', lat: 55.3, lng: 37.3, totalSpots: 2, occupiedSpots: 0 }
+                }
+            }));
             await window.loadAllParkings('', true, true);
         });
         await expect.poll(() => requests.length).toBe(2);
