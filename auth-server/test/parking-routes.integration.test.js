@@ -10,6 +10,7 @@ const {
     initializeDatabase,
     cleanupExpiredProcessedOperations,
     cleanupExpiredParkingHistory,
+    cleanupExpiredAuthSessions,
     pool
 } = require('../app');
 
@@ -761,6 +762,26 @@ test('failed session completion rolls back session, occupancy, history and user 
     assert.equal(completed.rows[0].data.stats.parkingSessionsCompleted, 1);
 });
 
+test('expired auth session cleanup removes expired rows and preserves active sessions', async () => {
+    const user = await createUser();
+    const expiredTokenHash = crypto.createHash('sha256')
+        .update(`expired-${crypto.randomUUID()}`)
+        .digest('hex');
+    await pool.query(
+        "INSERT INTO auth_sessions (id, user_id, token_hash, expires_at) VALUES ($1, $2, $3, NOW() - INTERVAL '1 hour')",
+        [`expired-session-${crypto.randomUUID()}`, user.id, expiredTokenHash]
+    );
+
+    const deletedCount = await cleanupExpiredAuthSessions();
+    assert.equal(deletedCount, 1);
+
+    const sessions = await pool.query(
+        'SELECT expires_at FROM auth_sessions WHERE user_id = $1 ORDER BY expires_at',
+        [user.id]
+    );
+    assert.equal(sessions.rowCount, 1);
+    assert.ok(new Date(sessions.rows[0].expires_at).getTime() > Date.now());
+});
 test('parking history cleanup processes a bounded number of rows and preserves recent history', async () => {
     await pool.query(
         "INSERT INTO parkings (id, data) SELECT 'integration-history-cleanup-' || sequence_number, jsonb_build_object('name', 'История для очистки', 'history', jsonb_build_array(jsonb_build_object('action', 'occupied', 'timestamp', (EXTRACT(EPOCH FROM NOW() - INTERVAL '8 days') * 1000)::bigint), jsonb_build_object('action', 'freed', 'timestamp', (EXTRACT(EPOCH FROM NOW() - INTERVAL '1 day') * 1000)::bigint))) FROM generate_series(1, 1001) AS sequence_number"
