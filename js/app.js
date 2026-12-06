@@ -318,12 +318,20 @@ function getOccupancyDotColor(free, total) {
     return 'var(--red)';
 }
 function getDistanceInMeters(lat1, lng1, lat2, lng2) {
-    const R = 6371000;
-    const dLat = (Number(lat2) - Number(lat1)) * Math.PI / 180;
-    const dLng = (Number(lng2) - Number(lng1)) * Math.PI / 180;
-    const a = Math.sin(dLat / 2) ** 2 + Math.cos(Number(lat1) * Math.PI / 180) * Math.cos(Number(lat2) * Math.PI / 180) * Math.sin(dLng / 2) ** 2;
-    const c = 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
-    return R * c;
+    const earthRadiusMeters = 6371000;
+    const toRadians = value => value * Math.PI / 180;
+    const latitudeDelta = toRadians(Number(lat2) - Number(lat1));
+    const longitudeDelta = toRadians(Number(lng2) - Number(lng1));
+    const haversine =
+        Math.sin(latitudeDelta / 2) ** 2 +
+        Math.cos(toRadians(Number(lat1))) *
+        Math.cos(toRadians(Number(lat2))) *
+        Math.sin(longitudeDelta / 2) ** 2;
+    const clampedHaversine = Math.min(1, Math.max(0, haversine));
+    return earthRadiusMeters * 2 * Math.atan2(
+        Math.sqrt(clampedHaversine),
+        Math.sqrt(1 - clampedHaversine)
+    );
 }
 function renderParkingItem(parking, userCoords, compactHome = false) {
     const occupancy = window.getParkingOccupancyStatus(parking);
@@ -1980,7 +1988,17 @@ async function startParkingSession(parkingId) {
             parkingLng
         );
         const radius = 170;
-        const accuracy = Number(position.accuracy) || 0;
+        const accuracy = Number(position.accuracy);
+        if (!Number.isFinite(accuracy) || accuracy <= 0 || accuracy > 100) {
+            const accuracyText = Number.isFinite(accuracy) && accuracy > 0
+                ? ` Сейчас точность около ±${Math.round(accuracy)} м.`
+                : '';
+            throw new Error(
+                'Для начала парковочной сессии нужна точность геолокации не хуже 100 м.' +
+                accuracyText +
+                ' Включите точное местоположение и попробуйте ещё раз на открытом месте.'
+            );
+        }
         if (distance > radius + accuracy) {
             alert(
                 `Вы находитесь примерно в ${Math.round(distance)} м от парковки. ` +
@@ -1998,8 +2016,10 @@ async function startParkingSession(parkingId) {
 
                 },
                 body: JSON.stringify({
-                    parkingId: String(parkingId)
-
+                    parkingId: String(parkingId),
+                    latitude: position.latitude,
+                    longitude: position.longitude,
+                    accuracy
                 })
             }
         );

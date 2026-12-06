@@ -5,6 +5,9 @@ const { Pool } = require('pg');
 const isTestEnvironment = process.env.NODE_ENV === 'test';
 
 const pool = new Pool({
+    max: 10,
+    connectionTimeoutMillis: 5000,
+    idleTimeoutMillis: 30000,
     user: process.env.PGUSER,
     host: process.env.PGHOST,
     database: process.env.PGDATABASE,

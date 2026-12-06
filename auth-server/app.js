@@ -354,6 +354,54 @@ async function initializeDatabase() {
              ON processed_operations (created_at, user_id, operation_id)
              WHERE operation_type LIKE 'parking_occupancy:%'`
         );
+        // CREATE INDEX CONCURRENTLY can leave an INVALID index after a failure.
+        // IF NOT EXISTS would then silently skip rebuilding it on the next startup.
+        const activeParkingIndex = await indexClient.query(
+            `SELECT
+                index_relation.relkind,
+                index_namespace.nspname AS index_schema,
+                index_state.indisvalid,
+                index_state.indisready,
+                table_relation.relname AS table_name,
+                table_namespace.nspname AS table_schema
+             FROM pg_class AS index_relation
+             JOIN pg_namespace AS index_namespace
+               ON index_namespace.oid = index_relation.relnamespace
+             LEFT JOIN pg_index AS index_state
+               ON index_state.indexrelid = index_relation.oid
+             LEFT JOIN pg_class AS table_relation
+               ON table_relation.oid = index_state.indrelid
+             LEFT JOIN pg_namespace AS table_namespace
+               ON table_namespace.oid = table_relation.relnamespace
+             WHERE index_namespace.nspname = current_schema()
+               AND index_relation.relname = 'idx_parking_sessions_active_parking'`
+        );
+        if (activeParkingIndex.rows.length > 0) {
+            const existingIndex = activeParkingIndex.rows[0];
+            if (!['i', 'I'].includes(existingIndex.relkind)) {
+                throw new Error(
+                    'Имя idx_parking_sessions_active_parking занято не индексом'
+                );
+            }
+            const isExpectedIndex =
+                existingIndex.table_schema === existingIndex.index_schema &&
+                existingIndex.table_name === 'parking_sessions';
+            if (
+                !existingIndex.indisvalid ||
+                !existingIndex.indisready ||
+                !isExpectedIndex
+            ) {
+                await indexClient.query(
+                    'DROP INDEX CONCURRENTLY IF EXISTS idx_parking_sessions_active_parking'
+                );
+            }
+        }
+        await indexClient.query(
+            `CREATE INDEX CONCURRENTLY IF NOT EXISTS
+                idx_parking_sessions_active_parking
+             ON parking_sessions ((data->>'parkingId'))
+             WHERE data->>'active' = 'true'`
+        );
     } finally {
         try {
             await indexClient.query('SELECT pg_advisory_unlock(72419033)');
@@ -1040,6 +1088,11 @@ function createIpRateLimiter(action, limit, windowMs) {
 const guestRateLimiter = createIpRateLimiter(
     'guest_session',
     5,
+    15 * 60 * 1000
+);
+const parkingHistoryRateLimiter = createIpRateLimiter(
+    'parking_history',
+    60,
     15 * 60 * 1000
 );
 const confirmRateLimiter = createUserRateLimiter(
@@ -2645,6 +2698,22 @@ app.get('/api/parking-sessions/active', requireAuth, async (req, res) => {
 // ============================================
 // РАЗДЕЛЬНЫЙ УЧЁТ ЗАНЯТОСТИ ПАРКОВКИ
 // ============================================
+function getDistanceInMeters(lat1, lng1, lat2, lng2) {
+    const earthRadiusMeters = 6371000;
+    const toRadians = value => value * Math.PI / 180;
+    const latitudeDelta = toRadians(lat2 - lat1);
+    const longitudeDelta = toRadians(lng2 - lng1);
+    const haversine =
+        Math.sin(latitudeDelta / 2) ** 2 +
+        Math.cos(toRadians(lat1)) *
+        Math.cos(toRadians(lat2)) *
+        Math.sin(longitudeDelta / 2) ** 2;
+    const clampedHaversine = Math.min(1, Math.max(0, haversine));
+    return earthRadiusMeters * 2 * Math.atan2(
+        Math.sqrt(clampedHaversine),
+        Math.sqrt(1 - clampedHaversine)
+    );
+}
 async function getParkingOccupancyBreakdown(client, parkingId, parking) {
     const result = await client.query(
         `SELECT COUNT(*)::int AS count
@@ -2679,6 +2748,9 @@ app.post(
         client = await pool.connect();
         const parkingId = String(req.body?.parkingId || '');
         const userId = String(req.authUser.id);
+        const latitude = req.body?.latitude;
+        const longitude = req.body?.longitude;
+        const accuracy = req.body?.accuracy;
         if (!parkingId) {
             return res.status(400).json({
                 success: false,
@@ -2721,6 +2793,53 @@ app.post(
             });
         }
 const parking = parkingResult.rows[0].data;
+        if (
+            typeof latitude !== 'number' ||
+            !Number.isFinite(latitude) ||
+            latitude < -90 ||
+            latitude > 90 ||
+            typeof longitude !== 'number' ||
+            !Number.isFinite(longitude) ||
+            longitude < -180 ||
+            longitude > 180 ||
+            typeof accuracy !== 'number' ||
+            !Number.isFinite(accuracy) ||
+            accuracy <= 0 ||
+            accuracy > 100
+        ) {
+            await client.query('ROLLBACK');
+            return res.status(400).json({
+                success: false,
+                error: 'Не удалось надёжно определить местоположение. Повторите попытку на открытом месте.'
+            });
+        }
+        const parkingLatitude = Number(parking.lat ?? parking.latitude);
+        const parkingLongitude = Number(parking.lng ?? parking.longitude);
+        if (
+            !Number.isFinite(parkingLatitude) ||
+            Math.abs(parkingLatitude) > 90 ||
+            !Number.isFinite(parkingLongitude) ||
+            Math.abs(parkingLongitude) > 180
+        ) {
+            await client.query('ROLLBACK');
+            return res.status(409).json({
+                success: false,
+                error: 'У парковки некорректно указаны координаты'
+            });
+        }
+        const distance = getDistanceInMeters(
+            latitude,
+            longitude,
+            parkingLatitude,
+            parkingLongitude
+        );
+        if (distance > 170 + accuracy) {
+            await client.query('ROLLBACK');
+            return res.status(403).json({
+                success: false,
+                error: 'Вы находитесь слишком далеко от парковки'
+            });
+        }
 const startedAt = Date.now();
 const username =
     req.authUser.username ||
@@ -3250,7 +3369,10 @@ app.get(
 // ============================================
 // ПОЛУЧЕНИЕ ИСТОРИИ ПАРКОВКИ
 // ============================================
-app.get('/api/parkings/:id/history', async (req, res) => {
+app.get(
+    '/api/parkings/:id/history',
+    parkingHistoryRateLimiter,
+    async (req, res) => {
     try {
         const result = await pool.query(
             'SELECT data FROM parkings WHERE id = $1',
