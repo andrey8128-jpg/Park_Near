@@ -1,6 +1,43 @@
 const ENABLE_PARKING_CLUSTERS = true;
 // Защита от повторных одновременных запросов парковок
 let parkingsLoadPromise = null;
+let viewportRefreshTimer = null;
+let pendingViewportRefresh = false;
+
+function getParkingViewportBounds() {
+    if (!map || typeof map.getBounds !== 'function') return null;
+    const bounds = map.getBounds();
+    if (!Array.isArray(bounds) || !Array.isArray(bounds[0]) || !Array.isArray(bounds[1])) return null;
+    const [minLat, minLng] = bounds[0].map(Number);
+    const [maxLat, maxLng] = bounds[1].map(Number);
+    if (![minLat, minLng, maxLat, maxLng].every(Number.isFinite) || minLat >= maxLat) return null;
+    return { minLat, maxLat, minLng, maxLng };
+}
+
+function isParkingInsideCurrentViewport(parking, bounds = getParkingViewportBounds()) {
+    if (!bounds || !parking) return true;
+    const lat = Number(parking.lat ?? parking.latitude);
+    const lng = Number(parking.lng ?? parking.longitude);
+    if (!Number.isFinite(lat) || !Number.isFinite(lng)) return false;
+    const insideLongitude = bounds.minLng <= bounds.maxLng
+        ? lng >= bounds.minLng && lng <= bounds.maxLng
+        : lng >= bounds.minLng || lng <= bounds.maxLng;
+    return lat >= bounds.minLat && lat <= bounds.maxLat && insideLongitude;
+}
+
+function scheduleViewportParkingRefresh() {
+    if (viewportRefreshTimer) clearTimeout(viewportRefreshTimer);
+    viewportRefreshTimer = setTimeout(() => {
+        viewportRefreshTimer = null;
+        if (parkingsLoadPromise) {
+            pendingViewportRefresh = true;
+            return;
+        }
+        loadAllParkings(currentCity || '', true).catch(error => {
+            console.warn('Не удалось обновить парковки для видимой области:', error);
+        });
+    }, 450);
+}
 function showMapInitError(message) {
     const container = document.getElementById('map');
     if (!container) return;
@@ -249,6 +286,9 @@ map.events.add('zoomchange', function() {
         const isActive = activePolygon === polygon;
         polygon.options.set('visible', isActive);
     });
+// Загружаем данные только после завершения перемещения/масштабирования карты.
+map.events.add('boundschange', scheduleViewportParkingRefresh);
+
 });
         // ===== СОЗДАЁМ КЛАСТЕРИЗАТОР =====
         if (ENABLE_PARKING_CLUSTERS) {
@@ -1027,12 +1067,12 @@ function loadAllParkings(city = '', force = false, requireCachePersistence = fal
         }
         clearAllMarkers();
         const entries = Object.entries(data || {});
-        const matching = selectedCity
-    ? entries.filter(([, parking]) => {
-        return normalizeCity(getParkingCity(parking)) === normalizeCity(selectedCity);
-    })
-    : entries;
-        const visibleEntries = matching;
+        const viewportBounds = getParkingViewportBounds();
+        const visibleEntries = entries.filter(([, parking]) => {
+            const matchesCity = !selectedCity ||
+                normalizeCity(getParkingCity(parking)) === normalizeCity(selectedCity);
+            return matchesCity && isParkingInsideCurrentViewport(parking, viewportBounds);
+        });
         if (selectedCity && matching.length === 0) {
            console.warn('Для выбранного города парковки не найдены:', {
         selectedCity,
@@ -1102,93 +1142,72 @@ if (parkingsLoadPromise) {
             new Error('Не задан адрес API Park Near')
         );
     }
-    const url = new URL(
-        '/api/parkings',
-        window.PARKNEAR_API_URL
-    );
-    const requestPromise = (async () => {
-    const newCache = {};
-    const pageSize = 500;
-    let offset = 0;
-    let total = null;
-    while (total === null || offset < total) {
-        const url = new URL('/api/parkings', window.PARKNEAR_API_URL);
-        url.searchParams.set('limit', String(pageSize));
-        url.searchParams.set('offset', String(offset));
-        const controller = new AbortController();
-        const timeoutId = setTimeout(() => controller.abort(), 6000);
-        let response;
-        try {
-            response = await fetch(url.toString(), {
-                method: 'GET',
-                cache: 'no-store',
-                headers: { 'Accept': 'application/json' },
-                signal: controller.signal
-            });
-        } finally {
-            clearTimeout(timeoutId);
-        }
-        const responseText = await response.text();
-        let result;
-        try {
-            result = JSON.parse(responseText);
-        } catch (error) {
-            throw new Error(
-                `Некорректный ответ сервера HTTP ${response.status}: ` +
-                responseText.slice(0, 300)
-            );
-        }
-        if (!response.ok) {
-            throw new Error(
-                result.error || `Ошибка сервера: ${response.status}`
-            );
-        }
-        if (
-            !result.success ||
-            !Array.isArray(result.parkings) ||
-            !Number.isSafeInteger(Number(result.total)) ||
-            Number(result.total) < 0
-        ) {
-            throw new Error('Сервер вернул некорректный список парковок');
-        }
-        if (total === null) {
-            total = Number(result.total);
-        }
-        if (result.parkings.length === 0 && offset < total) {
-            throw new Error('Сервер вернул пустую страницу парковок');
-        }
-        result.parkings.forEach(node => {
-            if (!node) return;
-            const id = String(node.id || '');
-            if (!id) return;
-            const lat = Number(node.lat);
-            const lng = Number(node.lng);
-            if (
-                !Number.isFinite(lat) ||
-                !Number.isFinite(lng) ||
-                Math.abs(lat) > 90 ||
-                Math.abs(lng) > 180
-            ) {
-                console.warn('Некорректные координаты парковки:', id, node);
-                return;
-            }
-            const totalSpots = Math.max(0, Number(node.totalSpots) || 0);
-            const occupiedSpots = Math.min(
-                totalSpots,
-                Math.max(0, Number(node.occupiedSpots) || 0)
-            );
-            newCache[id] = {
-                ...node,
-                id,
-                lat,
-                lng,
-                totalSpots,
-                occupiedSpots,
-                _dbPath: null
-            };
-        });
-        offset += result.parkings.length;
+    const viewportBounds = getParkingViewportBounds();
+    if (!viewportBounds) {
+        return Promise.reject(new Error('Не удалось определить видимую область карты'));
     }
+    const requestPromise = (async () => {
+        // Сохраняем ранее загруженные области: офлайн-кэш покрывает уже посещённые участки.
+        const newCache = { ...parkingDataCache };
+        const pageSize = 500;
+        let cursor = '';
+        let hasMore = true;
+        while (hasMore) {
+            const url = new URL('/api/parkings', window.PARKNEAR_API_URL);
+            url.searchParams.set('limit', String(pageSize));
+            url.searchParams.set('minLat', String(viewportBounds.minLat));
+            url.searchParams.set('maxLat', String(viewportBounds.maxLat));
+            url.searchParams.set('minLng', String(viewportBounds.minLng));
+            url.searchParams.set('maxLng', String(viewportBounds.maxLng));
+            if (selectedCity) url.searchParams.set('city', selectedCity);
+            if (cursor) url.searchParams.set('cursor', cursor);
+            const controller = new AbortController();
+            const timeoutId = setTimeout(() => controller.abort(), 6000);
+            let response;
+            try {
+                response = await fetch(url.toString(), {
+                    method: 'GET', cache: 'no-store',
+                    headers: { 'Accept': 'application/json' },
+                    signal: controller.signal
+                });
+            } finally {
+                clearTimeout(timeoutId);
+            }
+            const responseText = await response.text();
+            let result;
+            try {
+                result = JSON.parse(responseText);
+            } catch (error) {
+                throw new Error(`Некорректный ответ сервера HTTP ${response.status}: ${responseText.slice(0, 300)}`);
+            }
+            if (!response.ok) throw new Error(result.error || `Ошибка сервера: ${response.status}`);
+            if (!result.success || !Array.isArray(result.parkings) || typeof result.hasMore !== 'boolean' || typeof result.nextCursor !== 'string') {
+                throw new Error('Сервер вернул некорректный список парковок для области карты');
+            }
+            if (result.hasMore && (!result.parkings.length || result.nextCursor === cursor)) {
+                throw new Error('Сервер вернул некорректный курсор пагинации парковок');
+            }
+            result.parkings.forEach(node => {
+                if (!node) return;
+                const id = String(node.id || '');
+                if (!id) return;
+                const lat = Number(node.lat ?? node.latitude);
+                const lng = Number(node.lng ?? node.longitude);
+                if (!Number.isFinite(lat) || !Number.isFinite(lng) || Math.abs(lat) > 90 || Math.abs(lng) > 180) {
+                    console.warn('Некорректные координаты парковки:', id, node);
+                    return;
+                }
+                const totalSpots = Math.max(0, Number(node.totalSpots) || 0);
+                const occupiedSpots = Math.min(totalSpots, Math.max(0, Number(node.occupiedSpots) || 0));
+                newCache[id] = { ...node, id, lat, lng, totalSpots, occupiedSpots, _dbPath: null };
+            });
+            cursor = result.nextCursor;
+            hasMore = result.hasMore;
+        }
+        parkingDataCache = newCache;
+        lastDataRefresh = Date.now();
+        window.isOfflineMode = false;
+
     // Сохраняем данные только после загрузки всех страниц.
     parkingDataCache = newCache;
     lastDataRefresh = Date.now();
@@ -1273,6 +1292,14 @@ if (parkingsLoadPromise) {
 });
     parkingsLoadPromise = requestPromise.finally(() => {
         parkingsLoadPromise = null;
+        if (pendingViewportRefresh) {
+            pendingViewportRefresh = false;
+            setTimeout(() => {
+                loadAllParkings(currentCity || '', true).catch(error => {
+                    console.warn('Не удалось загрузить последнюю видимую область:', error);
+                });
+            }, 0);
+        }
     });
     return parkingsLoadPromise;
 }
@@ -1351,8 +1378,9 @@ async function syncParkingChanges() {
                 _dbPath: null
             };
             parkingDataCache[id] = parking;
-            const visible = !currentCity ||
-                normalizeCity(getParkingCity(parking)) === normalizeCity(currentCity);
+            const visible = (!currentCity ||
+                normalizeCity(getParkingCity(parking)) === normalizeCity(currentCity)) &&
+                isParkingInsideCurrentViewport(parking);
             if (visible && map) {
                 addMarkerToMap(id, parking);
             } else {
