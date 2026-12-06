@@ -3734,7 +3734,7 @@ app.get('/api/parkings', parkingListRateLimiter, async (req, res) => {
         if (hasBounds) {
             const minLat = Number(req.query.minLat), maxLat = Number(req.query.maxLat);
             const minLng = Number(req.query.minLng), maxLng = Number(req.query.maxLng);
-            if (![minLat,maxLat,minLng,maxLng].every(Number.isFinite) || minLat < -90 || maxLat > 90 || minLat >= maxLat || minLng < -180 || minLng > 180 || maxLng < -180 || maxLng > 180) {
+            if (![minLat,maxLat,minLng,maxLng].every(Number.isFinite) || minLat < -90 || minLat > 90 || maxLat < -90 || maxLat > 90 || minLat >= maxLat || minLng < -180 || minLng > 180 || maxLng < -180 || maxLng > 180) {
                 return res.status(400).json({ success: false, error: 'Некорректные границы области карты' });
             }
             const cursor = String(req.query.cursor || '');
