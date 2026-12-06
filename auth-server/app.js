@@ -5187,5 +5187,6 @@ module.exports = {
     cleanupExpiredParkingHistory,
     cleanupExpiredAuthSessions,
     cleanupExpiredLoginTokens,
+    cleanupExpiredRateLimits,
     pool
 };
