@@ -359,6 +359,7 @@ async function initializeDatabase() {
         const activeParkingIndex = await indexClient.query(
             `SELECT
                 index_relation.relkind,
+                index_namespace.nspname AS index_schema,
                 index_state.indisvalid,
                 index_state.indisready,
                 table_relation.relname AS table_name,
@@ -383,9 +384,7 @@ async function initializeDatabase() {
                 );
             }
             const isExpectedIndex =
-                existingIndex.table_schema === (await indexClient.query(
-                    'SELECT current_schema() AS schema_name'
-                )).rows[0].schema_name &&
+                existingIndex.table_schema === existingIndex.index_schema &&
                 existingIndex.table_name === 'parking_sessions';
             if (
                 !existingIndex.indisvalid ||
