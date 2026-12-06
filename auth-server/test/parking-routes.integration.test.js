@@ -8,7 +8,7 @@ process.env.PARKNEAR_MODERATOR_USER_ID = 'integration-moderator';
 const {
     app,
     initializeDatabase,
-    cleanupExpiredOccupancyOperations,
+    cleanupExpiredProcessedOperations,
     pool
 } = require('../app');
 
@@ -751,7 +751,7 @@ test('failed session completion rolls back session, occupancy, history and user 
     assert.equal(completed.rows[0].data.stats.parkingSessionsCompleted, 1);
 });
 
-test('occupancy idempotency cleanup deletes one expired batch and preserves other operations', async () => {
+test('idempotency cleanup deletes expired operation types in bounded batches and preserves recent keys', async () => {
     const user = await createUser();
     await pool.query(
         `INSERT INTO processed_operations
@@ -777,7 +777,7 @@ test('occupancy idempotency cleanup deletes one expired batch and preserves othe
         [user.id]
     );
 
-    const firstBatch = await cleanupExpiredOccupancyOperations();
+    const firstBatch = await cleanupExpiredProcessedOperations();
     assert.equal(firstBatch, 1000);
 
     const afterFirstBatch = await pool.query(
@@ -793,14 +793,14 @@ test('occupancy idempotency cleanup deletes one expired batch and preserves othe
         1
     );
     assert.ok(afterFirstBatch.rows.some(
-        row => row.operation_id === 'recent-occupancy'
-    ));
-    assert.ok(afterFirstBatch.rows.some(
         row => row.operation_id === 'old-create-parking'
     ));
+    assert.ok(afterFirstBatch.rows.some(
+        row => row.operation_id === 'recent-occupancy'
+    ));
 
-    const secondBatch = await cleanupExpiredOccupancyOperations();
-    assert.equal(secondBatch, 1);
+    const secondBatch = await cleanupExpiredProcessedOperations();
+    assert.equal(secondBatch, 2);
 
     const remaining = await pool.query(
         `SELECT operation_id
@@ -811,7 +811,7 @@ test('occupancy idempotency cleanup deletes one expired batch and preserves othe
     );
     assert.deepEqual(
         remaining.rows.map(row => row.operation_id).sort(),
-        ['old-create-parking', 'recent-occupancy']
+        ['recent-occupancy']
     );
 });
 
