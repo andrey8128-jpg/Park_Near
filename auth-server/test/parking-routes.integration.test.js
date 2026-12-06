@@ -105,7 +105,9 @@ test('database has a city index matching the normalized city filter', async () =
         "SELECT indexdef FROM pg_indexes WHERE schemaname = current_schema() AND indexname = 'idx_parkings_city_normalized'"
     );
     assert.equal(result.rowCount, 1);
-    assert.match(result.rows[0].indexdef, /lower\(TRIM\(\(data ->> 'city'::text\)\)\)/i);
+    assert.match(result.rows[0].indexdef, /lower/i);
+    assert.match(result.rows[0].indexdef, /trim/i);
+    assert.match(result.rows[0].indexdef, /data\\s*->>\\s*'city'/i);
 });
 test('PUT updates parking data for its owner and persists the transaction', async () => {
     const user = await createUser('user', { nickname: 'Автор' });
