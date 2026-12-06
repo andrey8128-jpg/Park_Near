@@ -12,6 +12,7 @@ const {
     cleanupExpiredParkingHistory,
     cleanupExpiredAuthSessions,
     cleanupExpiredLoginTokens,
+    cleanupExpiredRateLimits,
     pool
 } = require('../app');
 
