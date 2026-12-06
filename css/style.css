@@ -232,9 +232,11 @@ body {
 }
 /* ===== КАРТА НА ВСЮ ВЫСОТУ ЭКРАНА ===== */
 #map {
-    /* Единый фиксированный viewport для карты и всех плавающих элементов. */
+    /* Единый fixed viewport. На iOS 26 установленная PWA оставляет нижнюю
+       safe area вне layout viewport, поэтому продолжаем карту под home indicator. */
     position: fixed;
     inset: 0;
+    bottom: calc(0px - env(safe-area-inset-bottom, 0px));
     width: 100%;
     height: auto;
     min-height: 0;
