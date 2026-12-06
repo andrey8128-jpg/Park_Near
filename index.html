@@ -20,9 +20,21 @@
     <link rel="apple-touch-icon" sizes="180x180" href="assets/images/logo.png">
     <!-- Yandex Maps -->
     <script async src="https://api-maps.yandex.ru/2.1/?apikey=75eb2fa2-7ab4-4322-9fa3-d7581badafd2&lang=ru_RU" onload="window.dispatchEvent(new Event('parknear:maps-api-ready'))"></script> 
+<script>
+try {
+    const pnStandaloneAtBoot =
+        window.matchMedia?.('(display-mode: standalone)').matches ||
+        window.navigator.standalone === true;
+    if (pnStandaloneAtBoot) {
+        document.documentElement.classList.add('pn-standalone');
+    }
+} catch (error) {
+    console.warn('ParkNear: не удалось определить режим запуска', error);
+}
+</script>
 <!-- Стили -->
-<link rel="stylesheet" href="css/style.css?v=20261206-4">
-<link rel="stylesheet" href="css/splash.css?v=20261205-6">
+<link rel="stylesheet" href="css/style.css?v=20261206-5">
+<link rel="stylesheet" href="css/splash.css?v=20261206-7">
 <link rel="stylesheet" href="css/edit.park.css?v=20261205-5">
 <link rel="stylesheet" href="css/park.card.css?v=20261205-6">
 <link rel="stylesheet" href="css/active-parking.css?v=20261205-5">
@@ -982,7 +994,7 @@
 <script src="js/offline-storage.js?v=20261206-6"></script>
 <script src="js/icons.js?v=20261205-5"></script>
 <script src="js/parking-layout.js?v=20261205-5"></script>
-<script src="js/map.js?v=20261206-13"></script>
+<script src="js/map.js?v=20261206-14"></script>
 <script src="js/city-selector.js?v=20261205-5"></script>
 <script src="js/app.js?v=20261206-8"></script>
 <script src="js/parking-capacity.js?v=20261205-5"></script>
