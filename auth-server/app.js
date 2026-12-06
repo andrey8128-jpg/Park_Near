@@ -393,7 +393,33 @@ async function initializeDatabase() {
         );
         // CREATE INDEX CONCURRENTLY can leave an INVALID index after a failure.
         // IF NOT EXISTS would then silently skip rebuilding it on the next startup.
-        const activeParkingIndex = await indexClient.query(
+        const cityIndex = await indexClient.query(
+            `SELECT index_relation.relkind, index_state.indisvalid,
+                    index_state.indisready, table_relation.relname AS table_name
+             FROM pg_class AS index_relation
+             JOIN pg_namespace AS index_namespace
+               ON index_namespace.oid = index_relation.relnamespace
+             LEFT JOIN pg_index AS index_state
+               ON index_state.indexrelid = index_relation.oid
+             LEFT JOIN pg_class AS table_relation
+               ON table_relation.oid = index_state.indrelid
+             WHERE index_namespace.nspname = current_schema()
+               AND index_relation.relname = 'idx_parkings_city_normalized'`
+        );
+        if (cityIndex.rows.length > 0) {
+            const existingIndex = cityIndex.rows[0];
+            if (!['i', 'I'].includes(existingIndex.relkind)) {
+                throw new Error('Имя idx_parkings_city_normalized занято не индексом');
+            }
+            if (!existingIndex.indisvalid || !existingIndex.indisready || existingIndex.table_name !== 'parkings') {
+                await indexClient.query('DROP INDEX CONCURRENTLY IF EXISTS idx_parkings_city_normalized');
+            }
+        }
+        await indexClient.query(
+            `CREATE INDEX CONCURRENTLY IF NOT EXISTS idx_parkings_city_normalized
+             ON parkings ((LOWER(TRIM(data->>'city'))))`
+        );
+                const activeParkingIndex = await indexClient.query(
             `SELECT
                 index_relation.relkind,
                 index_namespace.nspname AS index_schema,
