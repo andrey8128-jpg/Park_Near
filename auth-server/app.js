@@ -4723,54 +4723,49 @@ function pruneParkingHistory(history) {
 }
 
 // Физическая очистка старой истории в PostgreSQL
-async function cleanupExpiredParkingHistory() {
-    const result = await pool.query(
-        `SELECT id, data
-         FROM parkings
-         WHERE data ? 'history'`
-    );
+const PARKING_HISTORY_CLEANUP_BATCH_SIZE = 250;
+const PARKING_HISTORY_CLEANUP_MAX_BATCHES = 4;
 
+// За один запуск обрабатываем не более 1000 парковок.
+// Курсор по id не загружает всю таблицу в память и не использует OFFSET.
+async function cleanupExpiredParkingHistory() {
+    let lastId = null;
     let cleanedCount = 0;
 
-    for (const row of result.rows) {
-        const originalData = row.data || {};
-        const oldHistory = Array.isArray(originalData.history)
-            ? originalData.history
-            : Object.values(originalData.history || {});
+    for (
+        let batchNumber = 0;
+        batchNumber < PARKING_HISTORY_CLEANUP_MAX_BATCHES;
+        batchNumber += 1
+    ) {
+        const result = await pool.query(
+            "SELECT id, data FROM parkings WHERE ($1::text IS NULL OR id > $1) AND data ? 'history' ORDER BY id LIMIT $2",
+            [lastId, PARKING_HISTORY_CLEANUP_BATCH_SIZE]
+        );
+        if (result.rows.length === 0) break;
 
-        const newHistory = pruneParkingHistory(oldHistory);
+        for (const row of result.rows) {
+            lastId = row.id;
+            const originalData = row.data || {};
+            const oldHistory = Array.isArray(originalData.history)
+                ? originalData.history
+                : Object.values(originalData.history || {});
+            const newHistory = pruneParkingHistory(oldHistory);
+            if (newHistory.length === oldHistory.length) continue;
 
-        if (newHistory.length === oldHistory.length) {
-            continue;
+            // Optimistic check protects events written after SELECT.
+            const updateResult = await pool.query(
+                "UPDATE parkings SET data = jsonb_set(COALESCE(data, '{}'::jsonb), '{history}', $2::jsonb, true) WHERE id = $1 AND data = $3::jsonb",
+                [row.id, JSON.stringify(newHistory), JSON.stringify(originalData)]
+            );
+            cleanedCount += updateResult.rowCount;
         }
+        if (result.rows.length < PARKING_HISTORY_CLEANUP_BATCH_SIZE) break;
+    }
 
-        // Не перезаписываем парковку, если параллельно
-        // кто-то изменил её данные или добавил событие.
-        const updateResult = await pool.query(
-            `UPDATE parkings
-             SET data = jsonb_set(
-                 COALESCE(data, '{}'::jsonb),
-                 '{history}',
-                 $2::jsonb,
-                 true
-             )
-             WHERE id = $1
-               AND data = $3::jsonb`,
-            [
-                row.id,
-                JSON.stringify(newHistory),
-                JSON.stringify(originalData)
-            ]
-        );
-        cleanedCount += updateResult.rowCount;
-    }
     if (cleanedCount > 0) {
-        console.log(
-            'Очищена история старше 7 дней:',
-            cleanedCount,
-            'парковок'
-        );
+        console.log('Очищена история старше 7 дней:', cleanedCount, 'парковок');
     }
+    return cleanedCount;
 }
 // Очистка журнала изменений включается только явной настройкой Timeweb.
 const PARKING_CHANGES_RETENTION_DAYS = Number(
@@ -4991,5 +4986,6 @@ module.exports = {
     app,
     initializeDatabase,
     cleanupExpiredProcessedOperations,
+    cleanupExpiredParkingHistory,
     pool
 };
