@@ -139,6 +139,33 @@ test('viewport parking endpoint filters coordinates and paginates by stable curs
     );
 });
 
+test('full parking snapshot supports keyset pagination without viewport bounds', async () => {
+    const user = await createUser();
+    const first = await createParking(user.id, { lat: 52.5201, lng: 13.4051 });
+    const second = await createParking(user.id, { lat: 52.5202, lng: 13.4052 });
+
+    const firstResponse = await request('/api/parkings?limit=1&cursor=');
+    const firstPage = await firstResponse.json();
+    assert.equal(firstResponse.status, 200);
+    assert.equal(firstPage.success, true);
+    assert.equal(firstPage.count, 1);
+    assert.equal(firstPage.hasMore, true);
+    assert.ok(firstPage.nextCursor);
+
+    const secondResponse = await request(
+        `/api/parkings?limit=1&cursor=${encodeURIComponent(firstPage.nextCursor)}`
+    );
+    const secondPage = await secondResponse.json();
+    assert.equal(secondResponse.status, 200);
+    assert.equal(secondPage.count, 1);
+    assert.equal(secondPage.hasMore, false);
+    assert.notEqual(firstPage.parkings[0].id, secondPage.parkings[0].id);
+    assert.deepEqual(
+        [firstPage.parkings[0].id, secondPage.parkings[0].id].sort(),
+        [first.id, second.id].sort()
+    );
+});
+
 test('viewport parking endpoint rejects incomplete or invalid bounds', async () => {
     const incomplete = await request('/api/parkings?minLat=52&maxLat=53');
     assert.equal(incomplete.status, 400);
