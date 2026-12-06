@@ -25,18 +25,35 @@ function isParkingInsideCurrentViewport(parking, bounds = getParkingViewportBoun
     return lat >= bounds.minLat && lat <= bounds.maxLat && insideLongitude;
 }
 
+let lastViewportRefreshKey = '';
+let lastViewportRefreshAt = 0;
 function scheduleViewportParkingRefresh() {
     if (viewportRefreshTimer) clearTimeout(viewportRefreshTimer);
-    viewportRefreshTimer = setTimeout(() => {
+    const refresh = () => {
         viewportRefreshTimer = null;
         if (parkingsLoadPromise) {
             pendingViewportRefresh = true;
             return;
         }
+        const bounds = getParkingViewportBounds();
+        if (!bounds) return;
+        const boundsKey = [
+            bounds.minLat, bounds.maxLat, bounds.minLng, bounds.maxLng
+        ].map(value => Number(value).toFixed(4)).join(':');
+        if (boundsKey === lastViewportRefreshKey) return;
+        const cooldownRemaining = 2500 - (Date.now() - lastViewportRefreshAt);
+        if (cooldownRemaining > 0) {
+            viewportRefreshTimer = setTimeout(refresh, cooldownRemaining);
+            return;
+        }
+        lastViewportRefreshKey = boundsKey;
+        lastViewportRefreshAt = Date.now();
         loadAllParkings(currentCity || '', true).catch(error => {
             console.warn('Не удалось обновить парковки для видимой области:', error);
         });
-    }, 450);
+    };
+    // Двигаем карту свободно, но не отправляем запрос на каждое событие boundschange.
+    viewportRefreshTimer = setTimeout(refresh, 900);
 }
 function showMapInitError(message) {
     const container = document.getElementById('map');
@@ -341,7 +358,12 @@ window.centerMapOnUserLocation = function() {
             return true;
         })
         .catch(error => {
-            console.warn('Не удалось определить геолокацию. Оставляем выбранный город:', error);
+            // Таймаут геолокации не является ошибкой карты: сохраняем выбранный город.
+            if (error?.code === 3) {
+                console.info('Геолокация не ответила вовремя. Оставляем выбранный город.');
+            } else {
+                console.warn('Не удалось определить геолокацию. Оставляем выбранный город:', error);
+            }
             return false;
         });
 };
