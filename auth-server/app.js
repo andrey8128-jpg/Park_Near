@@ -126,7 +126,7 @@ async function initializeDatabase() {
         BEGIN
             timestamp_text := entry->>'timestamp';
             IF timestamp_text IS NULL THEN
-                RETURN FALSE;
+                RETURN TRUE;
             END IF;
             IF timestamp_text ~ '^-?[0-9]+([.][0-9]+)?$' THEN
                 RETURN timestamp_text::numeric < cutoff_ms;
@@ -134,7 +134,7 @@ async function initializeDatabase() {
             BEGIN
                 RETURN EXTRACT(EPOCH FROM timestamp_text::timestamptz) * 1000 < cutoff_ms;
             EXCEPTION WHEN OTHERS THEN
-                RETURN FALSE;
+                RETURN TRUE;
             END;
         END;
         $parknear_history_expiry$ LANGUAGE plpgsql STABLE
