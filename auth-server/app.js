@@ -348,11 +348,48 @@ async function initializeDatabase() {
     const indexClient = await pool.connect();
     try {
         await indexClient.query('SELECT pg_advisory_lock(72419033)');
+        const processedOperationsIndex = await indexClient.query(
+            `SELECT
+                index_relation.relkind,
+                index_state.indisvalid,
+                index_state.indisready,
+                table_relation.relname AS table_name
+             FROM pg_class AS index_relation
+             JOIN pg_namespace AS index_namespace
+               ON index_namespace.oid = index_relation.relnamespace
+             LEFT JOIN pg_index AS index_state
+               ON index_state.indexrelid = index_relation.oid
+             LEFT JOIN pg_class AS table_relation
+               ON table_relation.oid = index_state.indrelid
+             WHERE index_namespace.nspname = current_schema()
+               AND index_relation.relname = 'idx_processed_operations_created'`
+        );
+        if (processedOperationsIndex.rows.length > 0) {
+            const existingIndex = processedOperationsIndex.rows[0];
+            if (!['i', 'I'].includes(existingIndex.relkind)) {
+                throw new Error(
+                    'Имя idx_processed_operations_created занято не индексом'
+                );
+            }
+            if (
+                !existingIndex.indisvalid ||
+                !existingIndex.indisready ||
+                existingIndex.table_name !== 'processed_operations'
+            ) {
+                await indexClient.query(
+                    'DROP INDEX CONCURRENTLY IF EXISTS idx_processed_operations_created'
+                );
+            }
+        }
         await indexClient.query(
             `CREATE INDEX CONCURRENTLY IF NOT EXISTS
-                idx_processed_operations_occupancy_created
-             ON processed_operations (created_at, user_id, operation_id)
-             WHERE operation_type LIKE 'parking_occupancy:%'`
+                idx_processed_operations_created
+             ON processed_operations (created_at, user_id, operation_id)`
+        );
+        // Новый индекс покрывает все типы операций, поэтому старый частичный
+        // индекс для occupancy больше не нужен.
+        await indexClient.query(
+            'DROP INDEX CONCURRENTLY IF EXISTS idx_processed_operations_occupancy_created'
         );
         // CREATE INDEX CONCURRENTLY can leave an INVALID index after a failure.
         // IF NOT EXISTS would then silently skip rebuilding it on the next startup.
@@ -4795,11 +4832,11 @@ async function cleanupExpiredParkingChanges() {
         client.release();
     }
 }
-// Очистка ключей идемпотентности операций занятости старше 30 дней.
+// Очистка всех ключей идемпотентности старше 30 дней.
 // За один запуск удаляется только один небольшой пакет.
 const PROCESSED_OPERATIONS_RETENTION_DAYS = 30;
 const PROCESSED_OPERATIONS_CLEANUP_BATCH_SIZE = 1000;
-async function cleanupExpiredOccupancyOperations() {
+async function cleanupExpiredProcessedOperations() {
     const startedAt = Date.now();
     const client = await pool.connect();
     try {
@@ -4810,7 +4847,7 @@ async function cleanupExpiredOccupancyOperations() {
         if (!lockResult.rows[0]?.locked) {
             await client.query('COMMIT');
             console.info(
-                'Очистка ключей операций занятости пропущена: другой запуск уже выполняется',
+                'Очистка ключей идемпотентности пропущена: другой запуск уже выполняется',
                 { durationMs: Date.now() - startedAt }
             );
             return 0;
@@ -4819,8 +4856,7 @@ async function cleanupExpiredOccupancyOperations() {
             `WITH expired AS (
                 SELECT user_id, operation_id
                 FROM processed_operations
-                WHERE operation_type LIKE 'parking_occupancy:%'
-                  AND created_at < NOW() - ($1::integer * INTERVAL '1 day')
+                WHERE created_at < NOW() - ($1::integer * INTERVAL '1 day')
                 ORDER BY created_at, user_id, operation_id
                 LIMIT $2
                 FOR UPDATE SKIP LOCKED
@@ -4836,7 +4872,7 @@ async function cleanupExpiredOccupancyOperations() {
         );
         await client.query('COMMIT');
         console.info(
-            'Очистка ключей операций занятости завершена',
+            'Очистка ключей идемпотентности завершена',
             {
                 deletedCount: result.rowCount,
                 batchLimit: PROCESSED_OPERATIONS_CLEANUP_BATCH_SIZE,
@@ -4848,12 +4884,12 @@ async function cleanupExpiredOccupancyOperations() {
     } catch (error) {
         try { await client.query('ROLLBACK'); } catch (rollbackError) {
             console.error(
-                'Ошибка отката очистки операций занятости:',
+                'Ошибка отката очистки ключей идемпотентности:',
                 rollbackError.message
             );
         }
         console.error(
-            'Очистка ключей операций занятости завершилась ошибкой',
+            'Очистка ключей идемпотентности завершилась ошибкой',
             { durationMs: Date.now() - startedAt, error: error.message }
         );
         throw error;
@@ -4894,7 +4930,7 @@ async function startServer() {
 await cleanupExpiredRateLimits();
 await cleanupExpiredParkingHistory();
 await cleanupExpiredParkingChanges();
-await cleanupExpiredOccupancyOperations();
+await cleanupExpiredProcessedOperations();
 
 // Очистка лимитов каждые 6 часов
 const rateLimitCleanupTimer = setInterval(() => {
@@ -4926,7 +4962,7 @@ parkingChangesCleanupTimer.unref();
 // Очистка ключей идемпотентности занятости каждый час.
 // Один запуск удаляет не более 1000 записей.
 const processedOperationsCleanupTimer = setInterval(() => {
-    cleanupExpiredOccupancyOperations().catch(error => {
+    cleanupExpiredProcessedOperations().catch(error => {
         console.error('Ошибка очистки операций занятости:', error.message);
     });
 }, 60 * 60 * 1000);
@@ -4954,6 +4990,6 @@ if (require.main === module) {
 module.exports = {
     app,
     initializeDatabase,
-    cleanupExpiredOccupancyOperations,
+    cleanupExpiredProcessedOperations,
     pool
 };
