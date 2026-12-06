@@ -1154,13 +1154,13 @@ if (parkingsLoadPromise) {
         const newCache = requireCachePersistence ? {} : { ...parkingDataCache };
         const pageSize = 500;
         let cursor = '';
-        let offset = 0;
         let hasMore = true;
         while (hasMore) {
             const url = new URL('/api/parkings', window.PARKNEAR_API_URL);
             url.searchParams.set('limit', String(pageSize));
             if (requireCachePersistence) {
-                url.searchParams.set('offset', String(offset));
+                // Полный snapshot использует keyset cursor без фильтра viewport.
+                url.searchParams.set('cursor', cursor);
             } else {
                 url.searchParams.set('minLat', String(viewportBounds.minLat));
                 url.searchParams.set('maxLat', String(viewportBounds.maxLat));
@@ -1189,27 +1189,16 @@ if (parkingsLoadPromise) {
                 throw new Error(`Некорректный ответ сервера HTTP ${response.status}: ${responseText.slice(0, 300)}`);
             }
             if (!response.ok) throw new Error(result.error || `Ошибка сервера: ${response.status}`);
-            if (!result.success || !Array.isArray(result.parkings)) {
-                throw new Error('Сервер вернул некорректный список парковок');
+            if (!result.success || !Array.isArray(result.parkings) ||
+                typeof result.hasMore !== 'boolean' ||
+                typeof result.nextCursor !== 'string') {
+                throw new Error('Сервер вернул некорректный список парковок или курсор');
             }
-            if (requireCachePersistence) {
-                const total = Number(result.total);
-                if (!Number.isSafeInteger(total) || total < 0 ||
-                    (result.parkings.length === 0 && offset < total)) {
-                    throw new Error('Сервер вернул некорректную страницу полного snapshot парковок');
-                }
-                hasMore = offset + result.parkings.length < total;
-                offset += result.parkings.length;
-            } else {
-                if (typeof result.hasMore !== 'boolean' || typeof result.nextCursor !== 'string') {
-                    throw new Error('Сервер вернул некорректную пагинацию области карты');
-                }
-                if (result.hasMore && (!result.parkings.length || result.nextCursor === cursor)) {
-                    throw new Error('Сервер вернул некорректный курсор пагинации парковок');
-                }
-                cursor = result.nextCursor;
-                hasMore = result.hasMore;
+            if (result.hasMore && (!result.parkings.length || result.nextCursor === cursor)) {
+                throw new Error('Сервер вернул некорректный курсор пагинации парковок');
             }
+            cursor = result.nextCursor;
+            hasMore = result.hasMore;
             result.parkings.forEach(node => {
                 if (!node) return;
                 const id = String(node.id || '');
