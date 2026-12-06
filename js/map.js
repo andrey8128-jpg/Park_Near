@@ -1073,7 +1073,7 @@ function loadAllParkings(city = '', force = false, requireCachePersistence = fal
                 normalizeCity(getParkingCity(parking)) === normalizeCity(selectedCity);
             return matchesCity && isParkingInsideCurrentViewport(parking, viewportBounds);
         });
-        if (selectedCity && matching.length === 0) {
+        if (selectedCity && visibleEntries.length === 0) {
            console.warn('Для выбранного города парковки не найдены:', {
         selectedCity,
         parkingCities: [...new Set(entries.map(([, parking]) => parking.city).filter(Boolean))]
@@ -1204,12 +1204,8 @@ if (parkingsLoadPromise) {
             cursor = result.nextCursor;
             hasMore = result.hasMore;
         }
+        // Сохраняем объединённый кэш только после загрузки всех страниц.
         parkingDataCache = newCache;
-        lastDataRefresh = Date.now();
-        window.isOfflineMode = false;
-
-    // Сохраняем данные только после загрузки всех страниц.
-    parkingDataCache = newCache;
     lastDataRefresh = Date.now();
     window.isOfflineMode = false;
     try {
