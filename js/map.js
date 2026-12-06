@@ -27,6 +27,8 @@ function isParkingInsideCurrentViewport(parking, bounds = getParkingViewportBoun
 
 let lastViewportRefreshKey = '';
 let lastViewportRefreshAt = 0;
+// Увеличивается только после успешного ответа API, а не при показе офлайн-кэша.
+let parkingApiLoadVersion = 0;
 function scheduleViewportParkingRefresh() {
     if (viewportRefreshTimer) clearTimeout(viewportRefreshTimer);
     const refresh = () => {
@@ -46,9 +48,17 @@ function scheduleViewportParkingRefresh() {
             viewportRefreshTimer = setTimeout(refresh, cooldownRemaining);
             return;
         }
-        lastViewportRefreshKey = boundsKey;
         lastViewportRefreshAt = Date.now();
-        loadAllParkings(currentCity || '', true).catch(error => {
+        const previousLoadVersion = parkingApiLoadVersion;
+        loadAllParkings(currentCity || '', true).then(() => {
+            // Офлайн-fallback тоже завершает Promise успешно, поэтому проверяем
+            // отдельный счётчик, который меняется только после ответа API.
+            if (parkingApiLoadVersion > previousLoadVersion) {
+                lastViewportRefreshKey = boundsKey;
+            } else {
+                console.warn('Область карты не обновлена с сервера; повторная попытка останется возможной.');
+            }
+        }).catch(error => {
             console.warn('Не удалось обновить парковки для видимой области:', error);
         });
     };
@@ -1313,6 +1323,7 @@ if (parkingsLoadPromise) {
         }
         // Сохраняем кэш только после успешной загрузки всех страниц.
         parkingDataCache = newCache;
+    parkingApiLoadVersion++;
     lastDataRefresh = Date.now();
     window.isOfflineMode = false;
     try {
@@ -1397,11 +1408,8 @@ if (parkingsLoadPromise) {
         parkingsLoadPromise = null;
         if (pendingViewportRefresh) {
             pendingViewportRefresh = false;
-            setTimeout(() => {
-                loadAllParkings(currentCity || '', true).catch(error => {
-                    console.warn('Не удалось загрузить последнюю видимую область:', error);
-                });
-            }, 0);
+            // Повторно проходим через debounce/cooldown и берём актуальные bounds.
+            scheduleViewportParkingRefresh();
         }
     });
     return parkingsLoadPromise;
