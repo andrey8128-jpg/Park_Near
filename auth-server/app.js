@@ -107,6 +107,10 @@ async function initializeDatabase() {
         ON auth_sessions (user_id)
         `,
         `
+        CREATE INDEX IF NOT EXISTS idx_auth_sessions_expires_at
+        ON auth_sessions (expires_at)
+        `,
+        `
         CREATE TABLE IF NOT EXISTS login_tokens (
             token TEXT PRIMARY KEY,
             data JSONB NOT NULL,
@@ -4918,6 +4922,37 @@ async function cleanupExpiredProcessedOperations() {
         client.release();
     }
 }
+// Удаляем истёкшие сессии небольшими пакетами, не блокируя активные запросы.
+const AUTH_SESSION_CLEANUP_BATCH_SIZE = 1000;
+async function cleanupExpiredAuthSessions() {
+    const client = await pool.connect();
+    try {
+        await client.query('BEGIN');
+        const lockResult = await client.query(
+            'SELECT pg_try_advisory_xact_lock(72419034) AS locked'
+        );
+        if (!lockResult.rows[0]?.locked) {
+            await client.query('COMMIT');
+            return 0;
+        }
+        const result = await client.query(
+            "WITH expired AS (SELECT id FROM auth_sessions WHERE expires_at <= NOW() ORDER BY expires_at, id LIMIT $1 FOR UPDATE SKIP LOCKED) DELETE FROM auth_sessions AS sessions USING expired WHERE sessions.id = expired.id RETURNING sessions.id",
+            [AUTH_SESSION_CLEANUP_BATCH_SIZE]
+        );
+        await client.query('COMMIT');
+        if (result.rowCount > 0) {
+            console.info('Удалены истёкшие сессии авторизации:', result.rowCount);
+        }
+        return result.rowCount;
+    } catch (error) {
+        try { await client.query('ROLLBACK'); } catch (rollbackError) {
+            console.error('Ошибка отката очистки сессий:', rollbackError.message);
+        }
+        throw error;
+    } finally {
+        client.release();
+    }
+}
 // ============================================
 // ОЧИСТКА УСТАРЕВШИХ ЗАПИСЕЙ RATE LIMITS
 // ============================================
@@ -4952,6 +4987,7 @@ await cleanupExpiredRateLimits();
 await cleanupExpiredParkingHistory();
 await cleanupExpiredParkingChanges();
 await cleanupExpiredProcessedOperations();
+await cleanupExpiredAuthSessions();
 
 // Очистка лимитов каждые 6 часов
 const rateLimitCleanupTimer = setInterval(() => {
@@ -4989,6 +5025,13 @@ const processedOperationsCleanupTimer = setInterval(() => {
 }, 60 * 60 * 1000);
 
 processedOperationsCleanupTimer.unref();
+// Очистка истёкших сессий авторизации каждый час.
+const authSessionCleanupTimer = setInterval(() => {
+    cleanupExpiredAuthSessions().catch(error => {
+        console.error('Ошибка очистки истёкших сессий:', error.message);
+    });
+}, 60 * 60 * 1000);
+authSessionCleanupTimer.unref();
 
 app.listen(PORT, '0.0.0.0', () => {
             console.log(
@@ -5013,5 +5056,6 @@ module.exports = {
     initializeDatabase,
     cleanupExpiredProcessedOperations,
     cleanupExpiredParkingHistory,
+    cleanupExpiredAuthSessions,
     pool
 };
