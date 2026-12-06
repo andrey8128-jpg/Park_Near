@@ -304,6 +304,12 @@ function resizeParkNearMap() {
             '--pn-map-height',
             mapHeight + 'px'
         );
+        // Корневой контейнер и splash должны иметь ту же полноэкранную высоту,
+        // иначе html/body с overflow:hidden обрежут карту по высоте viewport.
+        document.documentElement.style.setProperty(
+            '--pn-app-height',
+            mapHeight + 'px'
+        );
     }
 
     updateParkNearViewportDebug();
