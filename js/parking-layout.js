@@ -45,17 +45,22 @@
             originLng + p.x / longitudeScale
         ];
         const polygon = coordinates.map(toLocal);
-        let longest = null;
-        for (let i = 0; i < polygon.length; i++) {
-            const a = polygon[i], b = polygon[(i + 1) % polygon.length];
-            const dx = b.x - a.x, dy = b.y - a.y;
-            const length = Math.hypot(dx, dy);
-            if (!longest || length > longest.length) longest = { dx, dy, length };
+        // Keep preview orientation consistent with the capacity estimator (PCA).
+        const center = polygon.reduce((sum, point) => ({
+            x: sum.x + point.x / polygon.length,
+            y: sum.y + point.y / polygon.length
+        }), { x: 0, y: 0 });
+        let xx = 0, yy = 0, xy = 0;
+        for (const point of polygon) {
+            const dx = point.x - center.x;
+            const dy = point.y - center.y;
+            xx += dx * dx;
+            yy += dy * dy;
+            xy += dx * dy;
         }
-        if (!longest || longest.length < STALL_WIDTH) return [];
-
-        const ux = longest.dx / longest.length;
-        const uy = longest.dy / longest.length;
+        const angle = 0.5 * Math.atan2(2 * xy, xx - yy);
+        const ux = Math.cos(angle);
+        const uy = Math.sin(angle);
         const vx = -uy, vy = ux;
         const projected = polygon.map(p => ({
             along: p.x * ux + p.y * uy,
