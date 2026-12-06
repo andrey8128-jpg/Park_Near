@@ -4781,6 +4781,7 @@ const PARKING_HISTORY_CLEANUP_MAX_BATCHES = 4;
 // За один запуск обрабатываем не более 1000 парковок.
 // Запрос выбирает только парковки, где ещё остались устаревшие события.
 async function cleanupExpiredParkingHistory() {
+    let lastId = null;
     let cleanedCount = 0;
 
     for (
@@ -4792,7 +4793,8 @@ async function cleanupExpiredParkingHistory() {
         const result = await pool.query(
             `SELECT id, data
              FROM parkings
-             WHERE data ? 'history'
+             WHERE ($1::text IS NULL OR id > $1)
+               AND data ? 'history'
                AND EXISTS (
                    SELECT 1
                    FROM jsonb_array_elements(
@@ -4807,16 +4809,17 @@ async function cleanupExpiredParkingHistory() {
                        END
                    ) AS history_entries(entry)
                    WHERE parknear_history_entry_is_expired(
-                       history_entries.entry, $1::bigint
+                       history_entries.entry, $2::bigint
                    )
                )
              ORDER BY id
-             LIMIT $2`,
-            [cutoffTimestampMs, PARKING_HISTORY_CLEANUP_BATCH_SIZE]
+             LIMIT $3`,
+            [lastId, cutoffTimestampMs, PARKING_HISTORY_CLEANUP_BATCH_SIZE]
         );
         if (result.rows.length === 0) break;
 
         for (const row of result.rows) {
+            lastId = row.id;
             const originalData = row.data || {};
             const oldHistory = Array.isArray(originalData.history)
                 ? originalData.history
