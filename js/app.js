@@ -1396,12 +1396,13 @@ async function getAddressByCoordinates(lat, lng) {
         );
         return result;
     } catch (error) {
-        console.error('Ошибка Яндекс Геокодера:', {
+        // Ошибка внешнего геокодера не должна ломать создание парковки.
+        // Подробности оставляем в предупреждении, адрес можно заполнить вручную.
+        console.warn('Яндекс Геокодер временно не вернул адрес:', {
             name: error?.name,
             message: error?.message,
             latitude,
-            longitude,
-            error
+            longitude
         });
         return null;
     }
