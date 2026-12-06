@@ -139,7 +139,7 @@ test.describe('viewport loader', () => {
         await prepareMapDataHarness(page);
         await page.evaluate(() => {
             currentCity = 'Berlin';
-            window.loadAllParkings('', true, true);
+            await window.loadAllParkings('', true, true);
         });
         await expect.poll(() => requests.length).toBe(2);
 
