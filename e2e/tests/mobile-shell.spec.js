@@ -113,6 +113,50 @@ test.describe('viewport loader', () => {
         expect(movedViewportRequest.searchParams.get('maxLng')).toBe('37');
     });
 
+    test('rebuilds a complete all-city snapshot when change history requires resync', async ({ page }) => {
+        const requests = [];
+        await page.route('**/api/parkings**', async route => {
+            const url = new URL(route.request().url());
+            requests.push(url);
+            const offset = Number(url.searchParams.get('offset') || 0);
+            const parkings = offset === 0
+                ? [{ id: 'snapshot-1', lat: 55.1, lng: 37.1, totalSpots: 5, occupiedSpots: 1 }]
+                : [{ id: 'snapshot-2', lat: 55.2, lng: 37.2, totalSpots: 8, occupiedSpots: 2 }];
+            await route.fulfill({
+                status: 200,
+                contentType: 'application/json',
+                body: JSON.stringify({
+                    success: true,
+                    total: 2,
+                    parkings,
+                    count: 1,
+                    limit: 1,
+                    offset
+                })
+            });
+        });
+
+        await prepareMapDataHarness(page);
+        await page.evaluate(() => {
+            currentCity = 'Berlin';
+            window.loadAllParkings('', true, true);
+        });
+        await expect.poll(() => requests.length).toBe(2);
+
+        expect(requests[0].searchParams.get('offset')).toBe('0');
+        expect(requests[1].searchParams.get('offset')).toBe('1');
+        for (const request of requests) {
+            expect(request.searchParams.has('minLat')).toBe(false);
+            expect(request.searchParams.has('maxLat')).toBe(false);
+            expect(request.searchParams.has('city')).toBe(false);
+        }
+
+        const cachedIds = await page.evaluate(() =>
+            Object.keys(JSON.parse(localStorage.getItem('parkingCache') || '{}').data || {}).sort()
+        );
+        expect(cachedIds).toEqual(['snapshot-1', 'snapshot-2']);
+    });
+
     test('falls back to cached data during network loss and recovers online', async ({ page }) => {
         let networkAvailable = false;
         const requests = [];
