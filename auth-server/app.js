@@ -341,12 +341,14 @@ async function initializeDatabase() {
         LANGUAGE SQL IMMUTABLE PARALLEL SAFE
         AS $parknear_coordinate$
             SELECT CASE
-                WHEN COALESCE(source->>primary_key, '') ~ '^[+-]?([0-9]+([.][0-9]*)?|[.][0-9]+)([eE][+-]?[0-9]+)?$'
-                 AND (source->>primary_key)::double precision BETWEEN min_value AND max_value
-                    THEN (source->>primary_key)::double precision
-                WHEN COALESCE(source->>secondary_key, '') ~ '^[+-]?([0-9]+([.][0-9]*)?|[.][0-9]+)([eE][+-]?[0-9]+)?$'
-                 AND (source->>secondary_key)::double precision BETWEEN min_value AND max_value
-                    THEN (source->>secondary_key)::double precision
+                WHEN length(COALESCE(source->>primary_key, '')) <= 32
+                 AND COALESCE(source->>primary_key, '') ~ '^[+-]?([0-9]+([.][0-9]*)?|[.][0-9]+)$'
+                THEN CASE WHEN (source->>primary_key)::numeric BETWEEN min_value::numeric AND max_value::numeric
+                          THEN (source->>primary_key)::double precision ELSE NULL END
+                WHEN length(COALESCE(source->>secondary_key, '')) <= 32
+                 AND COALESCE(source->>secondary_key, '') ~ '^[+-]?([0-9]+([.][0-9]*)?|[.][0-9]+)$'
+                THEN CASE WHEN (source->>secondary_key)::numeric BETWEEN min_value::numeric AND max_value::numeric
+                          THEN (source->>secondary_key)::double precision ELSE NULL END
                 ELSE NULL
             END
         $parknear_coordinate$
