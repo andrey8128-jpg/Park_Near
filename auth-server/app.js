@@ -823,9 +823,12 @@ const yandexCompleteRateLimiter = createIpRateLimiter(
     10,
     15 * 60 * 1000
 );
+// Чтение парковок и журнала изменений вызывается при перемещении карты.
+ // Лимит выше лимитов операций записи, чтобы активная карта не блокировалась
+ // после нескольких перемещений; клиент дополнительно ограничивает частоту запросов.
 const parkingListRateLimiter = createIpRateLimiter(
     'parking_list',
-    60,
+    300,
     15 * 60 * 1000
 );
 const parkingDetailsRateLimiter = createIpRateLimiter(
