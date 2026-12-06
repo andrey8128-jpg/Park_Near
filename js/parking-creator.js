@@ -352,52 +352,94 @@ function openAddPanelWithPolygon(coordinates, sizeCheck, restoreData = null) {
         </button>
     </div>
 ` : ''}
+            <button class="btn-secondary" type="button" id="editParkingVertices">Изменить вершины контура</button>
             <button class="btn-primary" id="saveParkBtn" onclick="submitParkingWithPolygon()">Сохранить парковку</button>
             <button class="btn-secondary" onclick="cancelDrawing(); closePanel();">Отмена</button>
         `;
         setTimeout(() => {
-    initMiniMap(coordinates);
+    let formCoordinates = coordinates.map(point => [Number(point[0]), Number(point[1])]);
+    let manuallyChanged = false;
     const layoutInput = document.getElementById('parkLayoutType');
     const spotsInput = document.getElementById('parkSpots');
     const estimateHint = document.getElementById('parkingEstimateHint');
-    let manuallyChanged = false;
-    // Запоминаем, если пользователь сам изменил количество.
+    const editVerticesButton = document.getElementById('editParkingVertices');
+    initMiniMap(formCoordinates);
+
+    const refreshCapacityEstimate = (reason, resetManual = true) => {
+        if (!spotsInput || !layoutInput) return;
+        const estimated = calculateParkingSpots(formCoordinates, layoutInput.value);
+        if (resetManual) manuallyChanged = false;
+        spotsInput.value = estimated > 0 ? String(estimated) : '';
+        spotsInput.placeholder = estimated > 0
+            ? `Оценка: ${estimated} мест`
+            : 'Укажите количество вручную';
+        if (estimateHint) {
+            estimateHint.textContent = estimated > 0
+                ? `Предварительная оценка: ${estimated} мест. Можно скорректировать вручную.`
+                : 'Не удалось уверенно оценить вместимость этой геометрии. Можно указать количество вручную.';
+        }
+        console.info('[ParkNear capacity diagnostic]', {
+            phase: reason,
+            layoutType: layoutInput.value,
+            estimatedTotalSpots: estimated,
+            coordinatesCount: formCoordinates.length,
+            manuallyChanged
+        });
+    };
+
     if (spotsInput) {
         spotsInput.addEventListener('input', () => {
             manuallyChanged = true;
+            if (estimateHint) {
+                estimateHint.textContent = 'Количество изменено вручную. При изменении контура или типа парковки оценка будет рассчитана заново.';
+            }
         });
     }
-    // При изменении типа пересчитываем вместимость.
+
     if (layoutInput) {
         layoutInput.addEventListener('change', () => {
-            initMiniMap(coordinates);
-            if (manuallyChanged || !spotsInput) {
+            refreshCapacityEstimate('layout-change');
+            renderMiniMapParkingLayout(formCoordinates);
+        });
+    }
+
+    if (editVerticesButton) {
+        editVerticesButton.addEventListener('click', () => {
+            const polygon = _miniMapParkingPolygon;
+            if (!polygon || !polygon.editor) {
+                showToast('Не удалось включить редактирование контура', 2500);
                 return;
             }
-            const estimated = calculateParkingSpots(
-                coordinates,
-                layoutInput.value
-            );
-            console.info('[ParkNear capacity diagnostic]', {
-                phase: 'layout-change',
-                layoutType: layoutInput.value,
-                estimatedTotalSpots: estimated,
-                coordinatesCount: Array.isArray(coordinates) ? coordinates.length : 0,
-                manuallyChanged
-            });
-            spotsInput.value = estimated > 0 ? estimated : '';
-            if (spotsInput) {
-                spotsInput.placeholder = estimated > 0
-                    ? `Например: ${estimated}`
-                    : 'Укажите количество вручную';
-            }
-            if (estimateHint) {
-                estimateHint.textContent = estimated > 0
-                    ? `Предварительно рассчитано: ${estimated} мест. Можно изменить вручную.`
-                    : 'Не удалось автоматически рассчитать места для этой геометрии. Укажите количество вручную.';
+            if (_miniMapVerticesEditing) {
+                polygon.editor.stopEditing();
+                _miniMapVerticesEditing = false;
+                editVerticesButton.textContent = 'Изменить вершины';
+                showToast('Редактирование контура завершено', 1800);
+            } else {
+                polygon.editor.startEditing();
+                _miniMapVerticesEditing = true;
+                editVerticesButton.textContent = 'Завершить изменение';
+                showToast('Перетаскивайте точки контура на мини-карте', 2500);
             }
         });
     }
+
+    if (_miniMapParkingPolygon) {
+        _miniMapParkingPolygon.events.add('geometrychange', () => {
+            const next = _miniMapParkingPolygon.geometry.getCoordinates()?.[0];
+            if (!Array.isArray(next) || next.length < 3) return;
+            formCoordinates = next.map(point => [Number(point[0]), Number(point[1])]);
+            newParkingCoords = formCoordinates.map(point => [...point]);
+            window.newParkingCoords = newParkingCoords;
+            _parkingFormCoords = newParkingCoords;
+            const sizeCheck = checkPolygonSize(formCoordinates);
+            _parkingFormSizeCheck = sizeCheck;
+            refreshCapacityEstimate('geometry-change');
+            renderMiniMapParkingLayout(formCoordinates);
+        });
+    }
+
+    refreshCapacityEstimate('form-open', false);
     if (pendingOperation) {
         if (layoutInput) {
             layoutInput.value = pendingOperation.payload.layoutType || 'perpendicular';
@@ -589,16 +631,44 @@ function discardPendingParkingCreate() {
 
     startDrawingMode(true);
 }
-// ФИКС: держим ссылку на мини-карту и уничтожаем предыдущий инстанс
+// Мини-карта и редактируемый контур парковочной зоны.
 let _miniMapInstance = null;
+let _miniMapParkingPolygon = null;
+let _miniMapStallObjects = [];
+let _miniMapVerticesEditing = false;
+
+function renderMiniMapParkingLayout(coords) {
+    if (!_miniMapInstance || !Array.isArray(coords)) return;
+    _miniMapStallObjects.forEach(object => {
+        try { _miniMapInstance.geoObjects.remove(object); } catch (error) {}
+    });
+    _miniMapStallObjects = [];
+    const layoutType = document.getElementById('parkLayoutType')?.value || 'perpendicular';
+    if (layoutType === 'perpendicular' && window.ParkNearParkingLayout) {
+        _miniMapStallObjects = window.ParkNearParkingLayout
+            .generatePerpendicularStalls(coords)
+            .map(stall => new ymaps.Polygon([stall], {}, {
+                fillColor: '#FFFFFF22',
+                strokeColor: '#FFFFFF',
+                strokeWidth: 1.5,
+                strokeOpacity: 0.95,
+                interactivityModel: 'default#transparent'
+            }));
+        _miniMapStallObjects.forEach(object => _miniMapInstance.geoObjects.add(object));
+    }
+}
+
 function initMiniMap(coords) {
     if (!coords || coords.length < 3) return;
     const container = document.getElementById('miniMapContainer');
     if (!container) return;
     if (_miniMapInstance) {
-        try { _miniMapInstance.destroy(); } catch (e) {}
+        try { _miniMapInstance.destroy(); } catch (error) {}
         _miniMapInstance = null;
     }
+    _miniMapParkingPolygon = null;
+    _miniMapVerticesEditing = false;
+
     const miniMap = new ymaps.Map(container, {
         center: coords[0],
         zoom: 17,
@@ -606,25 +676,20 @@ function initMiniMap(coords) {
         controls: []
     });
     _miniMapInstance = miniMap;
-    const polygon = new ymaps.Polygon([coords], {}, {
+    _miniMapParkingPolygon = new ymaps.Polygon([coords], {}, {
         fillColor: '#2B757433',
         strokeColor: '#2B7574',
-        strokeWidth: 2
+        strokeWidth: 2,
+        draggable: false
     });
-    miniMap.geoObjects.add(polygon);
-    const layoutType = document.getElementById('parkLayoutType')?.value || 'perpendicular';
-    if (layoutType === 'perpendicular' && window.ParkNearParkingLayout) {
-        window.ParkNearParkingLayout.generatePerpendicularStalls(coords).forEach(stall => {
-            miniMap.geoObjects.add(new ymaps.Polygon([stall], {}, {
-                fillColor: '#FFFFFF22',
-                strokeColor: '#FFFFFF',
-                strokeWidth: 1.5,
-                strokeOpacity: 0.95
-            }));
-        });
-    }
-    miniMap.setBounds(polygon.geometry.getBounds(), { checkZoomRange: true });
+    miniMap.geoObjects.add(_miniMapParkingPolygon);
+    renderMiniMapParkingLayout(coords);
+    miniMap.setBounds(_miniMapParkingPolygon.geometry.getBounds(), {
+        checkZoomRange: true,
+        zoomMargin: 24
+    });
 }
+
 async function deleteParking(parkingId) {
     if (!currentUser) {
         showToast('Необходимо авторизоваться');
