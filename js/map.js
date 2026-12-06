@@ -226,7 +226,7 @@ function updateParkNearViewportDebug() {
     if (!safeAreaProbe) {
         safeAreaProbe = document.createElement('div');
         safeAreaProbe.id = 'pn-safe-area-probe';
-        safeAreaProbe.style.cssText = 'position:fixed;visibility:hidden;pointer-events:none;padding-bottom:env(safe-area-inset-bottom, 0px);';
+        safeAreaProbe.style.cssText = 'position:fixed;visibility:hidden;pointer-events:none;padding-top:env(safe-area-inset-top, 0px);padding-bottom:env(safe-area-inset-bottom, 0px);';
         document.body.appendChild(safeAreaProbe);
     }
 
@@ -246,6 +246,7 @@ function updateParkNearViewportDebug() {
         documentClientHeight: document.documentElement.clientHeight,
         bodyClientHeight: document.body.clientHeight,
         cssViewportHeight: document.documentElement.style.getPropertyValue('--pn-viewport-height') || 'not set',
+        safeAreaTop: window.getComputedStyle(safeAreaProbe).paddingTop,
         safeAreaBottom: window.getComputedStyle(safeAreaProbe).paddingBottom,
         map: mapRect ? {
             top: Math.round(mapRect.top * 100) / 100,
