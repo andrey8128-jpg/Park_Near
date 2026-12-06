@@ -1980,7 +1980,12 @@ async function startParkingSession(parkingId) {
             parkingLng
         );
         const radius = 170;
-        const accuracy = Number(position.accuracy) || 0;
+        const accuracy = Number(position.accuracy);
+        if (!Number.isFinite(accuracy) || accuracy <= 0 || accuracy > 100) {
+            throw new Error(
+                'Точность геолокации недостаточна. Попробуйте определить местоположение на открытом месте.'
+            );
+        }
         if (distance > radius + accuracy) {
             alert(
                 `Вы находитесь примерно в ${Math.round(distance)} м от парковки. ` +
@@ -1998,8 +2003,10 @@ async function startParkingSession(parkingId) {
 
                 },
                 body: JSON.stringify({
-                    parkingId: String(parkingId)
-
+                    parkingId: String(parkingId),
+                    latitude: position.latitude,
+                    longitude: position.longitude,
+                    accuracy
                 })
             }
         );

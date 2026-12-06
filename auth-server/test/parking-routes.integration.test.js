@@ -316,6 +316,50 @@ test('moderator endpoint rejects client-supplied workflow fields', async () => {
 });
 
 
+test('parking session start requires accurate coordinates near the parking', async () => {
+    const user = await createUser();
+    const parking = await createParking(user.id);
+
+    const missingLocation = await request('/api/parking-sessions', {
+        token: user.token,
+        method: 'POST',
+        body: { parkingId: parking.id }
+    });
+    assert.equal(missingLocation.status, 400);
+
+    const inaccurateLocation = await request('/api/parking-sessions', {
+        token: user.token,
+        method: 'POST',
+        body: {
+            parkingId: parking.id,
+            latitude: 52.52,
+            longitude: 13.405,
+            accuracy: 101
+        }
+    });
+    assert.equal(inaccurateLocation.status, 400);
+
+    const remoteLocation = await request('/api/parking-sessions', {
+        token: user.token,
+        method: 'POST',
+        body: {
+            parkingId: parking.id,
+            latitude: 52.53,
+            longitude: 13.405,
+            accuracy: 10
+        }
+    });
+    assert.equal(remoteLocation.status, 403);
+
+    const activeSessions = await pool.query(
+        `SELECT id FROM parking_sessions
+         WHERE data->>'userId' = $1
+           AND data->>'active' = 'true'`,
+        [user.id]
+    );
+    assert.equal(activeSessions.rowCount, 0);
+});
+
 test('parking cannot be deleted while an active session exists, but can after it ends', async () => {
     const user = await createUser();
     const parking = await createParking(user.id);
@@ -323,7 +367,12 @@ test('parking cannot be deleted while an active session exists, but can after it
     const startResponse = await request('/api/parking-sessions', {
         token: user.token,
         method: 'POST',
-        body: { parkingId: parking.id }
+        body: {
+            parkingId: parking.id,
+            latitude: 52.52,
+            longitude: 13.405,
+            accuracy: 10
+        }
     });
     const started = await startResponse.json();
 
@@ -380,7 +429,12 @@ test('concurrent finish requests complete one session only once', async () => {
     const startResponse = await request('/api/parking-sessions', {
         token: user.token,
         method: 'POST',
-        body: { parkingId: parking.id }
+        body: {
+            parkingId: parking.id,
+            latitude: 52.52,
+            longitude: 13.405,
+            accuracy: 10
+        }
     });
     assert.equal(startResponse.status, 200);
 
@@ -428,7 +482,12 @@ test('parking deletion does not wait for a session row lock', async () => {
     const startResponse = await request('/api/parking-sessions', {
         token: user.token,
         method: 'POST',
-        body: { parkingId: parking.id }
+        body: {
+            parkingId: parking.id,
+            latitude: 52.52,
+            longitude: 13.405,
+            accuracy: 10
+        }
     });
     assert.equal(startResponse.status, 200);
 
@@ -495,12 +554,22 @@ test('concurrent session starts for one user create only one active session', as
         request(startPath, {
             token: user.token,
             method: 'POST',
-            body: { parkingId: parking.id }
+            body: {
+            parkingId: parking.id,
+            latitude: 52.52,
+            longitude: 13.405,
+            accuracy: 10
+        }
         }),
         request(startPath, {
             token: user.token,
             method: 'POST',
-            body: { parkingId: parking.id }
+            body: {
+            parkingId: parking.id,
+            latitude: 52.52,
+            longitude: 13.405,
+            accuracy: 10
+        }
         })
     ]);
     const statuses = responses.map(response => response.status).sort();
@@ -582,7 +651,12 @@ test('failed session completion rolls back session, occupancy, history and user 
     const startResponse = await request('/api/parking-sessions', {
         token: user.token,
         method: 'POST',
-        body: { parkingId: parking.id }
+        body: {
+            parkingId: parking.id,
+            latitude: 52.52,
+            longitude: 13.405,
+            accuracy: 10
+        }
     });
     assert.equal(startResponse.status, 200);
 
