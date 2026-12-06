@@ -1,5 +1,7 @@
 const { test, expect } = require('@playwright/test');
 
+const TEST_API_ORIGIN = 'http://parknear-api.test';
+
 test.beforeEach(async ({ page }) => {
     // The map provider is external and is not part of these deterministic browser tests.
     await page.route('https://api-maps.yandex.ru/**', route => route.abort());
@@ -13,8 +15,8 @@ async function prepareMapDataHarness(page) {
         typeof window.scheduleViewportParkingRefresh === 'function'
     );
 
-    await page.evaluate(() => {
-        window.PARKNEAR_API_URL = window.location.origin;
+    await page.evaluate(apiOrigin => {
+        window.PARKNEAR_API_URL = apiOrigin;
         window.__testBounds = [[55, 37], [56, 38]];
         // Exercise the production loader and viewport logic without booting the
         // external Yandex Maps SDK or creating visual map objects.
@@ -27,7 +29,7 @@ async function prepareMapDataHarness(page) {
         };
         window.addMarkerToMap = () => {};
         window.updateTotalFreeCircle = () => {};
-    });
+    }, TEST_API_ORIGIN);
 }
 
 test('mobile app shell starts when the map provider is unavailable', async ({ page }) => {
@@ -56,7 +58,7 @@ test('mobile app shell starts when the map provider is unavailable', async ({ pa
 
 test('viewport loader sends bounds and follows keyset pagination after map movement', async ({ page }) => {
     const requests = [];
-    await page.route('**/api/parkings**', async route => {
+    await page.route(`${TEST_API_ORIGIN}/api/parkings**`, async route => {
         const url = new URL(route.request().url());
         requests.push(url);
         const cursor = url.searchParams.get('cursor') || '';
@@ -76,6 +78,7 @@ test('viewport loader sends bounds and follows keyset pagination after map movem
         await route.fulfill({
             status: 200,
             contentType: 'application/json',
+            headers: { 'access-control-allow-origin': '*' },
             body: JSON.stringify(payload)
         });
     });
@@ -111,7 +114,7 @@ test('viewport loader sends bounds and follows keyset pagination after map movem
 test('viewport loading falls back to cached data during network loss and recovers online', async ({ page }) => {
     let networkAvailable = false;
     const requests = [];
-    await page.route('**/api/parkings**', async route => {
+    await page.route(`${TEST_API_ORIGIN}/api/parkings**`, async route => {
         requests.push(route.request().url());
         if (!networkAvailable) {
             await route.abort('failed');
@@ -120,6 +123,7 @@ test('viewport loading falls back to cached data during network loss and recover
         await route.fulfill({
             status: 200,
             contentType: 'application/json',
+            headers: { 'access-control-allow-origin': '*' },
             body: JSON.stringify({
                 success: true,
                 parkings: [{ id: '201', lat: 55.3, lng: 37.3, totalSpots: 12, occupiedSpots: 3 }],
@@ -165,7 +169,11 @@ test('viewport loading falls back to cached data during network loss and recover
     expect(requests).toHaveLength(2);
 });
 
-test('app shell can be reopened offline after the service worker caches it', async ({ page, context }) => {
+test('app shell can be reopened offline after the service worker caches it', async ({ page, context, browserName }) => {
+    test.skip(
+        browserName === 'webkit',
+        'Playwright WebKit on the Linux runner errors during offline page.reload; iOS shell startup is tested separately.'
+    );
     test.setTimeout(45_000);
 
     await page.goto('/');
