@@ -25,18 +25,45 @@ function isParkingInsideCurrentViewport(parking, bounds = getParkingViewportBoun
     return lat >= bounds.minLat && lat <= bounds.maxLat && insideLongitude;
 }
 
+let lastViewportRefreshKey = '';
+let lastViewportRefreshAt = 0;
+// Увеличивается только после успешного ответа API, а не при показе офлайн-кэша.
+let parkingApiLoadVersion = 0;
 function scheduleViewportParkingRefresh() {
     if (viewportRefreshTimer) clearTimeout(viewportRefreshTimer);
-    viewportRefreshTimer = setTimeout(() => {
+    const refresh = () => {
         viewportRefreshTimer = null;
         if (parkingsLoadPromise) {
             pendingViewportRefresh = true;
             return;
         }
-        loadAllParkings(currentCity || '', true).catch(error => {
+        const bounds = getParkingViewportBounds();
+        if (!bounds) return;
+        const boundsKey = [
+            bounds.minLat, bounds.maxLat, bounds.minLng, bounds.maxLng
+        ].map(value => Number(value).toFixed(4)).join(':');
+        if (boundsKey === lastViewportRefreshKey) return;
+        const cooldownRemaining = 2500 - (Date.now() - lastViewportRefreshAt);
+        if (cooldownRemaining > 0) {
+            viewportRefreshTimer = setTimeout(refresh, cooldownRemaining);
+            return;
+        }
+        lastViewportRefreshAt = Date.now();
+        const previousLoadVersion = parkingApiLoadVersion;
+        loadAllParkings(currentCity || '', true).then(() => {
+            // Офлайн-fallback тоже завершает Promise успешно, поэтому проверяем
+            // отдельный счётчик, который меняется только после ответа API.
+            if (parkingApiLoadVersion > previousLoadVersion) {
+                lastViewportRefreshKey = boundsKey;
+            } else {
+                console.warn('Область карты не обновлена с сервера; повторная попытка останется возможной.');
+            }
+        }).catch(error => {
             console.warn('Не удалось обновить парковки для видимой области:', error);
         });
-    }, 450);
+    };
+    // Двигаем карту свободно, но не отправляем запрос на каждое событие boundschange.
+    viewportRefreshTimer = setTimeout(refresh, 900);
 }
 function showMapInitError(message) {
     const container = document.getElementById('map');
@@ -341,7 +368,12 @@ window.centerMapOnUserLocation = function() {
             return true;
         })
         .catch(error => {
-            console.warn('Не удалось определить геолокацию. Оставляем выбранный город:', error);
+            // Таймаут геолокации не является ошибкой карты: сохраняем выбранный город.
+            if (error?.code === 3) {
+                console.info('Геолокация не ответила вовремя. Оставляем выбранный город.');
+            } else {
+                console.warn('Не удалось определить геолокацию. Оставляем выбранный город:', error);
+            }
             return false;
         });
 };
@@ -1291,6 +1323,7 @@ if (parkingsLoadPromise) {
         }
         // Сохраняем кэш только после успешной загрузки всех страниц.
         parkingDataCache = newCache;
+    parkingApiLoadVersion++;
     lastDataRefresh = Date.now();
     window.isOfflineMode = false;
     try {
@@ -1375,11 +1408,8 @@ if (parkingsLoadPromise) {
         parkingsLoadPromise = null;
         if (pendingViewportRefresh) {
             pendingViewportRefresh = false;
-            setTimeout(() => {
-                loadAllParkings(currentCity || '', true).catch(error => {
-                    console.warn('Не удалось загрузить последнюю видимую область:', error);
-                });
-            }, 0);
+            // Повторно проходим через debounce/cooldown и берём актуальные bounds.
+            scheduleViewportParkingRefresh();
         }
     });
     return parkingsLoadPromise;
