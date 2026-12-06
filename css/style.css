@@ -236,17 +236,14 @@ body {
 }
 /* ===== КАРТА НА ВСЮ ВЫСОТУ ЭКРАНА ===== */
 #map {
-    /* Растягиваем карту на динамический viewport и продолжаем под нижнюю
-       safe area iOS в установленной PWA. 100vh остаётся fallback для старых браузеров. */
+    /* Высота измеряется JS с учётом режима Safari/PWA и обновляется при resize. */
     position: fixed;
     top: 0;
-    left: 0;
     right: 0;
     bottom: auto;
+    left: 0;
     width: 100%;
-    height: 100vh;
-    height: 100dvh;
-    height: calc(100dvh + env(safe-area-inset-bottom, 0px));
+    height: var(--pn-viewport-height, 100vh);
     min-height: 0;
     margin: 0;
     padding: 0;
