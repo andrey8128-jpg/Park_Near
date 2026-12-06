@@ -100,6 +100,13 @@ test.after(async () => {
     await pool.end();
 });
 
+test('database has a city index matching the normalized city filter', async () => {
+    const result = await pool.query(
+        "SELECT indexdef FROM pg_indexes WHERE schemaname = current_schema() AND indexname = 'idx_parkings_city_normalized'"
+    );
+    assert.equal(result.rowCount, 1);
+    assert.match(result.rows[0].indexdef, /lower\(TRIM\(\(data ->> 'city'::text\)\)\)/i);
+});
 test('PUT updates parking data for its owner and persists the transaction', async () => {
     const user = await createUser('user', { nickname: 'Автор' });
     const parking = await createParking(user.id);
