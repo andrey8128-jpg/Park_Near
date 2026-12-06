@@ -3731,27 +3731,51 @@ app.get('/api/parkings', parkingListRateLimiter, async (req, res) => {
             }
             return { ...publicData, id: row.id };
         });
-        if (hasBounds) {
-            const minLat = Number(req.query.minLat), maxLat = Number(req.query.maxLat);
-            const minLng = Number(req.query.minLng), maxLng = Number(req.query.maxLng);
-            if (![minLat,maxLat,minLng,maxLng].every(Number.isFinite) || minLat < -90 || minLat > 90 || maxLat < -90 || maxLat > 90 || minLat >= maxLat || minLng < -180 || minLng > 180 || maxLng < -180 || maxLng > 180) {
-                return res.status(400).json({ success: false, error: 'Некорректные границы области карты' });
-            }
+        const hasCursor = req.query.cursor !== undefined;
+        if (hasBounds || hasCursor) {
             const cursor = String(req.query.cursor || '');
-            if (cursor.length > 256) return res.status(400).json({ success: false, error: 'Некорректный курсор парковок' });
-            const result = await pool.query(
-                `SELECT id, data FROM parkings
-                 WHERE parknear_json_coordinate(data, 'lat', 'latitude', -90, 90) BETWEEN $1::double precision AND $2::double precision
-                   AND (($3::double precision <= $4::double precision AND parknear_json_coordinate(data, 'lng', 'longitude', -180, 180) BETWEEN $3::double precision AND $4::double precision)
-                     OR ($3::double precision > $4::double precision AND (parknear_json_coordinate(data, 'lng', 'longitude', -180, 180) >= $3::double precision OR parknear_json_coordinate(data, 'lng', 'longitude', -180, 180) <= $4::double precision)))
-                   AND ($5 = '' OR LOWER(TRIM(data->>'city')) = LOWER($5))
-                   AND id > $6
-                 ORDER BY id LIMIT $7`,
-                [minLat,maxLat,minLng,maxLng,city,cursor,limit+1]
-            );
+            if (cursor.length > 256) {
+                return res.status(400).json({ success: false, error: 'Некорректный курсор парковок' });
+            }
+            let result;
+            if (hasBounds) {
+                const minLat = Number(req.query.minLat), maxLat = Number(req.query.maxLat);
+                const minLng = Number(req.query.minLng), maxLng = Number(req.query.maxLng);
+                if (![minLat,maxLat,minLng,maxLng].every(Number.isFinite) ||
+                    minLat < -90 || minLat > 90 || maxLat < -90 || maxLat > 90 ||
+                    minLat >= maxLat || minLng < -180 || minLng > 180 ||
+                    maxLng < -180 || maxLng > 180) {
+                    return res.status(400).json({ success: false, error: 'Некорректные границы области карты' });
+                }
+                result = await pool.query(
+                    `SELECT id, data FROM parkings
+                     WHERE parknear_json_coordinate(data, 'lat', 'latitude', -90, 90) BETWEEN $1::double precision AND $2::double precision
+                       AND (($3::double precision <= $4::double precision AND parknear_json_coordinate(data, 'lng', 'longitude', -180, 180) BETWEEN $3::double precision AND $4::double precision)
+                         OR ($3::double precision > $4::double precision AND (parknear_json_coordinate(data, 'lng', 'longitude', -180, 180) >= $3::double precision OR parknear_json_coordinate(data, 'lng', 'longitude', -180, 180) <= $4::double precision)))
+                       AND ($5 = '' OR LOWER(TRIM(data->>'city')) = LOWER($5))
+                       AND id > $6
+                     ORDER BY id LIMIT $7`,
+                    [minLat,maxLat,minLng,maxLng,city,cursor,limit+1]
+                );
+            } else {
+                result = await pool.query(
+                    `SELECT id, data FROM parkings
+                     WHERE ($1 = '' OR LOWER(TRIM(data->>'city')) = LOWER($1))
+                       AND id > $2
+                     ORDER BY id LIMIT $3`,
+                    [city,cursor,limit+1]
+                );
+            }
             const hasMore = result.rows.length > limit;
             const pageRows = hasMore ? result.rows.slice(0,limit) : result.rows;
-            return res.json({ success:true,count:pageRows.length,limit,nextCursor:pageRows.length?pageRows[pageRows.length-1].id:cursor,hasMore,parkings:serializeParkings(pageRows) });
+            return res.json({
+                success: true,
+                count: pageRows.length,
+                limit,
+                nextCursor: pageRows.length ? pageRows[pageRows.length-1].id : cursor,
+                hasMore,
+                parkings: serializeParkings(pageRows)
+            });
         }
         const offset = Number.isSafeInteger(requestedOffset) && requestedOffset >= 0 ? requestedOffset : 0;
         const countResult = await pool.query(city ? `SELECT COUNT(*)::int AS total FROM parkings WHERE LOWER(TRIM(data->>'city')) = LOWER($1)` : 'SELECT COUNT(*)::int AS total FROM parkings', city ? [city] : []);
