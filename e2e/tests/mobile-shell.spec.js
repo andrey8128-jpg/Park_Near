@@ -118,8 +118,9 @@ test.describe('viewport loader', () => {
         await page.route('**/api/parkings**', async route => {
             const url = new URL(route.request().url());
             requests.push(url);
-            const offset = Number(url.searchParams.get('offset') || 0);
-            const parkings = offset === 0
+            const cursor = url.searchParams.get('cursor') || '';
+            const isFirstPage = cursor === '';
+            const parkings = isFirstPage
                 ? [{ id: 'snapshot-1', lat: 55.1, lng: 37.1, totalSpots: 5, occupiedSpots: 1 }]
                 : [{ id: 'snapshot-2', lat: 55.2, lng: 37.2, totalSpots: 8, occupiedSpots: 2 }];
             await route.fulfill({
@@ -127,11 +128,11 @@ test.describe('viewport loader', () => {
                 contentType: 'application/json',
                 body: JSON.stringify({
                     success: true,
-                    total: 2,
                     parkings,
                     count: 1,
                     limit: 1,
-                    offset
+                    nextCursor: isFirstPage ? 'snapshot-1' : 'snapshot-2',
+                    hasMore: isFirstPage
                 })
             });
         });
@@ -143,8 +144,8 @@ test.describe('viewport loader', () => {
         });
         await expect.poll(() => requests.length).toBe(2);
 
-        expect(requests[0].searchParams.get('offset')).toBe('0');
-        expect(requests[1].searchParams.get('offset')).toBe('1');
+        expect(requests[0].searchParams.get('cursor')).toBe('');
+        expect(requests[1].searchParams.get('cursor')).toBe('snapshot-1');
         for (const request of requests) {
             expect(request.searchParams.has('minLat')).toBe(false);
             expect(request.searchParams.has('maxLat')).toBe(false);
