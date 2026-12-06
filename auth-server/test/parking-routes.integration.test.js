@@ -141,10 +141,16 @@ test('viewport parking endpoint filters coordinates and paginates by stable curs
 
 test('full parking snapshot supports keyset pagination without viewport bounds', async () => {
     const user = await createUser();
-    const first = await createParking(user.id, { lat: 52.5201, lng: 13.4051 });
-    const second = await createParking(user.id, { lat: 52.5202, lng: 13.4052 });
+    const first = await createParking(user.id, {
+        city: 'snapshot-keyset-test', lat: 52.5201, lng: 13.4051
+    });
+    const second = await createParking(user.id, {
+        city: 'snapshot-keyset-test', lat: 52.5202, lng: 13.4052
+    });
 
-    const firstResponse = await request('/api/parkings?limit=1&cursor=');
+    const firstResponse = await request(
+        '/api/parkings?city=snapshot-keyset-test&limit=1&cursor='
+    );
     const firstPage = await firstResponse.json();
     assert.equal(firstResponse.status, 200);
     assert.equal(firstPage.success, true);
@@ -153,7 +159,7 @@ test('full parking snapshot supports keyset pagination without viewport bounds',
     assert.ok(firstPage.nextCursor);
 
     const secondResponse = await request(
-        `/api/parkings?limit=1&cursor=${encodeURIComponent(firstPage.nextCursor)}`
+        `/api/parkings?city=snapshot-keyset-test&limit=1&cursor=${encodeURIComponent(firstPage.nextCursor)}`
     );
     const secondPage = await secondResponse.json();
     assert.equal(secondResponse.status, 200);
