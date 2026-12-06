@@ -784,7 +784,7 @@ test('expired auth session cleanup removes expired rows and preserves active ses
 });
 test('parking history cleanup processes a bounded number of rows and preserves recent history', async () => {
     await pool.query(
-        "INSERT INTO parkings (id, data) SELECT 'integration-history-cleanup-' || sequence_number, jsonb_build_object('name', 'История для очистки', 'history', jsonb_build_array(jsonb_build_object('action', 'occupied', 'timestamp', (EXTRACT(EPOCH FROM NOW() - INTERVAL '8 days') * 1000)::bigint), jsonb_build_object('action', 'freed', 'timestamp', (EXTRACT(EPOCH FROM NOW() - INTERVAL '1 day') * 1000)::bigint))) FROM generate_series(1, 1001) AS sequence_number"
+        "INSERT INTO parkings (id, data) SELECT 'integration-history-cleanup-' || sequence_number, jsonb_build_object('name', 'История для очистки', 'history', jsonb_build_array(jsonb_build_object('action', 'occupied', 'timestamp', (EXTRACT(EPOCH FROM NOW() - INTERVAL '8 days') * 1000)::bigint), jsonb_build_object('action', 'freed', 'timestamp', (EXTRACT(EPOCH FROM NOW() - INTERVAL '1 day') * 1000)::bigint), jsonb_build_object('action', 'legacy', 'timestamp', 'not-a-date'))) FROM generate_series(1, 1001) AS sequence_number"
     );
 
     const firstBatch = await cleanupExpiredParkingHistory();
