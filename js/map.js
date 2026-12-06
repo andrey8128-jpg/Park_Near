@@ -1147,7 +1147,8 @@ if (parkingsLoadPromise) {
         ? null
         : getParkingViewportBounds();
     if (!requireCachePersistence && !viewportBounds) {
-        return Promise.reject(new Error('Не удалось определить видимую область карты'));
+        // app.js может запросить данные до завершения ymaps.ready(); initMap повторит загрузку.
+        return Promise.resolve(false);
     }
     const requestPromise = (async () => {
         // При resync строим новый полный snapshot; обычная загрузка дополняет кэш областей.
