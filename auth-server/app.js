@@ -3741,9 +3741,9 @@ app.get('/api/parkings', parkingListRateLimiter, async (req, res) => {
             if (cursor.length > 256) return res.status(400).json({ success: false, error: 'Некорректный курсор парковок' });
             const result = await pool.query(
                 `SELECT id, data FROM parkings
-                 WHERE parknear_json_coordinate(data, 'lat', 'latitude', -90, 90) BETWEEN $1 AND $2
-                   AND (($3 <= $4 AND parknear_json_coordinate(data, 'lng', 'longitude', -180, 180) BETWEEN $3 AND $4)
-                     OR ($3 > $4 AND (parknear_json_coordinate(data, 'lng', 'longitude', -180, 180) >= $3 OR parknear_json_coordinate(data, 'lng', 'longitude', -180, 180) <= $4)))
+                 WHERE parknear_json_coordinate(data, 'lat', 'latitude', -90, 90) BETWEEN $1::double precision AND $2::double precision
+                   AND (($3::double precision <= $4::double precision AND parknear_json_coordinate(data, 'lng', 'longitude', -180, 180) BETWEEN $3::double precision AND $4::double precision)
+                     OR ($3::double precision > $4::double precision AND (parknear_json_coordinate(data, 'lng', 'longitude', -180, 180) >= $3::double precision OR parknear_json_coordinate(data, 'lng', 'longitude', -180, 180) <= $4::double precision)))
                    AND ($5 = '' OR LOWER(TRIM(data->>'city')) = LOWER($5))
                    AND id > $6
                  ORDER BY id LIMIT $7`,
