@@ -222,13 +222,7 @@ function updateParkNearViewportDebug() {
         document.body.appendChild(panel);
     }
 
-    let safeAreaProbe = document.getElementById('pn-safe-area-probe');
-    if (!safeAreaProbe) {
-        safeAreaProbe = document.createElement('div');
-        safeAreaProbe.id = 'pn-safe-area-probe';
-        safeAreaProbe.style.cssText = 'position:fixed;visibility:hidden;pointer-events:none;padding-top:env(safe-area-inset-top, 0px);padding-bottom:env(safe-area-inset-bottom, 0px);';
-        document.body.appendChild(safeAreaProbe);
-    }
+    const safeAreaProbe = getParkNearSafeAreaProbe();
 
     const mapElement = document.getElementById('map');
     const mapRect = mapElement ? mapElement.getBoundingClientRect() : null;
@@ -259,6 +253,27 @@ function updateParkNearViewportDebug() {
     panel.textContent = 'PARKNEAR VIEWPORT DIAGNOSTICS\\n' + JSON.stringify(values, null, 2);
 }
 
+function getParkNearSafeAreaProbe() {
+    let probe = document.getElementById('pn-safe-area-probe');
+    if (!probe) {
+        probe = document.createElement('div');
+        probe.id = 'pn-safe-area-probe';
+        probe.style.cssText = [
+            'position:fixed',
+            'left:0',
+            'top:0',
+            'width:0',
+            'height:0',
+            'visibility:hidden',
+            'pointer-events:none',
+            'padding-top:env(safe-area-inset-top, 0px)',
+            'padding-bottom:env(safe-area-inset-bottom, 0px)'
+        ].join(';');
+        document.body.appendChild(probe);
+    }
+    return probe;
+}
+
 function resizeParkNearMap() {
     // В установленной iOS PWA visualViewport может не включать нижнюю safe area.
     // Для standalone используем высоту окна приложения, чтобы карта доходила до низа экрана.
@@ -273,9 +288,21 @@ function resizeParkNearMap() {
         : (window.visualViewport?.height || window.innerHeight);
 
     if (Number.isFinite(viewportHeight) && viewportHeight > 0) {
+        const safeAreaProbe = getParkNearSafeAreaProbe();
+        const safeAreaTop = parseFloat(
+            window.getComputedStyle(safeAreaProbe).paddingTop
+        ) || 0;
+        // В standalone PWA viewport начинается под верхней системной областью.
+        // Добавляем верхнюю safe area к карте, чтобы её нижний край совпал с экраном.
+        const mapHeight = viewportHeight + (isStandalonePwa ? safeAreaTop : 0);
+
         document.documentElement.style.setProperty(
             '--pn-viewport-height',
             viewportHeight + 'px'
+        );
+        document.documentElement.style.setProperty(
+            '--pn-map-height',
+            mapHeight + 'px'
         );
     }
 
