@@ -286,10 +286,9 @@ map.events.add('zoomchange', function() {
         const isActive = activePolygon === polygon;
         polygon.options.set('visible', isActive);
     });
+});
 // Загружаем данные только после завершения перемещения/масштабирования карты.
 map.events.add('boundschange', scheduleViewportParkingRefresh);
-
-});
         // ===== СОЗДАЁМ КЛАСТЕРИЗАТОР =====
         if (ENABLE_PARKING_CLUSTERS) {
             clusterer = new ymaps.Clusterer({
