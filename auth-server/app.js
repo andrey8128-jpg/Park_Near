@@ -140,6 +140,10 @@ async function initializeDatabase() {
         $parknear_history_expiry$ LANGUAGE plpgsql STABLE
         `,
         `
+        CREATE INDEX IF NOT EXISTS idx_login_tokens_created_at
+        ON login_tokens (created_at)
+        `,
+        `
         CREATE TABLE IF NOT EXISTS parkings (
             id TEXT PRIMARY KEY,
             data JSONB NOT NULL DEFAULT '{}'::jsonb,
@@ -4983,6 +4987,45 @@ async function cleanupExpiredAuthSessions() {
         client.release();
     }
 }
+// Login state expires after ten minutes; one-day age is a safe cleanup threshold.
+const LOGIN_TOKEN_CLEANUP_BATCH_SIZE = 1000;
+async function cleanupExpiredLoginTokens() {
+    const client = await pool.connect();
+    try {
+        await client.query('BEGIN');
+        const lockResult = await client.query(
+            'SELECT pg_try_advisory_xact_lock(72419035) AS locked'
+        );
+        if (!lockResult.rows[0]?.locked) {
+            await client.query('COMMIT');
+            return 0;
+        }
+        const result = await client.query(
+            `WITH expired AS (
+                SELECT token FROM login_tokens
+                WHERE created_at < NOW() - INTERVAL '1 day'
+                ORDER BY created_at, token
+                LIMIT $1
+                FOR UPDATE SKIP LOCKED
+            )
+            DELETE FROM login_tokens AS tokens
+            USING expired
+            WHERE tokens.token = expired.token
+            RETURNING tokens.token`,
+            [LOGIN_TOKEN_CLEANUP_BATCH_SIZE]
+        );
+        await client.query('COMMIT');
+        if (result.rowCount > 0) console.info('Удалены устаревшие login-токены:', result.rowCount);
+        return result.rowCount;
+    } catch (error) {
+        try { await client.query('ROLLBACK'); } catch (rollbackError) {
+            console.error('Ошибка отката очистки login-токенов:', rollbackError.message);
+        }
+        throw error;
+    } finally {
+        client.release();
+    }
+}
 // ============================================
 // ОЧИСТКА УСТАРЕВШИХ ЗАПИСЕЙ RATE LIMITS
 // ============================================
@@ -5018,6 +5061,7 @@ await cleanupExpiredParkingHistory();
 await cleanupExpiredParkingChanges();
 await cleanupExpiredProcessedOperations();
 await cleanupExpiredAuthSessions();
+await cleanupExpiredLoginTokens();
 
 // Очистка лимитов каждые 6 часов
 const rateLimitCleanupTimer = setInterval(() => {
@@ -5063,6 +5107,13 @@ const authSessionCleanupTimer = setInterval(() => {
     });
 }, 60 * 60 * 1000);
 authSessionCleanupTimer.unref();
+// Очистка устаревших OAuth state-токенов каждый час.
+const loginTokenCleanupTimer = setInterval(() => {
+    cleanupExpiredLoginTokens().catch(error => {
+        console.error('Ошибка очистки login-токенов:', error.message);
+    });
+}, 60 * 60 * 1000);
+loginTokenCleanupTimer.unref();
 
 app.listen(PORT, '0.0.0.0', () => {
             console.log(
@@ -5088,5 +5139,6 @@ module.exports = {
     cleanupExpiredProcessedOperations,
     cleanupExpiredParkingHistory,
     cleanupExpiredAuthSessions,
+    cleanupExpiredLoginTokens,
     pool
 };
