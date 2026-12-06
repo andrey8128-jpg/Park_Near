@@ -25,7 +25,7 @@
         return inside;
     }
 
-    function generatePerpendicularStalls(coordinates) {
+    function generateParkingStalls(coordinates, layoutType = 'perpendicular') {
         if (!Array.isArray(coordinates) || coordinates.length < 3) return [];
         const valid = coordinates.every(p =>
             Array.isArray(p) && p.length >= 2 &&
@@ -36,6 +36,7 @@
         const originLat = Number(coordinates[0][0]);
         const originLng = Number(coordinates[0][1]);
         const longitudeScale = METERS_PER_DEGREE * Math.cos(originLat * Math.PI / 180);
+        if (Math.abs(longitudeScale) < 0.001) return [];
         const toLocal = p => ({
             x: (Number(p[1]) - originLng) * longitudeScale,
             y: (Number(p[0]) - originLat) * METERS_PER_DEGREE
@@ -45,7 +46,8 @@
             originLng + p.x / longitudeScale
         ];
         const polygon = coordinates.map(toLocal);
-        // Keep preview orientation consistent with the capacity estimator (PCA).
+
+        // Главная ось рассчитывается так же, как в алгоритме оценки вместимости.
         const center = polygon.reduce((sum, point) => ({
             x: sum.x + point.x / polygon.length,
             y: sum.y + point.y / polygon.length
@@ -59,8 +61,7 @@
             xy += dx * dy;
         }
         const angle = 0.5 * Math.atan2(2 * xy, xx - yy);
-        const ux = Math.cos(angle);
-        const uy = Math.sin(angle);
+        const ux = Math.cos(angle), uy = Math.sin(angle);
         const vx = -uy, vy = ux;
         const projected = polygon.map(p => ({
             along: p.x * ux + p.y * uy,
@@ -70,24 +71,72 @@
         const maxAlong = Math.max(...projected.map(p => p.along));
         const minAcross = Math.min(...projected.map(p => p.across));
         const maxAcross = Math.max(...projected.map(p => p.across));
-        const depth = maxAcross - minAcross;
-        const rowOffsets = depth >= STALL_DEPTH * 2 + AISLE_WIDTH
-            ? [minAcross, minAcross + STALL_DEPTH + AISLE_WIDTH]
-            : (depth >= STALL_DEPTH ? [minAcross] : []);
-        const inside = point => pointInPolygon(point, polygon);
-        const stalls = [];
 
-        for (const rowStart of rowOffsets) {
-            for (let along = minAlong; along + STALL_WIDTH <= maxAlong + 0.001; along += STALL_WIDTH) {
-                const corners = [
-                    [along, rowStart],
-                    [along + STALL_WIDTH, rowStart],
-                    [along + STALL_WIDTH, rowStart + STALL_DEPTH],
-                    [along, rowStart + STALL_DEPTH]
-                ].map(([a, b]) => ({
-                    x: a * ux + b * vx,
-                    y: a * uy + b * vy
-                }));
+        let pitch, depth, aisleDepth, angleOffset = 0;
+        switch (layoutType) {
+            case 'street':
+                pitch = 6;
+                depth = 2.5;
+                aisleDepth = 0;
+                break;
+            case 'angled':
+                angleOffset = Math.PI / 4;
+                pitch = 2.5 / Math.sin(angleOffset);
+                depth = 5 * Math.sin(angleOffset) + 2.5 * Math.cos(angleOffset);
+                aisleDepth = 5;
+                break;
+            case 'perpendicular':
+                pitch = STALL_WIDTH;
+                depth = STALL_DEPTH;
+                aisleDepth = AISLE_WIDTH;
+                break;
+            default:
+                return [];
+        }
+
+        const rows = [];
+        if (layoutType === 'street') {
+            rows.push(minAcross);
+        } else if (maxAcross - minAcross >= depth * 2 + aisleDepth) {
+            rows.push(minAcross, minAcross + depth + aisleDepth);
+        } else if (maxAcross - minAcross >= depth) {
+            rows.push(minAcross);
+        }
+        const stalls = [];
+        const toWorld = (along, across) => ({
+            x: along * ux + across * vx,
+            y: along * uy + across * vy
+        });
+        const inside = point => pointInPolygon(point, polygon);
+
+        for (const rowStart of rows) {
+            for (let along = minAlong; along + pitch <= maxAlong + 0.001; along += pitch) {
+                let corners;
+                if (layoutType === 'angled') {
+                    // Повернутый прямоугольник парковочного места под 45°.
+                    const ca = Math.cos(angleOffset), sa = Math.sin(angleOffset);
+                    const centerAlong = along + pitch / 2;
+                    const centerAcross = rowStart + depth / 2;
+                    const halfLength = 2.5;
+                    const halfWidth = 1.25;
+                    const localCorners = [
+                        [-halfLength, -halfWidth],
+                        [halfLength, -halfWidth],
+                        [halfLength, halfWidth],
+                        [-halfLength, halfWidth]
+                    ].map(([a, b]) => ({
+                        along: centerAlong + a * sa - b * ca,
+                        across: centerAcross + a * ca + b * sa
+                    }));
+                    corners = localCorners.map(p => toWorld(p.along, p.across));
+                } else {
+                    corners = [
+                        [along, rowStart],
+                        [along + pitch, rowStart],
+                        [along + pitch, rowStart + depth],
+                        [along, rowStart + depth]
+                    ].map(([a, b]) => toWorld(a, b));
+                }
                 if (!corners.every(inside)) continue;
                 stalls.push(corners.map(toGeo));
             }
@@ -95,7 +144,11 @@
         return stalls;
     }
 
-    root.ParkNearParkingLayout = { generatePerpendicularStalls };
+    function generatePerpendicularStalls(coordinates) {
+        return generateParkingStalls(coordinates, 'perpendicular');
+    }
+
+    root.ParkNearParkingLayout = { generateParkingStalls, generatePerpendicularStalls };
     if (typeof module !== 'undefined' && module.exports) {
         module.exports = { generatePerpendicularStalls };
     }

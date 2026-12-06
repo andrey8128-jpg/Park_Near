@@ -644,16 +644,16 @@ function renderMiniMapParkingLayout(coords) {
     });
     _miniMapStallObjects = [];
     const layoutType = document.getElementById('parkLayoutType')?.value || 'perpendicular';
-    if (layoutType === 'perpendicular' && window.ParkNearParkingLayout) {
-        _miniMapStallObjects = window.ParkNearParkingLayout
-            .generatePerpendicularStalls(coords)
-            .map(stall => new ymaps.Polygon([stall], {}, {
-                fillColor: '#FFFFFF22',
-                strokeColor: '#FFFFFF',
-                strokeWidth: 1.5,
-                strokeOpacity: 0.95,
-                interactivityModel: 'default#transparent'
-            }));
+    if (window.ParkNearParkingLayout &&
+        typeof window.ParkNearParkingLayout.generateParkingStalls === 'function') {
+        const stalls = window.ParkNearParkingLayout.generateParkingStalls(coords, layoutType);
+        _miniMapStallObjects = stalls.map(stall => new ymaps.Polygon([stall], {}, {
+            fillColor: '#FFFFFF22',
+            strokeColor: '#FFFFFF',
+            strokeWidth: 1.5,
+            strokeOpacity: 0.95,
+            interactivityModel: 'default#transparent'
+        }));
         _miniMapStallObjects.forEach(object => _miniMapInstance.geoObjects.add(object));
     }
 }
