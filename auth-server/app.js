@@ -268,8 +268,13 @@ async function initializeDatabase() {
                 REFERENCES users(id) ON DELETE SET NULL,
             review_comment TEXT NOT NULL DEFAULT '',
             created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
-            reviewed_at TIMESTAMPTZ
+            reviewed_at TIMESTAMPTZ,
+            original_data JSONB
         )
+        `,
+        `
+        ALTER TABLE parking_moderation
+        ADD COLUMN IF NOT EXISTS original_data JSONB
         `,
         `
         CREATE INDEX IF NOT EXISTS idx_parking_moderation_queue
@@ -1377,12 +1382,15 @@ app.get(
                     m.user_id,
                     m.action,
                     m.proposed_data,
+                    m.original_data,
                     m.status,
                     m.review_comment,
                     m.created_at,
-                    u.data AS user_data
+                    u.data AS user_data,
+                    p.data AS current_data
                  FROM parking_moderation m
                  LEFT JOIN users u ON u.id = m.user_id
+                 LEFT JOIN parkings p ON p.id = m.parking_id
                  WHERE m.status = 'pending'
                  ORDER BY m.created_at ASC
                  LIMIT $1 OFFSET $2`,
@@ -1396,6 +1404,8 @@ app.get(
                     userId: row.user_id,
                     action: row.action,
                     proposedData: row.proposed_data,
+                    originalData: row.original_data || {},
+                    currentData: row.current_data || {},
                     status: row.status,
                     reviewComment: row.review_comment,
                     createdAt: row.created_at,
@@ -1620,8 +1630,143 @@ app.post(
                     error: 'Заявка уже была обработана'
                 });
             }
-            // Пока реализуем публикацию новых парковок.
-            // Редактирование и удаление требуют отдельных сценариев.
+            if (moderation.action === 'update') {
+                if (
+                    !moderation.parking_id ||
+                    !moderation.proposed_data ||
+                    typeof moderation.proposed_data !== 'object' ||
+                    Array.isArray(moderation.proposed_data) ||
+                    !moderation.original_data ||
+                    typeof moderation.original_data !== 'object' ||
+                    Array.isArray(moderation.original_data)
+                ) {
+                    await client.query('ROLLBACK');
+                    return res.status(422).json({
+                        success: false,
+                        error: 'Данные предложения изменений некорректны'
+                    });
+                }
+
+                const parkingResult = await client.query(
+                    'SELECT data FROM parkings WHERE id = $1 FOR UPDATE',
+                    [moderation.parking_id]
+                );
+                if (parkingResult.rowCount === 0) {
+                    await client.query('ROLLBACK');
+                    return res.status(404).json({
+                        success: false,
+                        error: 'Исходная парковка больше не существует'
+                    });
+                }
+
+                const currentData = parkingResult.rows[0].data || {};
+                const proposedData = moderation.proposed_data;
+                const originalData = moderation.original_data;
+                const proposedFields = Object.keys(proposedData);
+                const allowedFields = new Set([
+                    'name', 'street', 'houseNumber', 'totalSpots',
+                    'description', 'city', 'region', 'coordinates',
+                    'lat', 'lng'
+                ]);
+                if (
+                    !proposedFields.length ||
+                    proposedFields.some(field => !allowedFields.has(field)) ||
+                    proposedFields.some(field =>
+                        JSON.stringify(currentData[field] ?? null) !==
+                        JSON.stringify(originalData[field] ?? null)
+                    )
+                ) {
+                    await client.query('ROLLBACK');
+                    return res.status(409).json({
+                        success: false,
+                        error: 'Данные парковки изменились после отправки предложения. Попросите пользователя отправить его заново.'
+                    });
+                }
+
+                const updates = { ...proposedData };
+                if (updates.totalSpots !== undefined) {
+                    const occupancy = await getParkingOccupancyBreakdown(
+                        client,
+                        moderation.parking_id,
+                        currentData
+                    );
+                    if (updates.totalSpots < occupancy.totalOccupied) {
+                        await client.query('ROLLBACK');
+                        return res.status(409).json({
+                            success: false,
+                            error: 'Нельзя уменьшить вместимость ниже текущего количества занятых мест'
+                        });
+                    }
+                    updates.manualOccupiedSpots = occupancy.manualOccupied;
+                    updates.occupiedSpots = occupancy.totalOccupied;
+                }
+                if (
+                    updates.street !== undefined ||
+                    updates.houseNumber !== undefined
+                ) {
+                    const nextStreet = updates.street ?? currentData.street ?? '';
+                    const nextHouse = updates.houseNumber ?? currentData.houseNumber ?? '';
+                    updates.address = [nextStreet, nextHouse]
+                        .filter(Boolean)
+                        .join(', ');
+                }
+                updates.lastUpdatedAt = Date.now();
+                updates.lastUpdatedBy =
+                    req.authUser.nickname ||
+                    req.authUser.firstName ||
+                    req.authUser.username ||
+                    'Модератор';
+
+                await client.query(
+                    `UPDATE parkings
+                     SET data = data || $2::jsonb
+                     WHERE id = $1`,
+                    [moderation.parking_id, JSON.stringify(updates)]
+                );
+                await client.query(
+                    `UPDATE users
+                     SET data = jsonb_set(
+                         COALESCE(data, '{}'::jsonb),
+                         '{stats}',
+                         COALESCE(data->'stats', '{}'::jsonb)
+                         || jsonb_build_object(
+                             'parkingsUpdated',
+                             COALESCE(
+                                 (data #>> '{stats,parkingsUpdated}')::integer,
+                                 0
+                             ) + 1
+                         ),
+                         true
+                     )
+                     WHERE id = $1`,
+                    [moderation.user_id]
+                );
+                await recordUserActivity(client, moderation.user_id);
+                await client.query(
+                    `UPDATE parking_moderation
+                     SET status = 'approved',
+                         reviewed_by = $2,
+                         review_comment = $3,
+                         reviewed_at = NOW()
+                     WHERE id = $1
+                       AND status = 'pending'`,
+                    [moderationId, req.authUser.id, comment]
+                );
+                await client.query('COMMIT');
+                await sendPushToUser(moderation.user_id, {
+                    title: 'Park Near',
+                    body: 'Ваше предложение изменений парковки одобрено',
+                    tag: `moderation-approved-${moderationId}`,
+                    data: { parkingId: moderation.parking_id }
+                });
+                return res.json({
+                    success: true,
+                    message: 'Предложенные изменения опубликованы',
+                    parkingId: moderation.parking_id,
+                    moderationId
+                });
+            }
+
             if (moderation.action !== 'create') {
                 await client.query('ROLLBACK');
                 return res.status(409).json({
@@ -1766,7 +1911,7 @@ app.post(
             client = await pool.connect();
             await client.query('BEGIN');
             const moderationResult = await client.query(
-                `SELECT id, status, user_id
+                `SELECT id, status, user_id, action
                   FROM parking_moderation
                   WHERE id = $1
                   FOR UPDATE`,
@@ -1803,7 +1948,7 @@ app.post(
             const moderation = moderationResult.rows[0];
             await sendPushToUser(moderation.user_id, {
                   title: 'Park Near',
-                  body: `Ваша заявка отклонена. Причина: ${comment.slice(0, 300)}`,
+                  body: `${moderationResult.rows[0].action === 'update' ? 'Ваше предложение изменений отклонено' : 'Ваша заявка отклонена'}. Причина: ${comment.slice(0, 300)}`,
                   tag: `moderation-rejected-${moderationId}`
        });
             return res.json({
@@ -4232,10 +4377,138 @@ await client.query(
 // ============================================
 // РЕДАКТИРОВАНИЕ ПАРКОВКИ
 // ============================================
-app.put('/api/parkings/:id', requireAuth, requireRegisteredUser, parkingManagementRateLimiter, async (req, res) => {
+// ============================================
+// ПРЕДЛОЖЕНИЯ ИЗМЕНЕНИЙ СУЩЕСТВУЮЩИХ ПАРКОВОК
+// ============================================
+async function createParkingUpdateSuggestion(req, res, parkingId, updates) {
     let client;
+    let transactionStarted = false;
     try {
         client = await pool.connect();
+        await client.query('BEGIN');
+        transactionStarted = true;
+
+        // Сериализуем предложения для одной парковки, чтобы избежать
+        // нескольких одновременно ожидающих друг друга версий данных.
+        await client.query(
+            'SELECT pg_advisory_xact_lock(hashtext($1))',
+            [`parking-update:${parkingId}`]
+        );
+
+        const parkingResult = await client.query(
+            'SELECT data FROM parkings WHERE id = $1 FOR UPDATE',
+            [parkingId]
+        );
+        if (parkingResult.rowCount === 0) {
+            await client.query('ROLLBACK');
+            transactionStarted = false;
+            return res.status(404).json({
+                success: false,
+                error: 'Парковка не найдена'
+            });
+        }
+
+        const parking = parkingResult.rows[0].data || {};
+        if (updates.totalSpots !== undefined) {
+            const occupancy = await getParkingOccupancyBreakdown(
+                client,
+                parkingId,
+                parking
+            );
+            if (updates.totalSpots < occupancy.totalOccupied) {
+                await client.query('ROLLBACK');
+                transactionStarted = false;
+                return res.status(409).json({
+                    success: false,
+                    error: 'Нельзя предложить вместимость ниже текущего количества занятых мест'
+                });
+            }
+        }
+
+        const changedFields = Object.keys(updates).filter(field =>
+            JSON.stringify(parking[field] ?? null) !==
+            JSON.stringify(updates[field] ?? null)
+        );
+        if (!changedFields.length) {
+            await client.query('ROLLBACK');
+            transactionStarted = false;
+            return res.status(400).json({
+                success: false,
+                error: 'Нет изменений для отправки'
+            });
+        }
+
+        const pendingResult = await client.query(
+            `SELECT id
+             FROM parking_moderation
+             WHERE parking_id = $1
+               AND action = 'update'
+               AND status = 'pending'
+             LIMIT 1`,
+            [parkingId]
+        );
+        if (pendingResult.rowCount > 0) {
+            await client.query('ROLLBACK');
+            transactionStarted = false;
+            return res.status(409).json({
+                success: false,
+                error: 'Для этой парковки уже есть предложение изменений на проверке'
+            });
+        }
+
+        const originalData = {};
+        const proposedData = {};
+        changedFields.forEach(field => {
+            originalData[field] = parking[field] ?? null;
+            proposedData[field] = updates[field];
+        });
+
+        const moderationId = crypto.randomUUID();
+        await client.query(
+            `INSERT INTO parking_moderation
+                (id, parking_id, user_id, action, proposed_data, original_data, status)
+             VALUES ($1, $2, $3, 'update', $4::jsonb, $5::jsonb, 'pending')`,
+            [
+                moderationId,
+                parkingId,
+                req.authUser.id,
+                JSON.stringify(proposedData),
+                JSON.stringify(originalData)
+            ]
+        );
+
+        await client.query('COMMIT');
+        transactionStarted = false;
+        return res.status(202).json({
+            success: true,
+            status: 'pending',
+            moderationId,
+            message: 'Предложение отправлено на модерацию'
+        });
+    } catch (error) {
+        if (client && transactionStarted) {
+            try {
+                await client.query('ROLLBACK');
+            } catch (rollbackError) {
+                console.error('Ошибка отката предложения изменений:', rollbackError);
+            }
+        }
+        console.error('Ошибка создания предложения изменений парковки:', error);
+        return res.status(500).json({
+            success: false,
+            error: 'Не удалось отправить предложение изменений'
+        });
+    } finally {
+        if (client) client.release();
+    }
+}
+
+app.post(
+    '/api/parkings/:id/suggestions',
+    requireAuth,
+    requireRegisteredUser,
+    parkingManagementRateLimiter,
+    async (req, res) => {
         const validationError = validateParkingPutBody(req.body);
         if (validationError) {
             return res.status(400).json({
@@ -4243,111 +4516,38 @@ app.put('/api/parkings/:id', requireAuth, requireRegisteredUser, parkingManageme
                 error: validationError
             });
         }
-        const { name, street, houseNumber, totalSpots, description } = req.body;
-        await client.query('BEGIN');
-        const result = await client.query(
-            'SELECT data FROM parkings WHERE id = $1 FOR UPDATE',
-            [req.params.id]
-        );
-        if (result.rows.length === 0) {
-            await client.query('ROLLBACK');
-            return res.status(404).json({
-                success: false,
-                error: 'Парковка не найдена'
-            });
-        }
-        const parking = result.rows[0].data;
-            if (String(parking.authorId) !== String(req.authUser.id)) {
-            await client.query('ROLLBACK');
-        return res.status(403).json({
-             success: false,
-            error: 'Редактировать парковку может только её автор'
-        });
-    }
-        const occupancy = await getParkingOccupancyBreakdown(
-    client,
-    req.params.id,
-    parking
-);
-if (totalSpots < occupancy.totalOccupied) {
-    await client.query('ROLLBACK');
-
-    return res.status(409).json({
-        success: false,
-        error: 'Нельзя уменьшить количество мест ниже текущей занятости'
-    });
-}
         const updates = {
-            name: String(name).trim(),
-            street: String(street || '').trim(),
-            houseNumber: String(houseNumber || '').trim(),
-            totalSpots,
-            manualOccupiedSpots: occupancy.manualOccupied,
-            occupiedSpots: occupancy.totalOccupied,
-            description: String(description || '').trim(),
-            address: [
-                String(street || '').trim(),
-                String(houseNumber || '').trim()
-            ].filter(Boolean).join(', ')
+            name: String(req.body.name).trim(),
+            street: String(req.body.street || '').trim(),
+            houseNumber: String(req.body.houseNumber || '').trim(),
+            totalSpots: req.body.totalSpots,
+            description: String(req.body.description || '').trim()
         };
-        const updated = await client.query(
-            `UPDATE parkings
-             SET data = data || $2::jsonb
-             WHERE id = $1
-             RETURNING data`,
-            [req.params.id, JSON.stringify(updates)]
-        );
-        await client.query(
-            `UPDATE users
-             SET data = jsonb_set(
-                 COALESCE(data, '{}'::jsonb),
-                 '{stats}',
-                 COALESCE(data->'stats', '{}'::jsonb) ||
-                 jsonb_build_object(
-                     'parkingsUpdated',
-                     COALESCE((data #>> '{stats,parkingsUpdated}')::int, 0) + 1
-                 ),
-                 true
-             )
-             WHERE id = $1`,
-            [req.authUser.id]
-        );
-        // Засчитываем день активности автора.
-await recordUserActivity(
-    client,
-    req.authUser.id
-);
-        await client.query('COMMIT');
-        res.json({
-            success: true,
-            parking: updated.rows[0].data
-        });
-       } catch (error) {
-        if (client) {
-            try {
-                await client.query('ROLLBACK');
-            } catch (rollbackError) {
-                console.error(
-                    'Ошибка отката редактирования парковки:',
-                    rollbackError
-                );
-            }
-        }
-        console.error(
-            'Ошибка редактирования парковки:',
-            error
-        );
-        return res.status(500).json({
-            success: false,
-            error: 'Не удалось обновить парковку'
-        });
-       } finally {
-        if (client) {
-            client.release();
-        }
+        return createParkingUpdateSuggestion(req, res, req.params.id, updates);
     }
+);
+
+// Старые клиенты с PUT тоже создают предложение и не могут менять
+// опубликованную парковку в обход очереди модерации.
+app.put('/api/parkings/:id', requireAuth, requireRegisteredUser, parkingManagementRateLimiter, async (req, res) => {
+    const validationError = validateParkingPutBody(req.body);
+    if (validationError) {
+        return res.status(400).json({
+            success: false,
+            error: validationError
+        });
+    }
+    const updates = {
+        name: String(req.body.name).trim(),
+        street: String(req.body.street || '').trim(),
+        houseNumber: String(req.body.houseNumber || '').trim(),
+        totalSpots: req.body.totalSpots,
+        description: String(req.body.description || '').trim()
+    };
+    return createParkingUpdateSuggestion(req, res, req.params.id, updates);
 });
-// Частичное редактирование города и границ парковки
+
+// Частичное редактирование города и границ также проходит через модерацию.
 app.patch('/api/parkings/:id', requireAuth, requireRegisteredUser, parkingManagementRateLimiter, async (req, res) => {
     const validation = validateParkingMetadataPatch(req.body);
     if (validation.error) {
@@ -4356,95 +4556,12 @@ app.patch('/api/parkings/:id', requireAuth, requireRegisteredUser, parkingManage
             error: validation.error
         });
     }
-    const updates = validation.updates;
-    updates.lastUpdatedAt = Date.now();
-    updates.lastUpdatedBy =
-    req.authUser.nickname ||
-    req.authUser.firstName ||
-    req.authUser.username ||
-    'Пользователь';
-       let client;
-    let transactionStarted = false;
-
-    try {
-        client = await pool.connect();
-        await client.query('BEGIN');
-        transactionStarted = true;
-        const result = await client.query(
-            'SELECT data FROM parkings WHERE id = $1 FOR UPDATE',
-            [req.params.id]
-        );
-        if (result.rows.length === 0) {
-            await client.query('ROLLBACK');
-            transactionStarted = false;
-            return res.status(404).json({ success: false, error: 'Парковка не найдена' });
-        }
-        const parking = result.rows[0].data;
-        if (String(parking.authorId) !== String(req.authUser.id)) {
-            await client.query('ROLLBACK');
-            transactionStarted = false;
-            return res.status(403).json({ success: false, error: 'Редактировать парковку может только её автор' });
-        }
-        const updated = await client.query(
-            `UPDATE parkings
-             SET data = data || $2::jsonb
-             WHERE id = $1
-             RETURNING data`,
-            [req.params.id, JSON.stringify(updates)]
-        );
-        
-// Учитываем частичное редактирование.
-await client.query(
-    `UPDATE users
-     SET data = jsonb_set(
-         COALESCE(data, '{}'::jsonb),
-         '{stats}',
-         COALESCE(data->'stats', '{}'::jsonb)
-         || jsonb_build_object(
-             'parkingsUpdated',
-             COALESCE(
-                 (data #>> '{stats,parkingsUpdated}')::integer,
-                 0
-             ) + 1
-         ),
-         true
-     )
-     WHERE id = $1`,
-    [req.authUser.id]
-);
-
-await recordUserActivity(client, req.authUser.id);
-
-        await client.query('COMMIT');
-        transactionStarted = false;
-        return res.json({
-            success: true,
-            parking: updated.rows[0].data
-        });
-       } catch (error) {
-        if (client && transactionStarted) {
-            try {
-                await client.query('ROLLBACK');
-            } catch (rollbackError) {
-                console.error(
-                    'Ошибка отката частичного редактирования парковки:',
-                    rollbackError
-                );
-            }
-        }
-        console.error(
-            'Ошибка частичного редактирования парковки:',
-            error
-        );
-        return res.status(500).json({
-            success: false,
-            error: 'Не удалось обновить парковку'
-        });
-       } finally {
-        if (client) {
-            client.release();
-        }
-    }
+    return createParkingUpdateSuggestion(
+        req,
+        res,
+        req.params.id,
+        validation.updates
+    );
 });
 // ============================================
 // УДАЛЕНИЕ ПАРКОВКИ В POSTGRESQL
