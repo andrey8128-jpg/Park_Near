@@ -1609,6 +1609,7 @@ app.post(
                     user_id,
                     action,
                     proposed_data,
+                    original_data,
                     status
                  FROM parking_moderation
                  WHERE id = $1
