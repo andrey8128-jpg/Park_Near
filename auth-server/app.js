@@ -1711,12 +1711,17 @@ app.post(
                         .filter(Boolean)
                         .join(', ');
                 }
+                const proposerResult = await client.query(
+                    'SELECT data FROM users WHERE id = $1',
+                    [moderation.user_id]
+                );
+                const proposerData = proposerResult.rows[0]?.data || {};
                 updates.lastUpdatedAt = Date.now();
                 updates.lastUpdatedBy =
-                    req.authUser.nickname ||
-                    req.authUser.firstName ||
-                    req.authUser.username ||
-                    'Модератор';
+                    proposerData.nickname ||
+                    proposerData.firstName ||
+                    proposerData.username ||
+                    'Пользователь';
 
                 await client.query(
                     `UPDATE parkings
