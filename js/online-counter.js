@@ -4,11 +4,26 @@
     const apiUrl = window.PARKNEAR_API_URL;
     const counter = document.getElementById('onlineUsersCounter');
     const countLabel = document.getElementById('onlineUsersCount');
+    const panel = document.getElementById('panel');
     const storageKey = 'parkNearOnlineVisitorId';
     const heartbeatIntervalMs = 20 * 1000;
     let heartbeatInFlight = false;
 
     if (!apiUrl || !counter || !countLabel) return;
+
+    function syncCounterVisibility() {
+        // Счётчик виден только на карте, когда боковая панель закрыта.
+        counter.hidden = Boolean(panel && panel.classList.contains('active'));
+    }
+
+    syncCounterVisibility();
+    if (panel && typeof MutationObserver === 'function') {
+        const panelObserver = new MutationObserver(syncCounterVisibility);
+        panelObserver.observe(panel, {
+            attributes: true,
+            attributeFilter: ['class']
+        });
+    }
 
     function createVisitorId() {
         if (window.crypto && typeof window.crypto.randomUUID === 'function') {

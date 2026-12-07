@@ -2531,3 +2531,7 @@ body.dark-theme .online-users-counter {
         font-size: 11px;
     }
 }
+
+.online-users-counter[hidden] {
+    display: none;
+}
