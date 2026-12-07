@@ -511,6 +511,40 @@ test('moderator cannot approve a change proposal if the parking changed after su
     assert.equal(moderation.rows[0].status, 'pending');
 });
 
+test('moderation queue returns separate before and after data for parking updates', async () => {
+    const moderator = await createUser('moderator', { nickname: 'Модератор' });
+    process.env.PARKNEAR_MODERATOR_USER_ID = moderator.id;
+    const owner = await createUser();
+    const proposer = await createUser();
+    const parking = await createParking(owner.id);
+
+    const submitted = await request(`/api/parkings/${parking.id}/suggestions`, {
+        token: proposer.token,
+        method: 'POST',
+        body: {
+            name: 'Новое название',
+            street: 'Тестовая улица',
+            houseNumber: '10',
+            totalSpots: 10,
+            description: ''
+        }
+    });
+    const proposal = await submitted.json();
+    assert.equal(submitted.status, 202);
+
+    const queueResponse = await request('/api/moderation/queue?limit=50', {
+        token: moderator.token
+    });
+    const queue = await queueResponse.json();
+    assert.equal(queueResponse.status, 200);
+    const item = queue.items.find(entry => entry.id === proposal.moderationId);
+    assert.ok(item);
+    assert.equal(item.action, 'update');
+    assert.equal(item.originalData.name, 'Исходная парковка');
+    assert.equal(item.proposedData.name, 'Новое название');
+    assert.equal(item.currentData.name, 'Исходная парковка');
+});
+
 test('moderator can edit a pending create proposal and server preserves its state', async () => {
     const moderator = await createUser('moderator', { nickname: 'Модератор' });
     process.env.PARKNEAR_MODERATOR_USER_ID = moderator.id;
