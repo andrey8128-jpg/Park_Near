@@ -195,7 +195,7 @@ test('viewport coordinate indexes exist', async () => {
     assert.deepEqual(result.rows.map(row => row.indexname).sort(),
         ['idx_parkings_latitude', 'idx_parkings_longitude']);
 });
-test('PUT updates parking data for its owner and persists the transaction', async () => {
+test('PUT creates a moderation proposal and leaves published parking unchanged', async () => {
     const user = await createUser('user', { nickname: 'Автор' });
     const parking = await createParking(user.id);
 
@@ -212,26 +212,36 @@ test('PUT updates parking data for its owner and persists the transaction', asyn
     });
     const result = await response.json();
 
-    assert.equal(response.status, 200);
+    assert.equal(response.status, 202);
     assert.equal(result.success, true);
-    assert.equal(result.parking.name, 'Обновлённая парковка');
-    assert.equal(result.parking.totalSpots, 20);
-    assert.equal(result.parking.authorId, user.id);
+    assert.equal(result.status, 'pending');
 
     const stored = await pool.query(
         'SELECT data FROM parkings WHERE id = $1',
         [parking.id]
     );
-    assert.equal(stored.rows[0].data.street, 'Новая улица');
+    assert.equal(stored.rows[0].data.name, 'Исходная парковка');
+    assert.equal(stored.rows[0].data.street, 'Тестовая улица');
+
+    const moderation = await pool.query(
+        `SELECT action, proposed_data, original_data, status
+         FROM parking_moderation
+         WHERE id = $1`,
+        [result.moderationId]
+    );
+    assert.equal(moderation.rows[0].action, 'update');
+    assert.equal(moderation.rows[0].status, 'pending');
+    assert.equal(moderation.rows[0].proposed_data.street, 'Новая улица');
+    assert.equal(moderation.rows[0].original_data.street, 'Тестовая улица');
 
     const userRow = await pool.query(
         'SELECT data FROM users WHERE id = $1',
         [user.id]
     );
-    assert.equal(userRow.rows[0].data.stats.parkingsUpdated, 1);
+    assert.equal(userRow.rows[0].data.stats?.parkingsUpdated || 0, 0);
 });
 
-test('PUT rejects non-owner edits without changing parking data', async () => {
+test('PUT allows another registered user to suggest changes without publishing them', async () => {
     const owner = await createUser();
     const other = await createUser();
     const parking = await createParking(owner.id);
@@ -240,7 +250,7 @@ test('PUT rejects non-owner edits without changing parking data', async () => {
         token: other.token,
         method: 'PUT',
         body: {
-            name: 'Чужое изменение',
+            name: 'Предложенное название',
             street: 'Улица',
             houseNumber: '1',
             totalSpots: 10,
@@ -248,12 +258,18 @@ test('PUT rejects non-owner edits without changing parking data', async () => {
         }
     });
 
-    assert.equal(response.status, 403);
+    assert.equal(response.status, 202);
     const stored = await pool.query(
         'SELECT data FROM parkings WHERE id = $1',
         [parking.id]
     );
     assert.equal(stored.rows[0].data.name, 'Исходная парковка');
+    const moderation = await pool.query(
+        `SELECT user_id, action FROM parking_moderation WHERE parking_id = $1 AND status = 'pending'`,
+        [parking.id]
+    );
+    assert.equal(moderation.rows[0].user_id, other.id);
+    assert.equal(moderation.rows[0].action, 'update');
 });
 
 test('PUT cannot reduce capacity below current occupied spots', async () => {
@@ -290,7 +306,7 @@ test('PUT cannot reduce capacity below current occupied spots', async () => {
     assert.equal(response.status, 409);
 });
 
-test('PATCH updates metadata but ignores client-supplied audit fields', async () => {
+test('PATCH queues metadata changes and ignores client-supplied audit fields', async () => {
     const user = await createUser('user', { nickname: 'Настоящий автор' });
     const parking = await createParking(user.id);
 
@@ -305,17 +321,23 @@ test('PATCH updates metadata but ignores client-supplied audit fields', async ()
     });
     const result = await response.json();
 
-    assert.equal(response.status, 200);
+    assert.equal(response.status, 202);
     assert.equal(result.success, true);
-    assert.equal(result.parking.city, 'Потсдам');
-    assert.equal(result.parking.lastUpdatedBy, 'Настоящий автор');
-    assert.ok(result.parking.lastUpdatedAt > 1);
+    assert.equal(result.status, 'pending');
 
     const stored = await pool.query(
         'SELECT data FROM parkings WHERE id = $1',
         [parking.id]
     );
-    assert.equal(stored.rows[0].data.city, 'Потсдам');
+    assert.equal(stored.rows[0].data.city, 'Берлин');
+
+    const moderation = await pool.query(
+        'SELECT proposed_data FROM parking_moderation WHERE id = $1',
+        [result.moderationId]
+    );
+    assert.equal(moderation.rows[0].proposed_data.city, 'Потсдам');
+    assert.equal(moderation.rows[0].proposed_data.lastUpdatedAt, undefined);
+    assert.equal(moderation.rows[0].proposed_data.lastUpdatedBy, undefined);
 });
 
 test('PATCH rejects geometry changes without the full polygon and center', async () => {
@@ -331,7 +353,7 @@ test('PATCH rejects geometry changes without the full polygon and center', async
     assert.equal(response.status, 400);
 });
 
-test('PATCH rejects non-owner edits and preserves stored metadata', async () => {
+test('PATCH allows registered users to suggest metadata changes without publishing them', async () => {
     const owner = await createUser();
     const other = await createUser();
     const parking = await createParking(owner.id);
@@ -342,12 +364,17 @@ test('PATCH rejects non-owner edits and preserves stored metadata', async () => 
         body: { city: 'Гамбург' }
     });
 
-    assert.equal(response.status, 403);
+    assert.equal(response.status, 202);
     const stored = await pool.query(
         'SELECT data FROM parkings WHERE id = $1',
         [parking.id]
     );
     assert.equal(stored.rows[0].data.city, 'Берлин');
+    const moderation = await pool.query(
+        'SELECT proposed_data FROM parking_moderation WHERE parking_id = $1 AND status = $2',
+        [parking.id, 'pending']
+    );
+    assert.equal(moderation.rows[0].proposed_data.city, 'Гамбург');
 });
 
 test('parking edit endpoints reject missing authentication', async () => {
@@ -356,6 +383,166 @@ test('parking edit endpoints reject missing authentication', async () => {
         body: { city: 'Берлин' }
     });
     assert.equal(response.status, 401);
+});
+
+test('registered user can submit a parking change proposal and moderator approval publishes it', async () => {
+    const moderator = await createUser('moderator', { nickname: 'Модератор' });
+    process.env.PARKNEAR_MODERATOR_USER_ID = moderator.id;
+    const owner = await createUser('user');
+    const submitter = await createUser('user');
+    const parking = await createParking(owner.id);
+    const proposalResponse = await request(`/api/parkings/${parking.id}/suggestions`, {
+        token: submitter.token,
+        method: 'POST',
+        body: {
+            name: 'Исправленное название',
+            street: 'Новая улица',
+            houseNumber: '15',
+            totalSpots: 12,
+            description: 'Уточнённое описание'
+        }
+    });
+    const proposal = await proposalResponse.json();
+    assert.equal(proposalResponse.status, 202);
+    assert.equal(proposal.success, true);
+
+    const beforeApproval = await pool.query(
+        'SELECT data FROM parkings WHERE id = $1',
+        [parking.id]
+    );
+    assert.equal(beforeApproval.rows[0].data.name, 'Исходная парковка');
+
+    const approvalResponse = await request(
+        `/api/moderation/${proposal.moderationId}/approve`,
+        { token: moderator.token, method: 'POST', body: {} }
+    );
+    const approval = await approvalResponse.json();
+    assert.equal(approvalResponse.status, 200);
+    assert.equal(approval.success, true);
+    assert.equal(approval.parkingId, parking.id);
+
+    const stored = await pool.query(
+        'SELECT data FROM parkings WHERE id = $1',
+        [parking.id]
+    );
+    assert.equal(stored.rows[0].data.name, 'Исправленное название');
+    assert.equal(stored.rows[0].data.street, 'Новая улица');
+    assert.equal(stored.rows[0].data.totalSpots, 12);
+    assert.equal(stored.rows[0].data.authorId, owner.id);
+
+    const moderation = await pool.query(
+        'SELECT status FROM parking_moderation WHERE id = $1',
+        [proposal.moderationId]
+    );
+    assert.equal(moderation.rows[0].status, 'approved');
+
+    const userRow = await pool.query(
+        'SELECT data FROM users WHERE id = $1',
+        [submitter.id]
+    );
+    assert.equal(userRow.rows[0].data.stats.parkingsUpdated, 1);
+});
+
+test('only one pending change proposal is allowed per parking', async () => {
+    const owner = await createUser();
+    const proposer = await createUser();
+    const parking = await createParking(owner.id);
+    const body = {
+        name: 'Новое название',
+        street: 'Улица',
+        houseNumber: '1',
+        totalSpots: 10,
+        description: ''
+    };
+
+    const first = await request(`/api/parkings/${parking.id}/suggestions`, {
+        token: proposer.token, method: 'POST', body
+    });
+    const second = await request(`/api/parkings/${parking.id}/suggestions`, {
+        token: proposer.token, method: 'POST',
+        body: { ...body, name: 'Ещё одно название' }
+    });
+    assert.equal(first.status, 202);
+    assert.equal(second.status, 409);
+});
+
+test('moderator cannot approve a change proposal if the parking changed after submission', async () => {
+    const moderator = await createUser('moderator', { nickname: 'Модератор' });
+    process.env.PARKNEAR_MODERATOR_USER_ID = moderator.id;
+    const owner = await createUser();
+    const proposer = await createUser();
+    const parking = await createParking(owner.id);
+    const proposalResponse = await request(`/api/parkings/${parking.id}/suggestions`, {
+        token: proposer.token,
+        method: 'POST',
+        body: {
+            name: 'Устаревшее предложение',
+            street: 'Тестовая улица',
+            houseNumber: '10',
+            totalSpots: 10,
+            description: ''
+        }
+    });
+    const proposal = await proposalResponse.json();
+    assert.equal(proposalResponse.status, 202);
+
+    await pool.query(
+        'UPDATE parkings SET data = data || $2::jsonb WHERE id = $1',
+        [parking.id, JSON.stringify({ name: 'Изменено отдельно' })]
+    );
+
+    const response = await request(
+        `/api/moderation/${proposal.moderationId}/approve`,
+        { token: moderator.token, method: 'POST', body: {} }
+    );
+    const result = await response.json();
+    assert.equal(response.status, 409);
+    assert.match(result.error, /изменились после отправки предложения/i);
+
+    const stored = await pool.query(
+        'SELECT data FROM parkings WHERE id = $1',
+        [parking.id]
+    );
+    assert.equal(stored.rows[0].data.name, 'Изменено отдельно');
+    const moderation = await pool.query(
+        'SELECT status FROM parking_moderation WHERE id = $1',
+        [proposal.moderationId]
+    );
+    assert.equal(moderation.rows[0].status, 'pending');
+});
+
+test('moderation queue returns separate before and after data for parking updates', async () => {
+    const moderator = await createUser('moderator', { nickname: 'Модератор' });
+    process.env.PARKNEAR_MODERATOR_USER_ID = moderator.id;
+    const owner = await createUser();
+    const proposer = await createUser();
+    const parking = await createParking(owner.id);
+
+    const submitted = await request(`/api/parkings/${parking.id}/suggestions`, {
+        token: proposer.token,
+        method: 'POST',
+        body: {
+            name: 'Новое название',
+            street: 'Тестовая улица',
+            houseNumber: '10',
+            totalSpots: 10,
+            description: ''
+        }
+    });
+    const proposal = await submitted.json();
+    assert.equal(submitted.status, 202);
+
+    const queueResponse = await request('/api/moderation/queue?limit=50', {
+        token: moderator.token
+    });
+    const queue = await queueResponse.json();
+    assert.equal(queueResponse.status, 200);
+    const item = queue.items.find(entry => entry.id === proposal.moderationId);
+    assert.ok(item);
+    assert.equal(item.action, 'update');
+    assert.equal(item.originalData.name, 'Исходная парковка');
+    assert.equal(item.proposedData.name, 'Новое название');
+    assert.equal(item.currentData.name, 'Исходная парковка');
 });
 
 test('moderator can edit a pending create proposal and server preserves its state', async () => {

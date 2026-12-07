@@ -470,7 +470,7 @@ ${canModerate ? `
              </span>
             <span class="pn-profile-row-content">
                 <strong>Модерация парковок</strong>
-                <small>Проверка новых заявок пользователей</small>
+                <small>Новые парковки и предложения изменений</small>
             </span>
             <span id="moderationQueueCount" class="pn-moderation-count" hidden></span>
             <span class="pn-profile-row-arrow">›</span>
@@ -478,8 +478,19 @@ ${canModerate ? `
     </section>
 
     <div id="profileSectionModerationContent" class="pn-profile-expand">
-        <div id="moderationListContainer" class="pn-profile-loading">
-            Нажмите, чтобы загрузить заявки
+        <div class="pn-moderation-tabs" role="tablist" aria-label="Тип заявок">
+            <button type="button" class="pn-moderation-tab is-active" data-moderation-tab="create" role="tab" aria-selected="true">
+                Новые <span id="moderationCreateQueueCount">0</span>
+            </button>
+            <button type="button" class="pn-moderation-tab" data-moderation-tab="update" role="tab" aria-selected="false">
+                Изменения <span id="moderationUpdateQueueCount">0</span>
+            </button>
+        </div>
+        <div id="moderationCreateListContainer" class="pn-profile-loading" data-moderation-list="create">
+            Нажмите, чтобы загрузить новые заявки
+        </div>
+        <div id="moderationUpdateListContainer" class="pn-profile-loading" data-moderation-list="update" hidden>
+            Предложений изменений пока нет
         </div>
     </div>
 ` : ''}
@@ -696,43 +707,138 @@ function renderHistoryEntry(entry) {
 let moderationQueueLoadSequence = 0;
 const moderationRequestsInFlight = new Set();
 
+function switchModerationTab(action) {
+    const selected = action === 'update' ? 'update' : 'create';
+    document.querySelectorAll('[data-moderation-tab]').forEach(button => {
+        const active = button.dataset.moderationTab === selected;
+        button.classList.toggle('is-active', active);
+        button.setAttribute('aria-selected', active ? 'true' : 'false');
+    });
+    const createContainer = document.getElementById('moderationCreateListContainer');
+    const updateContainer = document.getElementById('moderationUpdateListContainer');
+    if (createContainer) createContainer.hidden = selected !== 'create';
+    if (updateContainer) updateContainer.hidden = selected !== 'update';
+}
+
+function renderModerationQueueCard(item) {
+    const isUpdate = item.action === 'update';
+    const proposed = item.proposedData || {};
+    const original = item.originalData || {};
+    const current = item.currentData || {};
+    const before = { ...current, ...original };
+    const after = { ...before, ...proposed };
+    const address = [
+        after.city,
+        after.street,
+        after.houseNumber
+    ].filter(Boolean).join(', ');
+    const safeId = escapeHtml(item.id);
+    const safeName = escapeHtml(
+        after.name || (isUpdate ? 'Изменение парковки' : 'Новая парковка')
+    );
+    const safeAddress = escapeHtml(address || after.address || 'Адрес не указан');
+    const safeAuthor = escapeHtml(
+        item.author?.firstName || item.author?.username || 'Пользователь'
+    );
+    const fieldLabels = {
+        name: 'Название',
+        city: 'Город',
+        region: 'Регион',
+        street: 'Улица',
+        houseNumber: 'Дом',
+        totalSpots: 'Количество мест',
+        description: 'Описание',
+        lat: 'Широта',
+        lng: 'Долгота',
+        coordinates: 'Контур парковки',
+        layoutType: 'Тип размещения'
+    };
+    const formatValue = value => {
+        if (value == null || value === '') return 'Не указано';
+        if (Array.isArray(value)) return `Контур: ${value.length} точек`;
+        if (typeof value === 'object') return JSON.stringify(value);
+        return String(value);
+    };
+    const changes = isUpdate
+        ? Object.keys(proposed).map(key => `
+            <div class="pn-moderation-change">
+                <span>${escapeHtml(fieldLabels[key] || key)}</span>
+                <div>
+                    <del>${escapeHtml(formatValue(before[key]))}</del>
+                    <strong>${escapeHtml(formatValue(proposed[key]))}</strong>
+                </div>
+            </div>
+        `).join('')
+        : '';
+
+    return `
+        <article class="pn-moderation-card" data-moderation-card="${safeId}" data-moderation-type="${isUpdate ? 'update' : 'create'}">
+            <div class="pn-moderation-card-main">
+                <div class="pn-moderation-card-header">
+                    <div class="pn-moderation-card-title">${safeName}</div>
+                    <span class="pn-moderation-card-status">${isUpdate ? 'Предложение изменений' : 'Новая заявка'}</span>
+                </div>
+                <div class="pn-moderation-card-address">
+                    <span class="pn-moderation-card-icon">⌖</span>
+                    <span class="pn-moderation-card-value">${safeAddress}</span>
+                </div>
+                <div class="pn-moderation-card-meta">
+                    <span><b>P</b> ${Number(after.totalSpots) || 0} мест</span>
+                    <span><b>●</b> ${safeAuthor}</span>
+                </div>
+                ${isUpdate ? `<div class="pn-moderation-changes">${changes}</div>` : ''}
+            </div>
+            <div class="pn-moderation-card-actions">
+                <button type="button" class="pn-moderation-action"
+                    data-moderation-id="${safeId}" data-moderation-action="view">Посмотреть</button>
+                ${isUpdate ? '' : `<button type="button" class="pn-moderation-action"
+                    data-moderation-id="${safeId}" data-moderation-action="edit">Исправить</button>`}
+                <button type="button" class="pn-moderation-action pn-moderation-action-approve"
+                    data-moderation-id="${safeId}" data-moderation-action="approve">Одобрить</button>
+                <button type="button" class="pn-moderation-action pn-moderation-action-reject"
+                    data-moderation-id="${safeId}" data-moderation-action="reject">Отклонить</button>
+            </div>
+        </article>
+    `;
+}
+
 async function loadModerationQueue(options = {}) {
-    const container = document.getElementById('moderationListContainer');
-    if (!container) return;
+    const createContainer = document.getElementById('moderationCreateListContainer');
+    const updateContainer = document.getElementById('moderationUpdateListContainer');
+    if (!createContainer || !updateContainer) return;
 
     const requestSequence = ++moderationQueueLoadSequence;
     const silent = options.silent === true;
     const token = localStorage.getItem('parkNearSessionToken');
 
     if (!token || window.isOfflineSession) {
-        container.textContent = 'Для модерации необходимо войти в аккаунт онлайн.';
+        createContainer.textContent = 'Для модерации необходимо войти в аккаунт онлайн.';
+        updateContainer.textContent = 'Для модерации необходимо войти в аккаунт онлайн.';
         return;
     }
 
-    // При фоновой синхронизации не убираем текущие карточки.
-    if (!silent && !container.querySelector('.pn-moderation-card')) {
-        container.textContent = 'Загрузка заявок...';
+    const hasCards = createContainer.querySelector('.pn-moderation-card') ||
+        updateContainer.querySelector('.pn-moderation-card');
+    if (!silent && !hasCards) {
+        createContainer.textContent = 'Загрузка новых заявок...';
+        updateContainer.textContent = 'Загрузка предложений изменений...';
     }
 
     try {
         const response = await fetch(
-            `${window.PARKNEAR_API_URL}/api/moderation/queue?limit=50`,
+            `${window.PARKNEAR_API_URL}/api/moderation/queue?limit=100`,
             {
                 method: 'GET',
-                headers: {
-                    'Authorization': `Bearer ${token}`
-                },
+                headers: { 'Authorization': `Bearer ${token}` },
                 cache: 'no-store'
             }
         );
         const result = await response.json();
-
-        // Более новый запрос уже начался. Не даём старому ответу
-        // перезаписать актуальное состояние интерфейса.
         if (requestSequence !== moderationQueueLoadSequence) return;
 
         if (response.status === 403) {
-            container.textContent = 'У вашего аккаунта нет прав модератора.';
+            createContainer.textContent = 'У вашего аккаунта нет прав модератора.';
+            updateContainer.textContent = 'У вашего аккаунта нет прав модератора.';
             return;
         }
         if (!response.ok || !result.success) {
@@ -740,103 +846,78 @@ async function loadModerationQueue(options = {}) {
         }
 
         const items = Array.isArray(result.items) ? result.items : [];
+        const createItems = items.filter(item => item.action === 'create');
+        const updateItems = items.filter(item => item.action === 'update');
+
         const countBadge = document.getElementById('moderationQueueCount');
+        const createCount = document.getElementById('moderationCreateQueueCount');
+        const updateCount = document.getElementById('moderationUpdateQueueCount');
         if (countBadge) {
             countBadge.textContent = items.length > 99 ? '99+' : String(items.length);
             countBadge.hidden = items.length === 0;
         }
+        if (createCount) createCount.textContent = String(createItems.length);
+        if (updateCount) updateCount.textContent = String(updateItems.length);
 
-        if (!items.length) {
-            container.textContent = 'Новых заявок на модерацию нет.';
-            return;
-        }
+        createContainer.innerHTML = createItems.length
+            ? createItems.map(renderModerationQueueCard).join('')
+            : 'Новых парковок на модерацию нет.';
+        updateContainer.innerHTML = updateItems.length
+            ? updateItems.map(renderModerationQueueCard).join('')
+            : 'Предложений изменений пока нет.';
 
-        container.innerHTML = items.map(item => {
-            const data = item.proposedData || {};
-            const address = [
-                data.city,
-                data.street,
-                data.houseNumber
-            ].filter(Boolean).join(', ');
-            const safeId = escapeHtml(item.id);
-            const safeName = escapeHtml(data.name || 'Новая парковка');
-            const safeAddress = escapeHtml(
-                address || data.address || 'Адрес не указан'
-            );
-            const safeAuthor = escapeHtml(
-                item.author?.firstName || item.author?.username || 'Пользователь'
-            );
+        document.querySelectorAll('[data-moderation-tab]').forEach(button => {
+            button.onclick = () => switchModerationTab(button.dataset.moderationTab);
+        });
 
-            return `
-                <article class="pn-moderation-card" data-moderation-card="${safeId}">
-                    <div class="pn-moderation-card-main">
-                        <div class="pn-moderation-card-header">
-                            <div class="pn-moderation-card-title">${safeName}</div>
-                            <span class="pn-moderation-card-status">Новая заявка</span>
-                        </div>
-                        <div class="pn-moderation-card-address">
-                            <span class="pn-moderation-card-icon">⌖</span>
-                            <span class="pn-moderation-card-value">${safeAddress}</span>
-                        </div>
-                        <div class="pn-moderation-card-meta">
-                            <span><b>P</b> ${Number(data.totalSpots) || 0} мест</span>
-                            <span><b>●</b> ${safeAuthor}</span>
-                        </div>
-                    </div>
-                    <div class="pn-moderation-card-actions">
-                        <button type="button" class="pn-moderation-action"
-                            data-moderation-id="${safeId}" data-moderation-action="view">Посмотреть</button>
-                        <button type="button" class="pn-moderation-action"
-                            data-moderation-id="${safeId}" data-moderation-action="edit">Исправить</button>
-                        <button type="button" class="pn-moderation-action pn-moderation-action-approve"
-                            data-moderation-id="${safeId}" data-moderation-action="approve">Одобрить</button>
-                        <button type="button" class="pn-moderation-action pn-moderation-action-reject"
-                            data-moderation-id="${safeId}" data-moderation-action="reject">Отклонить</button>
-                    </div>
-                </article>
-            `;
-        }).join('');
+        [createContainer, updateContainer].forEach(container => {
+            container.querySelectorAll('[data-moderation-action]').forEach(button => {
+                button.addEventListener('click', () => {
+                    const id = button.dataset.moderationId;
+                    const action = button.dataset.moderationAction;
+                    if (!id) return;
+                    const item = items.find(entry => String(entry.id) === String(id));
+                    if (!item) return;
 
-        container.querySelectorAll('[data-moderation-action]').forEach(button => {
-            button.addEventListener('click', () => {
-                const id = button.dataset.moderationId;
-                const action = button.dataset.moderationAction;
-                if (!id) return;
-
-                const item = items.find(entry => String(entry.id) === String(id));
-                if (!item) return;
-
-                if (action === 'view') {
-                    viewModerationRequest(item);
-                    return;
-                }
-                if (action === 'edit') {
-                    editModerationRequest(item);
-                    return;
-                }
-                if (['approve', 'reject'].includes(action)) {
-                    moderateParkingRequest(id, action, button);
-                }
+                    if (action === 'view') {
+                        const viewItem = item.action === 'update'
+                            ? {
+                                ...item,
+                                proposedData: {
+                                    ...(item.currentData || {}),
+                                    ...(item.proposedData || {})
+                                }
+                            }
+                            : item;
+                        viewModerationRequest(viewItem);
+                        return;
+                    }
+                    if (action === 'edit' && item.action === 'create') {
+                        editModerationRequest(item);
+                        return;
+                    }
+                    if (['approve', 'reject'].includes(action)) {
+                        moderateParkingRequest(id, action, button);
+                    }
+                });
             });
         });
 
-        // Если очередь была синхронизирована во время обработки,
-        // блокируем действия для уже отправленных заявок.
         moderationRequestsInFlight.forEach(id => {
-            const card = Array.from(
-                container.querySelectorAll('[data-moderation-card]')
-            ).find(element => element.dataset.moderationCard === String(id));
-            if (card) {
-                card.querySelectorAll('button').forEach(button => {
-                    button.disabled = true;
-                });
-            }
+            document.querySelectorAll('[data-moderation-card]').forEach(card => {
+                if (card.dataset.moderationCard === String(id)) {
+                    card.querySelectorAll('button').forEach(button => {
+                        button.disabled = true;
+                    });
+                }
+            });
         });
     } catch (error) {
         if (requestSequence !== moderationQueueLoadSequence) return;
         console.error('Ошибка очереди модерации:', error);
-        if (!silent || !container.querySelector('.pn-moderation-card')) {
-            container.textContent = error.message || 'Не удалось загрузить заявки.';
+        if (!silent || !hasCards) {
+            createContainer.textContent = error.message || 'Не удалось загрузить новые заявки.';
+            updateContainer.textContent = error.message || 'Не удалось загрузить предложения изменений.';
         }
     }
 }
@@ -1578,9 +1659,17 @@ async function moderateParkingRequest(moderationId, action, sourceButton = null)
         return;
     }
 
+    const card = sourceButton?.closest('[data-moderation-card]') ||
+        Array.from(document.querySelectorAll('[data-moderation-card]'))
+            .find(element => element.dataset.moderationCard === id);
+    const isUpdate = card?.dataset.moderationType === 'update';
     let comment = '';
     if (action === 'reject') {
-        comment = prompt('Укажи причину отклонения парковки:')?.trim() || '';
+        comment = prompt(
+            isUpdate
+                ? 'Укажи причину отклонения предложения изменений:'
+                : 'Укажи причину отклонения парковки:'
+        )?.trim() || '';
         if (!comment) {
             alert('Для отклонения необходимо указать причину.');
             return;
@@ -1588,22 +1677,15 @@ async function moderateParkingRequest(moderationId, action, sourceButton = null)
     }
 
     const actionText = action === 'approve' ? 'одобрить' : 'отклонить';
-    if (!confirm(`Вы действительно хотите ${actionText} эту заявку?`)) {
+    const requestText = isUpdate ? 'предложение изменений' : 'заявку на парковку';
+    if (!confirm(`Вы действительно хотите ${actionText} ${requestText}?`)) {
         return;
     }
 
-    const card = sourceButton?.closest('[data-moderation-card]') ||
-        Array.from(document.querySelectorAll('[data-moderation-card]'))
-            .find(element => element.dataset.moderationCard === id);
-    const cardButtons = card
-        ? Array.from(card.querySelectorAll('button'))
-        : [];
+    const cardButtons = card ? Array.from(card.querySelectorAll('button')) : [];
     const previousButtonText = sourceButton?.textContent || '';
-
     moderationRequestsInFlight.add(id);
-    cardButtons.forEach(button => {
-        button.disabled = true;
-    });
+    cardButtons.forEach(button => { button.disabled = true; });
     if (sourceButton) {
         sourceButton.textContent = 'Обработка...';
         sourceButton.setAttribute('aria-busy', 'true');
@@ -1626,24 +1708,8 @@ async function moderateParkingRequest(moderationId, action, sourceButton = null)
             throw new Error(result.error || 'Не удалось обработать заявку');
         }
 
-        // Убираем только успешно обработанную карточку. Остальные заявки
-        // остаются на экране и доступны для следующего действия.
         card?.remove();
-
-        const container = document.getElementById('moderationListContainer');
-        const countBadge = document.getElementById('moderationQueueCount');
-        if (container && countBadge) {
-            const remaining = container.querySelectorAll('.pn-moderation-card').length;
-            countBadge.textContent = remaining > 99 ? '99+' : String(remaining);
-            countBadge.hidden = remaining === 0;
-            if (remaining === 0) {
-                container.textContent = 'Новых заявок на модерацию нет.';
-            }
-        }
-
         console.info(result.message || 'Заявка обработана.');
-
-        // Сверяем локальный список с сервером в фоне. Интерфейс не блокируем.
         void loadModerationQueue({ silent: true });
     } catch (error) {
         console.error('Ошибка обработки заявки:', error);
@@ -1654,9 +1720,7 @@ async function moderateParkingRequest(moderationId, action, sourceButton = null)
             ...cardButtons,
             ...(currentCard ? currentCard.querySelectorAll('button') : [])
         ]);
-        buttonsToRestore.forEach(button => {
-            button.disabled = false;
-        });
+        buttonsToRestore.forEach(button => { button.disabled = false; });
         if (sourceButton) {
             sourceButton.textContent = previousButtonText;
             sourceButton.removeAttribute('aria-busy');
