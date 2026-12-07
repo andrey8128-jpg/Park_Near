@@ -1,3 +1,88 @@
+/* Разделение очереди модерации на создание и изменения */
+.pn-moderation-tabs {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 8px;
+    margin: 4px 0 12px;
+}
+.pn-moderation-tab {
+    min-width: 0;
+    min-height: 42px;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 8px;
+    padding: 8px 10px;
+    border: 1px solid var(--border-color);
+    border-radius: 12px;
+    background: var(--bg-secondary);
+    color: var(--text-secondary);
+    font: inherit;
+    font-size: 13px;
+    font-weight: 650;
+    cursor: pointer;
+}
+.pn-moderation-tab span {
+    min-width: 22px;
+    padding: 2px 6px;
+    border-radius: 999px;
+    background: rgba(57, 132, 190, 0.2);
+    color: #9bd0f5;
+    font-size: 11px;
+    font-variant-numeric: tabular-nums;
+}
+.pn-moderation-tab.is-active {
+    border-color: var(--brand);
+    background: rgba(57, 132, 190, 0.14);
+    color: var(--text-primary);
+}
+#moderationCreateListContainer[hidden],
+#moderationUpdateListContainer[hidden] {
+    display: none !important;
+}
+.pn-moderation-changes {
+    display: grid;
+    gap: 7px;
+    margin-top: 12px;
+    padding-top: 10px;
+    border-top: 1px solid var(--border-color);
+}
+.pn-moderation-change {
+    display: grid;
+    grid-template-columns: minmax(82px, .7fr) minmax(0, 1.3fr);
+    align-items: start;
+    gap: 8px;
+    font-size: 12px;
+    line-height: 1.35;
+}
+.pn-moderation-change > span {
+    color: var(--text-secondary);
+    font-weight: 600;
+}
+.pn-moderation-change > div {
+    min-width: 0;
+    display: grid;
+    gap: 3px;
+    overflow-wrap: anywhere;
+}
+.pn-moderation-change del {
+    color: var(--text-secondary);
+    opacity: .75;
+}
+.pn-moderation-change strong {
+    color: var(--text-primary);
+    font-weight: 700;
+}
+@media (max-width: 360px) {
+    .pn-moderation-tab {
+        gap: 5px;
+        padding: 7px 5px;
+        font-size: 12px;
+    }
+    .pn-moderation-change {
+        grid-template-columns: 72px minmax(0, 1fr);
+    }
+}
 /* =========================================================
    PARK NEAR — PROFILE
    Dark Titanium Glass × Arctic Blue
