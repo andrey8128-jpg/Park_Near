@@ -882,10 +882,16 @@ app.post(
                     ON CONFLICT (visitor_id) DO UPDATE
                     SET last_seen_at = NOW()
                     RETURNING visitor_id
+                ),
+                active_visitors AS (
+                    SELECT visitor_id
+                    FROM online_visitors
+                    WHERE last_seen_at > NOW() - INTERVAL '60 seconds'
+                    UNION
+                    SELECT visitor_id FROM heartbeat
                 )
                 SELECT COUNT(*)::int AS count
-                FROM online_visitors
-                WHERE last_seen_at > NOW() - INTERVAL '60 seconds'`,
+                FROM active_visitors`,
                 [visitorId.toLowerCase()]
             );
             return res.json({ success: true, count: result.rows[0].count });
