@@ -4489,6 +4489,7 @@ async function createParkingUpdateSuggestion(req, res, parkingId, updates) {
             success: true,
             status: 'pending',
             moderationId,
+            parking,
             message: 'Предложение отправлено на модерацию'
         });
     } catch (error) {
