@@ -176,12 +176,22 @@
         ).sort((a, b) => b.length - a.length);
 
         const minDot = Math.cos(5 * Math.PI / 180);
+        const minPrimaryAlignment = Math.cos(45 * Math.PI / 180);
+        const primaryAxis = candidates[0];
         for (const edge of edges) {
             // Ось не имеет направления: противоположные векторы равнозначны.
             const axis = edge.ux < 0 ||
                 (Math.abs(edge.ux) < 1e-9 && edge.uy < 0)
                 ? { ...edge, ux: -edge.ux, uy: -edge.uy }
                 : edge;
+            // Не разрешаем алгоритму поворачивать парковку на 90° только
+            // ради искусственного увеличения числа мест. Стороны, которые
+            // сильно расходятся с основной осью контура, не подходят.
+            const primaryAlignment = Math.abs(
+                primaryAxis.ux * axis.ux + primaryAxis.uy * axis.uy
+            );
+            if (primaryAlignment < minPrimaryAlignment) continue;
+
             const duplicate = candidates.some(candidate =>
                 Math.abs(candidate.ux * axis.ux +
                     candidate.uy * axis.uy) >= minDot
@@ -220,7 +230,8 @@
         // находиться снаружи полигона. Это важно для Г-образных и сужающихся
         // зон, где общий габарит позволяет два ряда, но внутренний проезд
         // не помещается по всей длине.
-        if (first + config.stallDepth <= maxAcross + EPSILON) {
+        if (rows.length === 0 &&
+            first + config.stallDepth <= maxAcross + EPSILON) {
             rows.push({ position: first, aisleStart: null });
         }
         return rows;
