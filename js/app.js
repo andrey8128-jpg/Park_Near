@@ -2168,6 +2168,21 @@ function editFromCenter() {
     closeCenterSheet();
     openOccupancyPanel(parkingId);
 }
+
+function returnToParkingCard() {
+    const parkingId = currentParkingId;
+    const parkingData = currentParkingData;
+    const panel = document.getElementById('panel');
+
+    if (!parkingId || !parkingData || typeof window.openCenterSheet !== 'function') {
+        showMap();
+        return;
+    }
+
+    if (panel) panel.classList.remove('active');
+    window.openCenterSheet(parkingId, parkingData);
+}
+
     // ===================== РЕДАКТИРОВАНИЕ ПАРКОВКИ =====================
 async function openOccupancyPanel(parkingId) {
     if (!parkingId) return;
@@ -2219,30 +2234,14 @@ async function openOccupancyPanel(parkingId) {
                 console.warn('Не удалось учесть просмотр:', error)
             );
         }
-               // Загружаем профиль автомобиля из PostgreSQL
-        // и проверяем избранное через PostgreSQL API.
-        const profilePromise = currentUser
-            ? requestUserProfile('GET')
-            : Promise.resolve({});
-        const favoritePromise = currentUser
-            ? isFavorite(parkingId)
-            : Promise.resolve(false);
-        const [profile, favoriteResult] = await Promise.all([
-            profilePromise,
-            favoritePromise
-        ]);
-        if (currentUser) {
-            currentUser.car = profile.car || {};
-        }
-        const favoriteStatus = Boolean(favoriteResult);
-        renderEditPanel(data, favoriteStatus, content);
+               renderEditPanel(data, content);
     } catch (error) {
         console.error('Ошибка загрузки парковки:', error);
         content.innerHTML =
             `<div class="empty-state"><p>${escapeHtml(error.message || 'Не удалось загрузить парковку')}</p></div>`;
     }
 }
-function renderEditPanel(data, isFavorite, content) {
+function renderEditPanel(data, content) {
     if (!content) content = document.getElementById('panelContent');
     if (!content) {
         console.error('Не найден контейнер panelContent');
@@ -2299,6 +2298,15 @@ if (hasOccupancy) {
     const address = [street, house].filter(Boolean).join(', ');
     content.innerHTML = `
         <div class="pn-manage">
+            <button
+                type="button"
+                class="pn-manage-back"
+                onclick="returnToParkingCard()"
+                aria-label="Вернуться к карточке парковки"
+            >
+                ${window.pnIcon('arrowLeft', {size:18})}
+                <span>Назад к парковке</span>
+            </button>
             <div class="pn-manage-heading">
                 <div class="pn-manage-heading-icon">
                   ${window.pnIcon('parking', {size:24})}
@@ -2360,16 +2368,6 @@ if (hasOccupancy) {
                 ` : `
                     <p class="pn-manage-info">Редактировать основные данные может только автор парковки.</p>
                 `}
-            </div>
-            <div class="pn-manage-section">
-                <div class="pn-manage-section-title">
-                    <span>${window.pnIcon('star', {size:18})}</span>
-                    <div><strong>Избранное</strong><small>Сохрани парковку для быстрого доступа</small></div>
-                </div>
-                <button type="button" class="pn-manage-favorite" onclick="toggleFavorite('${safeVal(parkingId)}')">
-                    ${window.pnIcon('heart', {size:18})}
-                    ${isFavorite ? 'Убрать из избранного' : 'Добавить в избранное'}
-                </button>
             </div>
         </div>
     `;
@@ -2654,8 +2652,8 @@ async function saveParkingDetails() {
         if (typeof refreshParkingClusters === 'function') {
             refreshParkingClusters();
         }
-        showMap();
         showToast('Парковка обновлена', 2000);
+        returnToParkingCard();
     } catch (error) {
         console.error('Ошибка сохранения:', error);
         alert('Ошибка: ' + (error.message || 'неизвестная'));

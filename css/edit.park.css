@@ -1,3 +1,24 @@
+.pn-manage-back {
+    display: inline-flex;
+    align-items: center;
+    justify-content: flex-start;
+    gap: 9px;
+    width: fit-content;
+    min-height: 42px;
+    padding: 0 12px;
+    color: var(--accent);
+    background: transparent;
+    border: 1px solid var(--card-border);
+    border-radius: 12px;
+    font: inherit;
+    font-size: 14px;
+    font-weight: 650;
+    cursor: pointer;
+    touch-action: manipulation;
+}
+.pn-manage-back:active {
+    opacity: .72;
+}
 /* Панель управления парковкой */
 .pn-manage {
     display: flex;
