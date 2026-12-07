@@ -2290,7 +2290,7 @@ if (hasOccupancy) {
         currentStatus = 'Свободно';
     }
 }
-    const isAuthor = !!currentUser && currentUser.id != null && data.authorId != null && String(currentUser.id) === String(data.authorId);
+    const canSuggestChanges = !!currentUser?.id && !String(currentUser.id).startsWith('guest_');
     const safeVal = value => String(value ?? '').replace(/&/g, '&amp;').replace(/"/g, '&quot;').replace(/'/g, '&#39;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
     const street = data.street || '';
     const house = data.houseNumber || '';
@@ -2340,15 +2340,16 @@ if (hasOccupancy) {
                     <span>${window.pnIcon('settings', {size:18})}</span>
                     <div><strong>Основные данные</strong><small>Название, адрес и вместимость</small></div>
                 </div>
-                ${isAuthor ? `
+                ${canSuggestChanges ? `
                     <button type="button" class="pn-manage-action" onclick="window.toggleParkingEditor()">
                         <span>
                         ${window.pnIcon('edit', {size:16})}
-                        Редактировать данные
+                        Предложить изменения
                         </span>
                         <span>›</span>
                     </button>
                     <div id="parkingEditorForm" class="pn-manage-form" style="display:none">
+                        <p class="pn-manage-info">Предложенные изменения сначала проверит модератор. Опубликованные данные парковки не изменятся до одобрения.</p>
                         <label for="editParkingName">Название парковки</label>
                         <input type="text" id="editParkingName" value="${safeVal(data.name || '')}" placeholder="Название парковки">
                         <label for="editParkingStreet">Улица</label>
@@ -2356,17 +2357,17 @@ if (hasOccupancy) {
                         <label for="editHouseNumber">Номер дома</label>
                         <input type="text" id="editHouseNumber" value="${safeVal(house)}" placeholder="Номер дома">
                         <label for="editParkingTotalSpots">Всего парковочных мест</label>
-                        <input type="number" id="editParkingTotalSpots" name="totalSpots" min="0" step="1" inputmode="numeric" value="${totalSpots}" placeholder="Например, 120">
+                        <input type="number" id="editParkingTotalSpots" name="totalSpots" min="1" max="500" step="1" inputmode="numeric" value="${totalSpots}" placeholder="Например, 120">
                         <small class="pn-manage-hint">Общее количество мест, включая занятые.</small>
                         <label for="editParkingDescription">Описание</label>
                         <textarea id="editParkingDescription" placeholder="Описание парковки">${safeVal(data.description || '')}</textarea>
                         <div class="pn-manage-form-actions">
-                            <button type="button" class="pn-manage-save" onclick="saveParkingDetails()">Сохранить изменения</button>
+                            <button type="button" class="pn-manage-save" onclick="saveParkingDetails()">Отправить на модерацию</button>
                             <button type="button" class="pn-manage-cancel" onclick="window.toggleParkingEditor()">Отмена</button>
                         </div>
                     </div>
                 ` : `
-                    <p class="pn-manage-info">Редактировать основные данные может только автор парковки.</p>
+                    <p class="pn-manage-info">Чтобы предложить изменения, войдите в аккаунт.</p>
                 `}
             </div>
         </div>
@@ -2575,11 +2576,12 @@ async function loadHistory(parkingId, limit = 10, days = 3) {
     }
 }
 async function saveParkingDetails() {
-    if (!currentUser) {
-        alert('Необходимо авторизоваться');
+    if (!currentUser || !currentUser.id || String(currentUser.id).startsWith('guest_')) {
+        alert('Чтобы предложить изменения, войдите в аккаунт.');
         return;
     }
     if (!currentParkingId || !currentParkingData) return;
+
     const parkingName =
         document.getElementById('editParkingName')?.value.trim() || '';
     const street =
@@ -2590,6 +2592,7 @@ async function saveParkingDetails() {
         parseInt(document.getElementById('editParkingTotalSpots')?.value, 10) || 0;
     const description =
         document.getElementById('editParkingDescription')?.value.trim() || '';
+
     if (!parkingName) {
         alert('Введите название парковки');
         return;
@@ -2602,18 +2605,13 @@ async function saveParkingDetails() {
         alert('Количество мест должно быть от 1 до 500');
         return;
     }
-    if (
-        !currentParkingData.authorId ||
-        String(currentParkingData.authorId) !== String(currentUser.id)
-    ) {
-        alert('Можно редактировать только свои парковки');
-        return;
-    }
+
     const sessionToken = localStorage.getItem('parkNearSessionToken');
     if (!sessionToken) {
-        alert('Нет активной серверной сессии. Войдите в аккаунт через Яндекс или продолжите как гость.');
+        alert('Нет активной серверной сессии. Войдите в аккаунт через Яндекс.');
         return;
     }
+
     const updates = {
         name: parkingName,
         street,
@@ -2621,11 +2619,17 @@ async function saveParkingDetails() {
         totalSpots,
         description
     };
+    const saveButton = document.querySelector('#parkingEditorForm .pn-manage-save');
+    if (saveButton) {
+        saveButton.disabled = true;
+        saveButton.textContent = 'Отправляем...';
+    }
+
     try {
         const response = await fetch(
-            `${window.PARKNEAR_API_URL}/api/parkings/${encodeURIComponent(currentParkingId)}`,
+            `${window.PARKNEAR_API_URL}/api/parkings/${encodeURIComponent(currentParkingId)}/suggestions`,
             {
-                method: 'PUT',
+                method: 'POST',
                 headers: {
                     'Content-Type': 'application/json',
                     'Authorization': `Bearer ${sessionToken}`
@@ -2635,28 +2639,19 @@ async function saveParkingDetails() {
         );
         const result = await response.json();
         if (!response.ok || !result.success) {
-            throw new Error(
-                result.error || 'Не удалось обновить парковку'
-            );
+            throw new Error(result.error || 'Не удалось отправить предложение');
         }
-        currentParkingData = {
-            ...currentParkingData,
-            ...(result.parking || updates)
-        };
-        parkingDataCache[currentParkingId] = currentParkingData;
-        try {
-            refreshParkingMarker(currentParkingId);
-        } catch (error) {
-            console.warn('Не удалось обновить маркер парковки:', error);
-        }
-        if (typeof refreshParkingClusters === 'function') {
-            refreshParkingClusters();
-        }
-        showToast('Парковка обновлена', 2000);
+
+        showToast('Предложение отправлено на модерацию', 2500);
         returnToParkingCard();
     } catch (error) {
-        console.error('Ошибка сохранения:', error);
-        alert('Ошибка: ' + (error.message || 'неизвестная'));
+        console.error('Ошибка отправки предложения изменений:', error);
+        alert(error.message || 'Не удалось отправить предложение');
+    } finally {
+        if (saveButton) {
+            saveButton.disabled = false;
+            saveButton.textContent = 'Отправить на модерацию';
+        }
     }
 }
     function updateOccupancyDisplay(newOccupied) {
