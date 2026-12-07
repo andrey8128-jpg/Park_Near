@@ -134,9 +134,10 @@
         return true;
     }
 
-    // Главная ось зоны по PCA. Это не позволяет алгоритму искусственно
-    // повернуть схему на 90° ради большего числа мест.
-    function getMainAxis(points) {
+    // Главная ось по PCA плюс направления реальных сторон полигона.
+    // У сложных контуров PCA может проходить по диагонали и не совпадать
+    // с направлением парковочного ряда, поэтому проверяем несколько осей.
+    function getCandidateAxes(points) {
         const center = points.reduce((sum, p) => ({
             x: sum.x + p.x / points.length,
             y: sum.y + p.y / points.length
@@ -152,7 +153,45 @@
             xy += x * y;
         }
         const angle = 0.5 * Math.atan2(2 * xy, xx - yy);
-        return { ux: Math.cos(angle), uy: Math.sin(angle) };
+        const candidates = [{
+            ux: Math.cos(angle),
+            uy: Math.sin(angle),
+            source: 'pca',
+            length: Infinity
+        }];
+
+        const edges = points.map((point, index) => {
+            const next = points[(index + 1) % points.length];
+            const dx = next.x - point.x;
+            const dy = next.y - point.y;
+            return {
+                ux: dx / Math.hypot(dx, dy),
+                uy: dy / Math.hypot(dx, dy),
+                length: Math.hypot(dx, dy)
+            };
+        }).filter(edge =>
+            Number.isFinite(edge.ux) &&
+            Number.isFinite(edge.uy) &&
+            edge.length > 1
+        ).sort((a, b) => b.length - a.length);
+
+        const minDot = Math.cos(5 * Math.PI / 180);
+        for (const edge of edges) {
+            // Ось не имеет направления: противоположные векторы равнозначны.
+            const axis = edge.ux < 0 ||
+                (Math.abs(edge.ux) < 1e-9 && edge.uy < 0)
+                ? { ...edge, ux: -edge.ux, uy: -edge.uy }
+                : edge;
+            const duplicate = candidates.some(candidate =>
+                Math.abs(candidate.ux * axis.ux +
+                    candidate.uy * axis.uy) >= minDot
+            );
+            if (!duplicate) {
+                candidates.push(axis);
+                if (candidates.length >= 5) break;
+            }
+        }
+        return candidates;
     }
 
     function getRows(minAcross, maxAcross, config, offset) {
@@ -197,13 +236,31 @@
         const maxAlong = Math.max(...projected.map(p => p.along));
         const minAcross = Math.min(...projected.map(p => p.across));
         const maxAcross = Math.max(...projected.map(p => p.across));
+        const acrossRange = maxAcross - minAcross;
 
         if (maxAlong - minAlong < config.pitch - EPSILON ||
-            maxAcross - minAcross < config.stallDepth - EPSILON) return 0;
+            acrossRange < config.stallDepth - EPSILON) return 0;
+
+        // Перебираем сдвиг рядов по ширине зоны. Раньше проверялись только
+        // два положения (0 и половина глубины места), из-за чего трапеции,
+        // клиновидные и другие неровные полигоны часто давали ложный ноль.
+        const rowModuleDepth = config.aisleDepth > 0
+            ? config.stallDepth * 2 + config.aisleDepth
+            : config.stallDepth;
+        const maxAcrossOffset = Math.min(
+            Math.max(0, acrossRange - config.stallDepth),
+            rowModuleDepth
+        );
+        const acrossStep = Math.max(
+            0.5,
+            Math.min(1, maxAcrossOffset / 40 || 0.5)
+        );
 
         let best = 0;
         for (const alongOffset of [0, config.pitch / 2]) {
-            for (const acrossOffset of [0, config.stallDepth / 2]) {
+            for (let acrossOffset = 0;
+                acrossOffset <= maxAcrossOffset + EPSILON;
+                acrossOffset += acrossStep) {
                 const rows = getRows(minAcross, maxAcross, config, acrossOffset);
                 let count = 0;
 
@@ -262,7 +319,10 @@
                 return 0;
         }
 
-        return countForAxis(points, getMainAxis(points), config);
+        return getCandidateAxes(points).reduce(
+            (best, axis) => Math.max(best, countForAxis(points, axis, config)),
+            0
+        );
     }
 
     root.ParkNearParkingCapacity = { calculateParkingSpots };
