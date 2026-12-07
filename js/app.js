@@ -2234,7 +2234,7 @@ async function openOccupancyPanel(parkingId) {
                 console.warn('Не удалось учесть просмотр:', error)
             );
         }
-               renderEditPanel(data, content);
+        renderEditPanel(data, content);
     } catch (error) {
         console.error('Ошибка загрузки парковки:', error);
         content.innerHTML =
