@@ -3,15 +3,22 @@ const assert = require('node:assert/strict');
 const { calculateParkingSpots } = require('./parking-capacity');
 
 const METERS_PER_LAT_DEGREE = 111320;
+const BASE_LAT = 52.52;
+const BASE_LNG = 13.405;
+
+function toGeo(points) {
+    return points.map(([x, y]) => [
+        BASE_LAT + y / METERS_PER_LAT_DEGREE,
+        BASE_LNG + x / (
+            METERS_PER_LAT_DEGREE * Math.cos(BASE_LAT * Math.PI / 180)
+        )
+    ]);
+}
+
 function rectangle(length, depth) {
-    const lat = 52.52;
-    const lng = 13.405;
-    const lngDelta = length / (METERS_PER_LAT_DEGREE * Math.cos(lat * Math.PI / 180));
-    const latDelta = depth / METERS_PER_LAT_DEGREE;
-    return [
-        [lat, lng], [lat, lng + lngDelta],
-        [lat + latDelta, lng + lngDelta], [lat + latDelta, lng]
-    ];
+    return toGeo([
+        [0, 0], [length, 0], [length, depth], [0, depth]
+    ]);
 }
 
 test('parallel street parking uses one curbside row', () => {
@@ -27,8 +34,7 @@ test('perpendicular parking counts one row when the depth cannot fit two rows an
 });
 
 test('angled parking uses a wider stall pitch than perpendicular parking', () => {
-    const zone = rectangle(60, 6);
-    assert.equal(calculateParkingSpots(zone, 'angled'), 16);
+    assert.equal(calculateParkingSpots(rectangle(60, 6), 'angled'), 16);
 });
 
 test('only the three supported zone layouts are calculated', () => {
@@ -45,8 +51,6 @@ test('invalid geometry returns zero', () => {
 });
 
 test('angled parking keeps the same estimate for a rotated rectangular zone', () => {
-    const lat = 52.52;
-    const lng = 13.405;
     const angle = Math.PI / 6;
     const length = 60;
     const depth = 6;
@@ -59,10 +63,38 @@ test('angled parking keeps the same estimate for a rotated rectangular zone', ()
         x * Math.cos(angle) - y * Math.sin(angle),
         x * Math.sin(angle) + y * Math.cos(angle)
     ]);
-    const coordinates = localCorners.map(([x, y]) => [
-        lat + y / METERS_PER_LAT_DEGREE,
-        lng + x / (METERS_PER_LAT_DEGREE * Math.cos(lat * Math.PI / 180))
+
+    assert.equal(calculateParkingSpots(toGeo(localCorners), 'angled'), 16);
+});
+
+test('irregular tapered polygon gets an automatic estimate for every parking layout', () => {
+    // Длинная трапеция с переменной шириной. В фиксированной оси и фазе
+    // старый алгоритм мог не найти ни одного полного парковочного места.
+    const zone = toGeo([
+        [0, 0],
+        [62, 0],
+        [55, 7],
+        [5, 5.5]
     ]);
 
-    assert.equal(calculateParkingSpots(coordinates, 'angled'), 16);
+    for (const layout of ['street', 'angled', 'perpendicular']) {
+        assert.ok(
+            calculateParkingSpots(zone, layout) > 0,
+            `Expected a positive estimate for ${layout} layout`
+        );
+    }
+});
+
+test('concave L-shaped polygon gets a non-zero estimate where stalls fit', () => {
+    const zone = toGeo([
+        [0, 0],
+        [42, 0],
+        [42, 7],
+        [14, 7],
+        [14, 18],
+        [0, 18]
+    ]);
+
+    assert.ok(calculateParkingSpots(zone, 'street') > 0);
+    assert.ok(calculateParkingSpots(zone, 'perpendicular') > 0);
 });
