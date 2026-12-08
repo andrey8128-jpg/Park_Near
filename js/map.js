@@ -278,10 +278,6 @@ function updateParkNearViewportDebug() {
 }
 
 function resizeParkNearMap() {
-    const isStandalonePwa =
-        window.matchMedia?.('(display-mode: standalone)').matches ||
-        window.navigator.standalone === true;
-
     // The map is stretched by CSS from all four viewport edges.
     // Keep the measured viewport only for diagnostics; do not clamp its height
     // to innerHeight, which may omit the iOS bottom safe-area region.
