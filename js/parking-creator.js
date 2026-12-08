@@ -392,6 +392,7 @@ function openAddPanelWithPolygon(coordinates, sizeCheck, restoreData = null) {
     </div>
 ` : ''}
             <button class="btn-secondary" type="button" id="editParkingVertices">Изменить вершины контура</button>
+            <button class="btn-secondary" type="button" id="copyParkingDiagnostics" style="margin-top:8px;">Скопировать диагностику зоны</button>
             <button class="btn-primary" id="saveParkBtn" onclick="submitParkingWithPolygon()">Сохранить парковку</button>
             <button class="btn-secondary" onclick="cancelDrawing(); closePanel();">Отмена</button>
         `;
@@ -402,7 +403,50 @@ function openAddPanelWithPolygon(coordinates, sizeCheck, restoreData = null) {
     const spotsInput = document.getElementById('parkSpots');
     const estimateHint = document.getElementById('parkingEstimateHint');
     const editVerticesButton = document.getElementById('editParkingVertices');
+    const copyDiagnosticsButton = document.getElementById('copyParkingDiagnostics');
     initMiniMap(formCoordinates);
+
+    const copyParkingDiagnostics = async () => {
+        const layoutType = layoutInput?.value || 'perpendicular';
+        const stalls = window.ParkNearParkingLayout &&
+            typeof window.ParkNearParkingLayout.generateParkingStalls === 'function'
+            ? window.ParkNearParkingLayout.generateParkingStalls(formCoordinates, layoutType)
+            : [];
+        const payload = {
+            generatedAt: new Date().toISOString(),
+            layoutType,
+            estimatedTotalSpots: calculateParkingSpots(formCoordinates, layoutType),
+            renderedStallsCount: stalls.length,
+            geometry: getParkingCapacityDiagnostics(formCoordinates),
+            stallCoordinates: stalls
+        };
+        const text = JSON.stringify(payload, null, 2);
+
+        try {
+            if (navigator.clipboard?.writeText) {
+                await navigator.clipboard.writeText(text);
+            } else {
+                const textarea = document.createElement('textarea');
+                textarea.value = text;
+                textarea.setAttribute('readonly', '');
+                textarea.style.position = 'fixed';
+                textarea.style.opacity = '0';
+                document.body.appendChild(textarea);
+                textarea.select();
+                const copied = document.execCommand('copy');
+                textarea.remove();
+                if (!copied) throw new Error('Clipboard copy was rejected');
+            }
+            showToast('Диагностика скопирована. Отправьте её сюда.', 3000);
+        } catch (error) {
+            console.error('Не удалось скопировать диагностику парковки:', error);
+            showToast('Не удалось скопировать. Попробуйте ещё раз.', 3000);
+        }
+    };
+
+    if (copyDiagnosticsButton) {
+        copyDiagnosticsButton.addEventListener('click', copyParkingDiagnostics);
+    }
 
     const refreshCapacityEstimate = (reason, resetManual = true) => {
         if (!spotsInput || !layoutInput) return;
