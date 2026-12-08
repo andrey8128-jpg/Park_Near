@@ -229,6 +229,45 @@ function showMapHint(text) {
     setTimeout(() => hint.remove(), 3000);
 }
 
+function getParkingCapacityDiagnostics(coordinates) {
+    if (!Array.isArray(coordinates) || coordinates.length < 3) {
+        return { valid: false, reason: 'Недостаточно координат' };
+    }
+    const points = coordinates.map(point => ({
+        lat: Number(point?.[0]),
+        lng: Number(point?.[1])
+    }));
+    if (points.some(point => !Number.isFinite(point.lat) || !Number.isFinite(point.lng))) {
+        return { valid: false, reason: 'Некорректные координаты' };
+    }
+    const origin = points[0];
+    const metersPerDegree = 111320;
+    const longitudeScale = metersPerDegree * Math.cos(origin.lat * Math.PI / 180);
+    const local = points.map(point => ({
+        x: (point.lng - origin.lng) * longitudeScale,
+        y: (point.lat - origin.lat) * metersPerDegree
+    }));
+    const xs = local.map(point => point.x);
+    const ys = local.map(point => point.y);
+    let twiceArea = 0;
+    const edges = local.map((point, index) => {
+        const next = local[(index + 1) % local.length];
+        twiceArea += point.x * next.y - next.x * point.y;
+        return Math.hypot(next.x - point.x, next.y - point.y);
+    });
+    return {
+        valid: true,
+        vertexCount: points.length,
+        boundsMeters: {
+            width: Number((Math.max(...xs) - Math.min(...xs)).toFixed(2)),
+            height: Number((Math.max(...ys) - Math.min(...ys)).toFixed(2))
+        },
+        areaSquareMeters: Number((Math.abs(twiceArea) / 2).toFixed(2)),
+        edgeLengthsMeters: edges.map(value => Number(value.toFixed(2))),
+        coordinates: points.map(point => [point.lat, point.lng])
+    };
+}
+
 function openAddPanelWithPolygon(coordinates, sizeCheck, restoreData = null) {
     try {
         console.log('openAddPanelWithPolygon вызвана');
@@ -253,7 +292,7 @@ function openAddPanelWithPolygon(coordinates, sizeCheck, restoreData = null) {
             phase: 'form-open',
             layoutType: defaultLayoutType,
             estimatedTotalSpots: suggestedSpots,
-            coordinatesCount: Array.isArray(coordinates) ? coordinates.length : 0
+            geometry: getParkingCapacityDiagnostics(coordinates)
         });
         const spotsPlaceholder = suggestedSpots > 0 ? `Например: ${suggestedSpots}` : 'Например: 10';
         panelContent.innerHTML = `
@@ -382,7 +421,7 @@ function openAddPanelWithPolygon(coordinates, sizeCheck, restoreData = null) {
             phase: reason,
             layoutType: layoutInput.value,
             estimatedTotalSpots: estimated,
-            coordinatesCount: formCoordinates.length,
+            geometry: getParkingCapacityDiagnostics(formCoordinates),
             manuallyChanged
         });
     };
