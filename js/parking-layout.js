@@ -150,6 +150,6 @@
 
     root.ParkNearParkingLayout = { generateParkingStalls, generatePerpendicularStalls };
     if (typeof module !== 'undefined' && module.exports) {
-        module.exports = { generatePerpendicularStalls };
+        module.exports = { generateParkingStalls, generatePerpendicularStalls };
     }
 })(typeof window !== 'undefined' ? window : globalThis);
