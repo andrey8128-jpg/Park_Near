@@ -9,7 +9,7 @@
     function pointInPolygon(point, polygon) {
         let inside = false;
         for (let i = 0, j = polygon.length - 1; i < polygon.length; j = i++) {
-            const a = polygon[i], b = polygon[j];
+            const a = polygon[j], b = polygon[i];
             const cross = (point.x - a.x) * (b.y - a.y) -
                 (point.y - a.y) * (b.x - a.x);
             const withinSegment =
@@ -23,6 +23,49 @@
             if (crosses) inside = !inside;
         }
         return inside;
+    }
+
+    function orientation(a, b, c) {
+        return (b.x - a.x) * (c.y - a.y) -
+            (b.y - a.y) * (c.x - a.x);
+    }
+
+    function segmentsProperlyIntersect(a, b, c, d) {
+        const o1 = orientation(a, b, c);
+        const o2 = orientation(a, b, d);
+        const o3 = orientation(c, d, a);
+        const o4 = orientation(c, d, b);
+        return ((o1 > 0.02 && o2 < -0.02) || (o1 < -0.02 && o2 > 0.02)) &&
+            ((o3 > 0.02 && o4 < -0.02) || (o3 < -0.02 && o4 > 0.02));
+    }
+
+    // Углы внутри недостаточны для вогнутых зон: граница полигона
+    // может пересекать внутренность парковочного места.
+    function stallFits(corners, polygon) {
+        if (!corners.every(point => pointInPolygon(point, polygon))) return false;
+
+        for (let i = 0; i < polygon.length; i++) {
+            const a = polygon[i];
+            const b = polygon[(i + 1) % polygon.length];
+            for (let j = 0; j < corners.length; j++) {
+                if (segmentsProperlyIntersect(
+                    a, b, corners[j], corners[(j + 1) % corners.length]
+                )) return false;
+            }
+            // Вершина границы зоны внутри места также означает пересечение.
+            const p = corners;
+            const signs = p.map((point, index) => {
+                const next = p[(index + 1) % p.length];
+                return orientation(point, next, a);
+            });
+            const hasPositive = signs.some(value => value > 0.02);
+            const hasNegative = signs.some(value => value < -0.02);
+            if (!(hasPositive && hasNegative) &&
+                signs.every(value => Math.abs(value) > 0.02)) {
+                return false;
+            }
+        }
+        return true;
     }
 
     function generateParkingStalls(coordinates, layoutType = 'perpendicular') {
@@ -81,8 +124,11 @@
                 break;
             case 'angled':
                 angleOffset = Math.PI / 4;
-                pitch = 2.5 / Math.sin(angleOffset);
-                depth = 5 * Math.sin(angleOffset) + 2.5 * Math.cos(angleOffset);
+                // Шаг вдоль ряда и глубина учитывают габарит повернутого автомобиля.
+                pitch = STALL_DEPTH * Math.sin(angleOffset) +
+                    STALL_WIDTH * Math.cos(angleOffset);
+                depth = STALL_DEPTH * Math.cos(angleOffset) +
+                    STALL_WIDTH * Math.sin(angleOffset);
                 aisleDepth = 5;
                 break;
             case 'perpendicular':
@@ -137,7 +183,7 @@
                         [along, rowStart + depth]
                     ].map(([a, b]) => toWorld(a, b));
                 }
-                if (!corners.every(inside)) continue;
+                if (!stallFits(corners, polygon)) continue;
                 stalls.push(corners.map(toGeo));
             }
         }
