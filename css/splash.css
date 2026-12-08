@@ -6,6 +6,8 @@
 #splashScreen {
     position: fixed;
     inset: 0;
+    /* Фон заставки закрывает и нижнюю системную safe-area iOS. */
+    bottom: calc(-1 * env(safe-area-inset-bottom, 0px));
     width: auto;
     height: auto;
     min-height: 0;
