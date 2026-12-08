@@ -9,7 +9,7 @@
     function pointInPolygon(point, polygon) {
         let inside = false;
         for (let i = 0, j = polygon.length - 1; i < polygon.length; j = i++) {
-            const a = polygon[i], b = polygon[j];
+            const a = polygon[j], b = polygon[i];
             const cross = (point.x - a.x) * (b.y - a.y) -
                 (point.y - a.y) * (b.x - a.x);
             const withinSegment =
@@ -23,6 +23,49 @@
             if (crosses) inside = !inside;
         }
         return inside;
+    }
+
+    function orientation(a, b, c) {
+        return (b.x - a.x) * (c.y - a.y) -
+            (b.y - a.y) * (c.x - a.x);
+    }
+
+    function segmentsProperlyIntersect(a, b, c, d) {
+        const o1 = orientation(a, b, c);
+        const o2 = orientation(a, b, d);
+        const o3 = orientation(c, d, a);
+        const o4 = orientation(c, d, b);
+        return ((o1 > 0.02 && o2 < -0.02) || (o1 < -0.02 && o2 > 0.02)) &&
+            ((o3 > 0.02 && o4 < -0.02) || (o3 < -0.02 && o4 > 0.02));
+    }
+
+    // Углы внутри недостаточны для вогнутых зон: граница полигона
+    // может пересекать внутренность парковочного места.
+    function stallFits(corners, polygon) {
+        if (!corners.every(point => pointInPolygon(point, polygon))) return false;
+
+        for (let i = 0; i < polygon.length; i++) {
+            const a = polygon[i];
+            const b = polygon[(i + 1) % polygon.length];
+            for (let j = 0; j < corners.length; j++) {
+                if (segmentsProperlyIntersect(
+                    a, b, corners[j], corners[(j + 1) % corners.length]
+                )) return false;
+            }
+            // Вершина границы зоны внутри места также означает пересечение.
+            const p = corners;
+            const signs = p.map((point, index) => {
+                const next = p[(index + 1) % p.length];
+                return orientation(point, next, a);
+            });
+            const hasPositive = signs.some(value => value > 0.02);
+            const hasNegative = signs.some(value => value < -0.02);
+            if (!(hasPositive && hasNegative) &&
+                signs.every(value => Math.abs(value) > 0.02)) {
+                return false;
+            }
+        }
+        return true;
     }
 
     function generateParkingStalls(coordinates, layoutType = 'perpendicular') {
@@ -60,9 +103,42 @@
             yy += dy * dy;
             xy += dx * dy;
         }
-        const angle = 0.5 * Math.atan2(2 * xy, xx - yy);
-        const ux = Math.cos(angle), uy = Math.sin(angle);
-        const vx = -uy, vy = ux;
+        const pcaAngle = 0.5 * Math.atan2(2 * xy, xx - yy);
+        let ux = Math.cos(pcaAngle), uy = Math.sin(pcaAngle);
+
+        // Для уличной парковки ряд должен идти вдоль реального борта зоны.
+        // PCA у трапеций и Г-образных контуров может повернуть ось так,
+        // что крайний ряд целиком окажется за пределами полигона.
+        let winding = 0;
+        for (let i = 0; i < polygon.length; i++) {
+            const current = polygon[i];
+            const next = polygon[(i + 1) % polygon.length];
+            winding += current.x * next.y - next.x * current.y;
+        }
+        if (layoutType === 'street') {
+            let longestEdge = null;
+            let longestLengthSquared = 0;
+            for (let i = 0; i < polygon.length; i++) {
+                const a = polygon[i];
+                const b = polygon[(i + 1) % polygon.length];
+                const dx = b.x - a.x;
+                const dy = b.y - a.y;
+                const lengthSquared = dx * dx + dy * dy;
+                if (lengthSquared > longestLengthSquared) {
+                    longestLengthSquared = lengthSquared;
+                    longestEdge = { dx, dy };
+                }
+            }
+            if (longestEdge && longestLengthSquared > 0) {
+                const length = Math.sqrt(longestLengthSquared);
+                ux = longestEdge.dx / length;
+                uy = longestEdge.dy / length;
+            }
+        }
+        // Нормаль направлена внутрь относительно обхода контура, поэтому
+        // minAcross соответствует выбранной границе и для CW, и для CCW.
+        const windingSign = winding >= 0 ? 1 : -1;
+        const vx = -uy * windingSign, vy = ux * windingSign;
         const projected = polygon.map(p => ({
             along: p.x * ux + p.y * uy,
             across: p.x * vx + p.y * vy
@@ -81,8 +157,11 @@
                 break;
             case 'angled':
                 angleOffset = Math.PI / 4;
-                pitch = 2.5 / Math.sin(angleOffset);
-                depth = 5 * Math.sin(angleOffset) + 2.5 * Math.cos(angleOffset);
+                // Шаг вдоль ряда и глубина учитывают габарит повернутого автомобиля.
+                pitch = STALL_DEPTH * Math.sin(angleOffset) +
+                    STALL_WIDTH * Math.cos(angleOffset);
+                depth = STALL_DEPTH * Math.cos(angleOffset) +
+                    STALL_WIDTH * Math.sin(angleOffset);
                 aisleDepth = 5;
                 break;
             case 'perpendicular':
@@ -102,23 +181,21 @@
         } else if (maxAcross - minAcross >= depth) {
             rows.push(minAcross);
         }
-        const stalls = [];
         const toWorld = (along, across) => ({
             x: along * ux + across * vx,
             y: along * uy + across * vy
         });
-        const inside = point => pointInPolygon(point, polygon);
-
-        for (const rowStart of rows) {
-            for (let along = minAlong; along + pitch <= maxAlong + 0.001; along += pitch) {
+        const buildRow = (rowStart, startAlong) => {
+            const result = [];
+            for (let along = startAlong; along + pitch <= maxAlong + 0.001; along += pitch) {
                 let corners;
                 if (layoutType === 'angled') {
                     // Повернутый прямоугольник парковочного места под 45°.
                     const ca = Math.cos(angleOffset), sa = Math.sin(angleOffset);
                     const centerAlong = along + pitch / 2;
                     const centerAcross = rowStart + depth / 2;
-                    const halfLength = 2.5;
-                    const halfWidth = 1.25;
+                    const halfLength = STALL_DEPTH / 2;
+                    const halfWidth = STALL_WIDTH / 2;
                     const localCorners = [
                         [-halfLength, -halfWidth],
                         [halfLength, -halfWidth],
@@ -137,10 +214,56 @@
                         [along, rowStart + depth]
                     ].map(([a, b]) => toWorld(a, b));
                 }
-                if (!corners.every(inside)) continue;
-                stalls.push(corners.map(toGeo));
+                if (stallFits(corners, polygon)) result.push(corners.map(toGeo));
             }
+            return result;
+        };
+
+        // Для диагональной схемы фиксированное начало ряда часто теряет все
+        // места на трапециях: парковочные прямоугольники не совпадают с фазой
+        // границы. Перебираем небольшие сдвиги ряда и продольной сетки, оставляя
+        // строгую проверку попадания каждого места внутрь исходного полигона.
+        if (layoutType === 'angled') {
+            let best = [];
+            const step = 0.5;
+            const maxRowStart = maxAcross - depth;
+            for (let rowStart = minAcross; rowStart <= maxRowStart + 0.001; rowStart += step) {
+                for (let alongStart = minAlong;
+                    alongStart < Math.min(maxAlong, minAlong + pitch) + 0.001;
+                    alongStart += step) {
+                    const candidate = buildRow(rowStart, alongStart);
+                    if (candidate.length > best.length) best = candidate;
+                }
+            }
+            return best;
         }
+
+        const stalls = [];
+        for (const rowStart of rows) {
+            stalls.push(...buildRow(rowStart, minAlong));
+        }
+
+        // У трапеции минимальная поперечная координата часто приходится
+        // на узкий угол. Если стартовый ряд не поместился, ищем допустимое
+        // положение одного ряда и фазу сетки. Геометрическая проверка места
+        // остаётся строгой, поэтому за границы зоны парковка не выходит.
+        if (layoutType === 'perpendicular' && stalls.length === 0) {
+            let best = [];
+            const step = 0.5;
+            const maxRowStart = maxAcross - depth;
+            for (let rowStart = minAcross;
+                rowStart <= maxRowStart + 0.001;
+                rowStart += step) {
+                for (let alongStart = minAlong;
+                    alongStart < Math.min(maxAlong, minAlong + pitch) + 0.001;
+                    alongStart += step) {
+                    const candidate = buildRow(rowStart, alongStart);
+                    if (candidate.length > best.length) best = candidate;
+                }
+            }
+            return best;
+        }
+
         return stalls;
     }
 
@@ -150,6 +273,6 @@
 
     root.ParkNearParkingLayout = { generateParkingStalls, generatePerpendicularStalls };
     if (typeof module !== 'undefined' && module.exports) {
-        module.exports = { generatePerpendicularStalls };
+        module.exports = { generateParkingStalls, generatePerpendicularStalls };
     }
 })(typeof window !== 'undefined' ? window : globalThis);
