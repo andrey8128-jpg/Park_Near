@@ -233,9 +233,10 @@ body {
 }
 /* ===== КАРТА НА ВСЮ ВЫСОТУ ЭКРАНА ===== */
 #map {
-    /* Растягиваем карту до всех четырёх краёв viewport, включая нижнюю safe-area iOS. */
+    /* Карта продолжается под нижнюю системную область iOS. */
     position: fixed;
     inset: 0;
+    bottom: calc(-1 * env(safe-area-inset-bottom, 0px));
     width: 100%;
     height: auto;
     min-height: 0;
