@@ -211,6 +211,10 @@ html {
     overflow: hidden;
     overscroll-behavior: none;
 }
+html.pn-standalone {
+    /* iOS standalone viewport excludes the bottom home-indicator safe area. */
+    --pn-app-height: calc(100dvh + env(safe-area-inset-bottom, 0px));
+}
 body {
     position: relative;
     width: 100%;
