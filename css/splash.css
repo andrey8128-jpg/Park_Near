@@ -290,11 +290,9 @@
 }
 
 
-/* Заставка использует тот же фиксированный экранный viewport во всех режимах. */
+/* Полноэкранная заставка растягивается по фактическому viewport.
+   Не привязываем её высоту к --pn-app-height: на iOS PWA эта
+   переменная может быть меньше видимой области WebView. */
 #splashScreen {
-    position: fixed;
-    inset: 0 auto auto 0;
-    width: 100%;
-    height: var(--pn-app-height, 100dvh);
-    min-height: var(--pn-app-height, 100dvh);
+    inset: 0;
 }
