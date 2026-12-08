@@ -1188,3 +1188,49 @@ test('idempotency cleanup deletes expired operation types in bounded batches and
     );
 });
 
+test('online heartbeat rejects invalid visitor identifiers', async () => {
+    const response = await request('/api/online/heartbeat', {
+        method: 'POST',
+        body: { visitorId: 'not-a-uuid' }
+    });
+
+    assert.equal(response.status, 400);
+    const result = await response.json();
+    assert.equal(result.success, false);
+});
+
+test('online heartbeat counts one browser only once across repeated tabs', async () => {
+    const visitorId = crypto.randomUUID();
+
+    try {
+        const firstResponse = await request('/api/online/heartbeat', {
+            method: 'POST',
+            body: { visitorId }
+        });
+        assert.equal(firstResponse.status, 200);
+        const first = await firstResponse.json();
+        assert.equal(first.success, true);
+        assert.ok(Number.isSafeInteger(first.count));
+        assert.ok(first.count >= 1);
+
+        const secondResponse = await request('/api/online/heartbeat', {
+            method: 'POST',
+            body: { visitorId }
+        });
+        assert.equal(secondResponse.status, 200);
+        const second = await secondResponse.json();
+        assert.equal(second.success, true);
+        assert.equal(second.count, first.count);
+
+        const stored = await pool.query(
+            'SELECT COUNT(*)::int AS count FROM online_visitors WHERE visitor_id = $1',
+            [visitorId]
+        );
+        assert.equal(stored.rows[0].count, 1);
+    } finally {
+        await pool.query(
+            'DELETE FROM online_visitors WHERE visitor_id = $1',
+            [visitorId]
+        );
+    }
+});
