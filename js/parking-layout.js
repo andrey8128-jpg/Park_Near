@@ -153,8 +153,6 @@
             x: along * ux + across * vx,
             y: along * uy + across * vy
         });
-        const inside = point => pointInPolygon(point, polygon);
-
         for (const rowStart of rows) {
             for (let along = minAlong; along + pitch <= maxAlong + 0.001; along += pitch) {
                 let corners;
