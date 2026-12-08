@@ -1250,6 +1250,47 @@ test('online count is available only to the configured moderator account', async
         }
     }
 });
+test('online history is available to moderator and admin roles only', async () => {
+    let moderator;
+    let admin;
+    let regularUser;
+
+    try {
+        moderator = await createUser('moderator');
+        admin = await createUser('admin');
+        regularUser = await createUser('user');
+
+        const anonymousResponse = await request('/api/online/history');
+        assert.equal(anonymousResponse.status, 401);
+
+        const regularResponse = await request('/api/online/history', {
+            token: regularUser.token
+        });
+        assert.equal(regularResponse.status, 403);
+
+        for (const account of [moderator, admin]) {
+            const response = await request('/api/online/history', {
+                token: account.token
+            });
+            assert.equal(response.status, 200);
+            const result = await response.json();
+            assert.equal(result.success, true);
+            assert.equal(result.days, 7);
+            assert.equal(result.metric, 'hourly_peak');
+            assert.equal(result.hours.length, 168);
+            assert.ok(result.hours.every(hour =>
+                Number.isSafeInteger(hour.peakCount) && hour.peakCount >= 0
+            ));
+        }
+    } finally {
+        for (const account of [regularUser, moderator, admin]) {
+            if (account) {
+                await pool.query('DELETE FROM users WHERE id = $1', [account.id]);
+            }
+        }
+    }
+});
+
 test('online heartbeat counts one browser only once across repeated tabs', async () => {
     const visitorId = crypto.randomUUID();
 
