@@ -71,6 +71,8 @@ jobs:
 
   mobile-e2e:
     runs-on: ubuntu-24.04
+    container:
+      image: mcr.microsoft.com/playwright:v1.56.1-noble
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
@@ -79,11 +81,11 @@ jobs:
         uses: actions/setup-node@v4
         with:
           node-version: 22
+          cache: npm
+          cache-dependency-path: e2e/package.json
 
-      - name: Install Playwright
-        run: |
-          npm install --prefix e2e --no-audit --no-fund
-          ./e2e/node_modules/.bin/playwright install --with-deps chromium webkit
+      - name: Install E2E dependencies
+        run: npm install --prefix e2e --no-audit --no-fund
 
       - name: Run Android Chromium and iOS WebKit smoke tests
         run: npm --prefix e2e test
