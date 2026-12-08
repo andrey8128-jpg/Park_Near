@@ -96,10 +96,6 @@ async function initializeDatabase() {
         )
         `,
         `
-        CREATE INDEX IF NOT EXISTS idx_online_hourly_stats_hour
-        ON online_hourly_stats (hour_start)
-        `,
-        `
         CREATE TABLE IF NOT EXISTS users (
             id TEXT PRIMARY KEY,
             data JSONB NOT NULL DEFAULT '{}'::jsonb,
