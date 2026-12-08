@@ -103,9 +103,42 @@
             yy += dy * dy;
             xy += dx * dy;
         }
-        const angle = 0.5 * Math.atan2(2 * xy, xx - yy);
-        const ux = Math.cos(angle), uy = Math.sin(angle);
-        const vx = -uy, vy = ux;
+        const pcaAngle = 0.5 * Math.atan2(2 * xy, xx - yy);
+        let ux = Math.cos(pcaAngle), uy = Math.sin(pcaAngle);
+
+        // Для уличной парковки ряд должен идти вдоль реального борта зоны.
+        // PCA у трапеций и Г-образных контуров может повернуть ось так,
+        // что крайний ряд целиком окажется за пределами полигона.
+        let winding = 0;
+        for (let i = 0; i < polygon.length; i++) {
+            const current = polygon[i];
+            const next = polygon[(i + 1) % polygon.length];
+            winding += current.x * next.y - next.x * current.y;
+        }
+        if (layoutType === 'street') {
+            let longestEdge = null;
+            let longestLengthSquared = 0;
+            for (let i = 0; i < polygon.length; i++) {
+                const a = polygon[i];
+                const b = polygon[(i + 1) % polygon.length];
+                const dx = b.x - a.x;
+                const dy = b.y - a.y;
+                const lengthSquared = dx * dx + dy * dy;
+                if (lengthSquared > longestLengthSquared) {
+                    longestLengthSquared = lengthSquared;
+                    longestEdge = { dx, dy };
+                }
+            }
+            if (longestEdge && longestLengthSquared > 0) {
+                const length = Math.sqrt(longestLengthSquared);
+                ux = longestEdge.dx / length;
+                uy = longestEdge.dy / length;
+            }
+        }
+        // Нормаль направлена внутрь относительно обхода контура, поэтому
+        // minAcross соответствует выбранной границе и для CW, и для CCW.
+        const windingSign = winding >= 0 ? 1 : -1;
+        const vx = -uy * windingSign, vy = ux * windingSign;
         const projected = polygon.map(p => ({
             along: p.x * ux + p.y * uy,
             across: p.x * vx + p.y * vy
