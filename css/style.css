@@ -211,10 +211,6 @@ html {
     overflow: hidden;
     overscroll-behavior: none;
 }
-html.pn-standalone {
-    /* iOS PWA initially excludes the top safe area from 100dvh. */
-    --pn-app-height: calc(100dvh + env(safe-area-inset-top, 0px));
-}
 body {
     position: relative;
     width: 100%;

@@ -289,12 +289,3 @@
     }
 }
 
-
-/* Заставка использует тот же фиксированный экранный viewport во всех режимах. */
-#splashScreen {
-    position: fixed;
-    inset: 0 auto auto 0;
-    width: 100%;
-    height: var(--pn-app-height, 100dvh);
-    min-height: var(--pn-app-height, 100dvh);
-}
