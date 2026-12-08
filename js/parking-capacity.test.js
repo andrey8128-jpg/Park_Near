@@ -1,6 +1,7 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const { calculateParkingSpots } = require('./parking-capacity');
+const { generateParkingStalls } = require('./parking-layout');
 
 const METERS_PER_LAT_DEGREE = 111320;
 const BASE_LAT = 52.52;
@@ -97,4 +98,26 @@ test('concave L-shaped polygon gets a non-zero estimate where stalls fit', () =>
 
     assert.ok(calculateParkingSpots(zone, 'street') > 0);
     assert.ok(calculateParkingSpots(zone, 'perpendicular') > 0);
+});
+
+
+test('capacity estimate exactly matches the stalls rendered by the mini-map', () => {
+    const zones = [
+        rectangle(60, 2.5),
+        rectangle(55, 16),
+        rectangle(55, 10),
+        rectangle(60, 6),
+        toGeo([[0, 0], [62, 0], [55, 7], [5, 5.5]]),
+        toGeo([[0, 0], [42, 0], [42, 7], [14, 7], [14, 18], [0, 18]])
+    ];
+
+    for (const zone of zones) {
+        for (const layout of ['street', 'angled', 'perpendicular']) {
+            assert.equal(
+                calculateParkingSpots(zone, layout),
+                generateParkingStalls(zone, layout).length,
+                `Estimate must match rendered stalls for ${layout}`
+            );
+        }
+    }
 });
