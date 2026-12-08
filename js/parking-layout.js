@@ -242,6 +242,28 @@
         for (const rowStart of rows) {
             stalls.push(...buildRow(rowStart, minAlong));
         }
+
+        // У трапеции минимальная поперечная координата часто приходится
+        // на узкий угол. Если стартовый ряд не поместился, ищем допустимое
+        // положение одного ряда и фазу сетки. Геометрическая проверка места
+        // остаётся строгой, поэтому за границы зоны парковка не выходит.
+        if (layoutType === 'perpendicular' && stalls.length === 0) {
+            let best = [];
+            const step = 0.5;
+            const maxRowStart = maxAcross - depth;
+            for (let rowStart = minAcross;
+                rowStart <= maxRowStart + 0.001;
+                rowStart += step) {
+                for (let alongStart = minAlong;
+                    alongStart < Math.min(maxAlong, minAlong + pitch) + 0.001;
+                    alongStart += step) {
+                    const candidate = buildRow(rowStart, alongStart);
+                    if (candidate.length > best.length) best = candidate;
+                }
+            }
+            return best;
+        }
+
         return stalls;
     }
 
