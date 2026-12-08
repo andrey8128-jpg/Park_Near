@@ -235,12 +235,9 @@ body {
 #map {
     /* Высота измеряется JS с учётом режима Safari/PWA и обновляется при resize. */
     position: fixed;
-    top: 0;
-    right: 0;
-    bottom: auto;
-    left: 0;
+    inset: 0;
     width: 100%;
-    height: var(--pn-map-height, var(--pn-app-height, 100dvh));
+    height: auto;
     min-height: 0;
     margin: 0;
     padding: 0;
