@@ -140,7 +140,7 @@
         hours.forEach(item => {
             const date = new Date(item.hourStart);
             if (!Number.isFinite(date.getTime())) return;
-            const dayKey = date.toISOString().slice(0, 10);
+            const dayKey = [date.getFullYear(), date.getMonth(), date.getDate()].join('-');
             if (dayKey !== currentDay) {
                 currentDay = dayKey;
                 const heading = document.createElement('div');
