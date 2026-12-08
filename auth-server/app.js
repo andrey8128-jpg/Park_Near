@@ -875,26 +875,16 @@ app.post(
             });
         }
         try {
-            const result = await pool.query(
-                `WITH heartbeat AS (
-                    INSERT INTO online_visitors (visitor_id, last_seen_at)
-                    VALUES ($1, NOW())
-                    ON CONFLICT (visitor_id) DO UPDATE
-                    SET last_seen_at = NOW()
-                    RETURNING visitor_id
-                ),
-                active_visitors AS (
-                    SELECT visitor_id
-                    FROM online_visitors
-                    WHERE last_seen_at > NOW() - INTERVAL '60 seconds'
-                    UNION
-                    SELECT visitor_id FROM heartbeat
-                )
-                SELECT COUNT(*)::int AS count
-                FROM active_visitors`,
+            await pool.query(
+                `INSERT INTO online_visitors (visitor_id, last_seen_at)
+                 VALUES ($1, NOW())
+                 ON CONFLICT (visitor_id) DO UPDATE
+                 SET last_seen_at = NOW()`,
                 [visitorId.toLowerCase()]
             );
-            return res.json({ success: true, count: result.rows[0].count });
+            // Heartbeat только регистрирует активность. Количество посетителей
+            // выдаётся отдельным endpoint с проверкой прав модератора.
+            return res.json({ success: true });
         } catch (error) {
             console.error('Ошибка обновления онлайн-счётчика:', error.message);
             return res.status(503).json({
@@ -1411,6 +1401,27 @@ function requireModeratorAccount(req, res, next) {
     }
     next();
 }
+app.get(
+    '/api/online/count',
+    requireAuth,
+    requireModeratorAccount,
+    async (req, res) => {
+        try {
+            const result = await pool.query(
+                `SELECT COUNT(DISTINCT visitor_id)::int AS count
+                 FROM online_visitors
+                 WHERE last_seen_at > NOW() - INTERVAL '60 seconds'`
+            );
+            return res.json({ success: true, count: result.rows[0].count });
+        } catch (error) {
+            console.error('Ошибка получения статистики онлайн:', error.message);
+            return res.status(503).json({
+                success: false,
+                error: 'Статистика онлайн временно недоступна'
+            });
+        }
+    }
+);
  // ============================================
  // ПОЛУЧЕНИЕ ОЧЕРЕДИ РУЧНОЙ МОДЕРАЦИИ
  // ============================================

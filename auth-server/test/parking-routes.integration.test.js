@@ -1199,6 +1199,57 @@ test('online heartbeat rejects invalid visitor identifiers', async () => {
     assert.equal(result.success, false);
 });
 
+test('online count is available only to the configured moderator account', async () => {
+    const visitorId = crypto.randomUUID();
+    const previousModeratorId = process.env.PARKNEAR_MODERATOR_USER_ID;
+    const moderatorId = 'integration-moderator-' + crypto.randomUUID();
+    let moderator;
+    let regularUser;
+
+    // Use an isolated moderator fixture to avoid collisions with other tests.
+    process.env.PARKNEAR_MODERATOR_USER_ID = moderatorId;
+
+    try {
+        moderator = await createUser('moderator', {}, moderatorId);
+        regularUser = await createUser('user');
+
+        await pool.query(
+            `INSERT INTO online_visitors (visitor_id, last_seen_at)
+             VALUES ($1, NOW())
+             ON CONFLICT (visitor_id) DO UPDATE SET last_seen_at = NOW()`,
+            [visitorId]
+        );
+
+        const anonymousResponse = await request('/api/online/count');
+        assert.equal(anonymousResponse.status, 401);
+
+        const regularResponse = await request('/api/online/count', {
+            token: regularUser.token
+        });
+        assert.equal(regularResponse.status, 403);
+
+        const moderatorResponse = await request('/api/online/count', {
+            token: moderator.token
+        });
+        assert.equal(moderatorResponse.status, 200);
+        const result = await moderatorResponse.json();
+        assert.equal(result.success, true);
+        assert.ok(Number.isSafeInteger(result.count));
+        assert.ok(result.count >= 1);
+    } finally {
+        process.env.PARKNEAR_MODERATOR_USER_ID = previousModeratorId;
+        await pool.query(
+            'DELETE FROM online_visitors WHERE visitor_id = $1',
+            [visitorId]
+        );
+        if (regularUser) {
+            await pool.query('DELETE FROM users WHERE id = $1', [regularUser.id]);
+        }
+        if (moderator) {
+            await pool.query('DELETE FROM users WHERE id = $1', [moderator.id]);
+        }
+    }
+});
 test('online heartbeat counts one browser only once across repeated tabs', async () => {
     const visitorId = crypto.randomUUID();
 
@@ -1210,8 +1261,7 @@ test('online heartbeat counts one browser only once across repeated tabs', async
         assert.equal(firstResponse.status, 200);
         const first = await firstResponse.json();
         assert.equal(first.success, true);
-        assert.ok(Number.isSafeInteger(first.count));
-        assert.ok(first.count >= 1);
+        assert.equal(Object.hasOwn(first, 'count'), false);
 
         const secondResponse = await request('/api/online/heartbeat', {
             method: 'POST',
@@ -1220,7 +1270,7 @@ test('online heartbeat counts one browser only once across repeated tabs', async
         assert.equal(secondResponse.status, 200);
         const second = await secondResponse.json();
         assert.equal(second.success, true);
-        assert.equal(second.count, first.count);
+        assert.equal(Object.hasOwn(second, 'count'), false);
 
         const stored = await pool.query(
             'SELECT COUNT(*)::int AS count FROM online_visitors WHERE visitor_id = $1',

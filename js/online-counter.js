@@ -8,12 +8,15 @@
     const storageKey = 'parkNearOnlineVisitorId';
     const heartbeatIntervalMs = 20 * 1000;
     let heartbeatInFlight = false;
+    let countRequestInFlight = false;
+    let isModerator = false;
 
     if (!apiUrl || !counter || !countLabel) return;
 
     function syncCounterVisibility() {
-        // Счётчик виден только на карте, когда боковая панель закрыта.
-        counter.hidden = Boolean(panel && panel.classList.contains('active'));
+        counter.hidden = !isModerator ||
+            !localStorage.getItem('parkNearSessionToken') ||
+            Boolean(panel && panel.classList.contains('active'));
     }
 
     syncCounterVisibility();
@@ -37,11 +40,8 @@
         bytes[8] = (bytes[8] & 0x3f) | 0x80;
         const hex = Array.from(bytes, value => value.toString(16).padStart(2, '0')).join('');
         return [
-            hex.slice(0, 8),
-            hex.slice(8, 12),
-            hex.slice(12, 16),
-            hex.slice(16, 20),
-            hex.slice(20)
+            hex.slice(0, 8), hex.slice(8, 12), hex.slice(12, 16),
+            hex.slice(16, 20), hex.slice(20)
         ].join('-');
     }
 
@@ -60,17 +60,58 @@
         }
     }
 
-    const visitorId = getVisitorId();
-    if (!visitorId) {
-        countLabel.textContent = 'Онлайн недоступен';
-        counter.dataset.state = 'offline';
-        return;
+    async function refreshModeratorCount() {
+        let sessionToken = null;
+        try {
+            sessionToken = localStorage.getItem('parkNearSessionToken');
+        } catch (error) {
+            isModerator = false;
+            syncCounterVisibility();
+            return;
+        }
+        if (!sessionToken || countRequestInFlight || navigator.onLine === false) {
+            isModerator = false;
+            syncCounterVisibility();
+            return;
+        }
+
+        countRequestInFlight = true;
+        try {
+            const response = await fetch(`${apiUrl}/api/online/count`, {
+                method: 'GET',
+                headers: { 'Authorization': `Bearer ${sessionToken}` },
+                cache: 'no-store'
+            });
+            if (response.status === 401 || response.status === 403) {
+                isModerator = false;
+                syncCounterVisibility();
+                return;
+            }
+            if (!response.ok) throw new Error(`HTTP ${response.status}`);
+
+            const result = await response.json();
+            if (!result.success || !Number.isSafeInteger(result.count) || result.count < 0) {
+                throw new Error('Некорректный ответ онлайн-счётчика');
+            }
+            isModerator = true;
+            countLabel.textContent = `${new Intl.NumberFormat('ru-RU').format(result.count)} онлайн`;
+            counter.dataset.state = 'online';
+            syncCounterVisibility();
+        } catch (error) {
+            isModerator = false;
+            syncCounterVisibility();
+            console.warn('ParkNear: не удалось обновить онлайн-счётчик:', error.message);
+        } finally {
+            countRequestInFlight = false;
+        }
     }
+
+    const visitorId = getVisitorId();
+    if (!visitorId) return;
 
     async function sendHeartbeat() {
         if (heartbeatInFlight || navigator.onLine === false) return;
         heartbeatInFlight = true;
-
         try {
             const controller = new AbortController();
             const timeoutId = setTimeout(() => controller.abort(), 8000);
@@ -86,27 +127,27 @@
             } finally {
                 clearTimeout(timeoutId);
             }
-
             if (!response.ok) throw new Error(`HTTP ${response.status}`);
             const result = await response.json();
-            if (!result.success || !Number.isSafeInteger(result.count) || result.count < 0) {
-                throw new Error('Некорректный ответ онлайн-счётчика');
-            }
-
-            countLabel.textContent = `${new Intl.NumberFormat('ru-RU').format(result.count)} онлайн`;
-            counter.dataset.state = 'online';
+            if (!result.success) throw new Error('Некорректный ответ heartbeat');
         } catch (error) {
-            counter.dataset.state = 'offline';
-            countLabel.textContent = 'Онлайн недоступен';
-            console.warn('ParkNear: не удалось обновить онлайн-счётчик:', error.message);
+            console.warn('ParkNear: не удалось обновить heartbeat:', error.message);
         } finally {
             heartbeatInFlight = false;
+            await refreshModeratorCount();
         }
     }
 
     sendHeartbeat();
     window.setInterval(sendHeartbeat, heartbeatIntervalMs);
     window.addEventListener('online', sendHeartbeat);
+    window.addEventListener('storage', event => {
+        if (event.key === 'parkNearSessionToken') {
+            if (!event.newValue) isModerator = false;
+            syncCounterVisibility();
+            if (event.newValue) refreshModeratorCount();
+        }
+    });
     document.addEventListener('visibilitychange', () => {
         if (document.visibilityState === 'visible') sendHeartbeat();
     });
