@@ -1201,14 +1201,18 @@ test('online heartbeat rejects invalid visitor identifiers', async () => {
 
 test('online count is available only to the configured moderator account', async () => {
     const visitorId = crypto.randomUUID();
-    const moderator = await createUser(
-        'moderator',
-        {},
-        process.env.PARKNEAR_MODERATOR_USER_ID
-    );
-    const regularUser = await createUser('user');
+    const previousModeratorId = process.env.PARKNEAR_MODERATOR_USER_ID;
+    const moderatorId = 'integration-moderator-' + crypto.randomUUID();
+    let moderator;
+    let regularUser;
+
+    // Use an isolated moderator fixture to avoid collisions with other tests.
+    process.env.PARKNEAR_MODERATOR_USER_ID = moderatorId;
 
     try {
+        moderator = await createUser('moderator', {}, moderatorId);
+        regularUser = await createUser('user');
+
         await pool.query(
             `INSERT INTO online_visitors (visitor_id, last_seen_at)
              VALUES ($1, NOW())
@@ -1233,15 +1237,19 @@ test('online count is available only to the configured moderator account', async
         assert.ok(Number.isSafeInteger(result.count));
         assert.ok(result.count >= 1);
     } finally {
+        process.env.PARKNEAR_MODERATOR_USER_ID = previousModeratorId;
         await pool.query(
             'DELETE FROM online_visitors WHERE visitor_id = $1',
             [visitorId]
         );
-        await pool.query('DELETE FROM users WHERE id = $1', [regularUser.id]);
-        await pool.query('DELETE FROM users WHERE id = $1', [moderator.id]);
+        if (regularUser) {
+            await pool.query('DELETE FROM users WHERE id = $1', [regularUser.id]);
+        }
+        if (moderator) {
+            await pool.query('DELETE FROM users WHERE id = $1', [moderator.id]);
+        }
     }
 });
-
 test('online heartbeat counts one browser only once across repeated tabs', async () => {
     const visitorId = crypto.randomUUID();
 
