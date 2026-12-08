@@ -33,7 +33,7 @@ try {
 }
 </script>
 <!-- Стили -->
-<link rel="stylesheet" href="css/style.css?v=20261208-6">
+<link rel="stylesheet" href="css/style.css?v=20261208-7">
 <link rel="stylesheet" href="css/splash.css?v=20261208-2">
 <link rel="stylesheet" href="css/edit.park.css?v=20261207-2">
 <link rel="stylesheet" href="css/park.card.css?v=20261205-6">
@@ -69,9 +69,23 @@ try {
 </div>
 <!-- Карта -->
 <div id="map"></div>
-<div id="onlineUsersCounter" class="online-users-counter" hidden role="status" aria-live="polite" title="Количество посетителей, активных за последние 60 секунд">
-    <span class="online-users-indicator" aria-hidden="true"></span>
-    <span id="onlineUsersCount">Подключение...</span>
+<div id="onlineUsersCounter" class="online-users-counter" hidden>
+    <button
+        id="onlineUsersToggle"
+        class="online-users-toggle"
+        type="button"
+        aria-expanded="false"
+        aria-controls="onlineUsersHistory"
+        title="Открыть почасовую историю онлайна"
+    >
+        <span class="online-users-indicator" aria-hidden="true"></span>
+        <span id="onlineUsersCount" aria-live="polite">Подключение...</span>
+        <span class="online-users-chevron" aria-hidden="true">⌄</span>
+    </button>
+    <div id="onlineUsersHistory" class="online-users-history" hidden>
+        <div class="online-history-title">Пиковый онлайн за 7 дней</div>
+        <div id="onlineUsersHistoryList"></div>
+    </div>
 </div>
 <!-- Выбор города на карте -->
 <div id="citySelectorOnMap" onclick="openCityPicker()">
@@ -1001,7 +1015,7 @@ try {
 <script src="js/map.js?v=20261206-16"></script>
 <script src="js/city-selector.js?v=20261205-5"></script>
 <script src="js/app.js?v=20261207-3"></script>
-<script src="js/online-counter.js?v=20261208-1"></script>
+<script src="js/online-counter.js?v=20261208-2"></script>
 <script src="js/parking-capacity.js?v=20261207-2"></script>
 <script src="js/push-notifications.js?v=20261205-5"></script>
 <script src="js/navigation.js?v=20261205-5"></script>

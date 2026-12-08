@@ -5,6 +5,10 @@
     const counter = document.getElementById('onlineUsersCounter');
     const countLabel = document.getElementById('onlineUsersCount');
     const panel = document.getElementById('panel');
+    const historyPanel = document.getElementById('onlineUsersHistory');
+    const historyList = document.getElementById('onlineUsersHistoryList');
+    const historyToggle = document.getElementById('onlineUsersToggle');
+    let historyRequestInFlight = false;
     const storageKey = 'parkNearOnlineVisitorId';
     const heartbeatIntervalMs = 20 * 1000;
     let heartbeatInFlight = false;
@@ -14,9 +18,11 @@
     if (!apiUrl || !counter || !countLabel) return;
 
     function syncCounterVisibility() {
-        counter.hidden = !isModerator ||
+        const shouldHide = !isModerator ||
             !localStorage.getItem('parkNearSessionToken') ||
             Boolean(panel && panel.classList.contains('active'));
+        counter.hidden = shouldHide;
+        if (shouldHide) closeHistory();
     }
 
     syncCounterVisibility();
@@ -105,6 +111,112 @@
             countRequestInFlight = false;
         }
     }
+
+    function closeHistory() {
+        if (historyPanel) historyPanel.hidden = true;
+        if (historyToggle) historyToggle.setAttribute('aria-expanded', 'false');
+        counter.classList.remove('is-expanded');
+    }
+
+    function renderHistory(hours) {
+        if (!historyList) return;
+        historyList.replaceChildren();
+        if (!Array.isArray(hours) || hours.length === 0) {
+            const empty = document.createElement('p');
+            empty.className = 'online-history-empty';
+            empty.textContent = 'История пока не накоплена';
+            historyList.appendChild(empty);
+            return;
+        }
+
+        const dayFormatter = new Intl.DateTimeFormat('ru-RU', {
+            day: '2-digit', month: '2-digit'
+        });
+        const hourFormatter = new Intl.DateTimeFormat('ru-RU', {
+            hour: '2-digit'
+        });
+        let currentDay = '';
+
+        hours.forEach(item => {
+            const date = new Date(item.hourStart);
+            if (!Number.isFinite(date.getTime())) return;
+            const dayKey = [date.getFullYear(), date.getMonth(), date.getDate()].join('-');
+            if (dayKey !== currentDay) {
+                currentDay = dayKey;
+                const heading = document.createElement('div');
+                heading.className = 'online-history-day';
+                heading.textContent = dayFormatter.format(date);
+                historyList.appendChild(heading);
+            }
+            const row = document.createElement('div');
+            row.className = 'online-history-row';
+            const time = document.createElement('span');
+            time.textContent = hourFormatter.format(date);
+            const peak = document.createElement('strong');
+            peak.textContent = String(Number.isSafeInteger(item.peakCount) ? item.peakCount : 0);
+            row.append(time, peak);
+            historyList.appendChild(row);
+        });
+    }
+
+    async function loadHistory() {
+        if (historyRequestInFlight || !isModerator || !historyList) return;
+        let sessionToken = null;
+        try {
+            sessionToken = localStorage.getItem('parkNearSessionToken');
+        } catch (error) {
+            closeHistory();
+            return;
+        }
+        if (!sessionToken) {
+            closeHistory();
+            return;
+        }
+
+        historyRequestInFlight = true;
+        historyList.textContent = 'Загружаем историю...';
+        try {
+            const response = await fetch(`${apiUrl}/api/online/history`, {
+                method: 'GET',
+                headers: { 'Authorization': `Bearer ${sessionToken}` },
+                cache: 'no-store'
+            });
+            if (response.status === 401 || response.status === 403) {
+                isModerator = false;
+                syncCounterVisibility();
+                return;
+            }
+            if (!response.ok) throw new Error(`HTTP ${response.status}`);
+            const result = await response.json();
+            if (!result.success || !Array.isArray(result.hours)) {
+                throw new Error('Некорректный ответ истории онлайна');
+            }
+            renderHistory(result.hours);
+        } catch (error) {
+            historyList.textContent = 'Не удалось загрузить историю';
+            console.warn('ParkNear: не удалось загрузить историю онлайна:', error.message);
+        } finally {
+            historyRequestInFlight = false;
+        }
+    }
+
+    function toggleHistory() {
+        if (!isModerator || !historyPanel) return;
+        const shouldOpen = historyPanel.hidden;
+        if (!shouldOpen) {
+            closeHistory();
+            return;
+        }
+        historyPanel.hidden = false;
+        historyToggle?.setAttribute('aria-expanded', 'true');
+        counter.classList.add('is-expanded');
+        loadHistory();
+    }
+
+    historyToggle?.addEventListener('click', toggleHistory);
+    historyToggle?.addEventListener('keydown', event => {
+        if (event.key === 'Escape') closeHistory();
+    });
 
     const visitorId = getVisitorId();
     if (!visitorId) return;

@@ -89,6 +89,13 @@ async function initializeDatabase() {
         ON online_visitors (last_seen_at)
         `,
         `
+        CREATE TABLE IF NOT EXISTS online_hourly_stats (
+            hour_start TIMESTAMPTZ PRIMARY KEY,
+            peak_count INTEGER NOT NULL DEFAULT 0 CHECK (peak_count >= 0),
+            sampled_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+        )
+        `,
+        `
         CREATE TABLE IF NOT EXISTS users (
             id TEXT PRIMARY KEY,
             data JSONB NOT NULL DEFAULT '{}'::jsonb,
@@ -882,8 +889,40 @@ app.post(
                  SET last_seen_at = NOW()`,
                 [visitorId.toLowerCase()]
             );
-            // Heartbeat только регистрирует активность. Количество посетителей
-            // выдаётся отдельным endpoint с проверкой прав модератора.
+
+            // Раз в минуту фиксируем пиковое число одновременно активных посетителей
+            // для текущего часа. Блокировка на строке часа защищает от гонок heartbeat.
+            const sampleResult = await pool.query(
+                `WITH sample_slot AS (
+                    INSERT INTO online_hourly_stats
+                        (hour_start, peak_count, sampled_at)
+                    VALUES (date_trunc('hour', NOW()), 0, NOW())
+                    ON CONFLICT (hour_start) DO UPDATE
+                    SET sampled_at = NOW()
+                    WHERE online_hourly_stats.sampled_at <= NOW() - INTERVAL '1 minute'
+                    RETURNING hour_start
+                ),
+                active_visitors AS (
+                    SELECT COUNT(DISTINCT visitor_id)::int AS count
+                    FROM online_visitors
+                    WHERE last_seen_at > NOW() - INTERVAL '60 seconds'
+                      AND EXISTS (SELECT 1 FROM sample_slot)
+                )
+                UPDATE online_hourly_stats AS stats
+                SET peak_count = GREATEST(stats.peak_count, active_visitors.count)
+                FROM active_visitors
+                WHERE stats.hour_start = date_trunc('hour', NOW())
+                  AND EXISTS (SELECT 1 FROM sample_slot)
+                RETURNING stats.hour_start`
+            );
+
+            if (sampleResult.rowCount > 0) {
+                await pool.query(
+                    `DELETE FROM online_hourly_stats
+                     WHERE hour_start < NOW() - INTERVAL '7 days'`
+                );
+            }
+
             return res.json({ success: true });
         } catch (error) {
             console.error('Ошибка обновления онлайн-счётчика:', error.message);
@@ -1404,7 +1443,7 @@ function requireModeratorAccount(req, res, next) {
 app.get(
     '/api/online/count',
     requireAuth,
-    requireModeratorAccount,
+    requireRole('moderator', 'admin'),
     async (req, res) => {
         try {
             const result = await pool.query(
@@ -1418,6 +1457,46 @@ app.get(
             return res.status(503).json({
                 success: false,
                 error: 'Статистика онлайн временно недоступна'
+            });
+        }
+    }
+);
+app.get(
+    '/api/online/history',
+    requireAuth,
+    requireRole('moderator', 'admin'),
+    async (req, res) => {
+        try {
+            const result = await pool.query(
+                `WITH hours AS (
+                    SELECT generate_series(
+                        date_trunc('hour', NOW()) - INTERVAL '167 hours',
+                        date_trunc('hour', NOW()),
+                        INTERVAL '1 hour'
+                    ) AS hour_start
+                )
+                SELECT
+                    hours.hour_start,
+                    COALESCE(stats.peak_count, 0)::int AS peak_count
+                FROM hours
+                LEFT JOIN online_hourly_stats AS stats
+                    ON stats.hour_start = hours.hour_start
+                ORDER BY hours.hour_start ASC`
+            );
+            return res.json({
+                success: true,
+                days: 7,
+                metric: 'hourly_peak',
+                hours: result.rows.map(row => ({
+                    hourStart: row.hour_start,
+                    peakCount: row.peak_count
+                }))
+            });
+        } catch (error) {
+            console.error('Ошибка получения почасовой истории онлайна:', error.message);
+            return res.status(503).json({
+                success: false,
+                error: 'История онлайна временно недоступна'
             });
         }
     }
