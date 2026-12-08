@@ -181,21 +181,21 @@
         } else if (maxAcross - minAcross >= depth) {
             rows.push(minAcross);
         }
-        const stalls = [];
         const toWorld = (along, across) => ({
             x: along * ux + across * vx,
             y: along * uy + across * vy
         });
-        for (const rowStart of rows) {
-            for (let along = minAlong; along + pitch <= maxAlong + 0.001; along += pitch) {
+        const buildRow = (rowStart, startAlong) => {
+            const result = [];
+            for (let along = startAlong; along + pitch <= maxAlong + 0.001; along += pitch) {
                 let corners;
                 if (layoutType === 'angled') {
                     // Повернутый прямоугольник парковочного места под 45°.
                     const ca = Math.cos(angleOffset), sa = Math.sin(angleOffset);
                     const centerAlong = along + pitch / 2;
                     const centerAcross = rowStart + depth / 2;
-                    const halfLength = 2.5;
-                    const halfWidth = 1.25;
+                    const halfLength = STALL_DEPTH / 2;
+                    const halfWidth = STALL_WIDTH / 2;
                     const localCorners = [
                         [-halfLength, -halfWidth],
                         [halfLength, -halfWidth],
@@ -214,9 +214,33 @@
                         [along, rowStart + depth]
                     ].map(([a, b]) => toWorld(a, b));
                 }
-                if (!stallFits(corners, polygon)) continue;
-                stalls.push(corners.map(toGeo));
+                if (stallFits(corners, polygon)) result.push(corners.map(toGeo));
             }
+            return result;
+        };
+
+        // Для диагональной схемы фиксированное начало ряда часто теряет все
+        // места на трапециях: парковочные прямоугольники не совпадают с фазой
+        // границы. Перебираем небольшие сдвиги ряда и продольной сетки, оставляя
+        // строгую проверку попадания каждого места внутрь исходного полигона.
+        if (layoutType === 'angled') {
+            let best = [];
+            const step = 0.5;
+            const maxRowStart = maxAcross - depth;
+            for (let rowStart = minAcross; rowStart <= maxRowStart + 0.001; rowStart += step) {
+                for (let alongStart = minAlong;
+                    alongStart < Math.min(maxAlong, minAlong + pitch) + 0.001;
+                    alongStart += step) {
+                    const candidate = buildRow(rowStart, alongStart);
+                    if (candidate.length > best.length) best = candidate;
+                }
+            }
+            return best;
+        }
+
+        const stalls = [];
+        for (const rowStart of rows) {
+            stalls.push(...buildRow(rowStart, minAlong));
         }
         return stalls;
     }
