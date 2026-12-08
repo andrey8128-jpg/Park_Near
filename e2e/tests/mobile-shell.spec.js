@@ -1,8 +1,15 @@
 const { test, expect } = require('@playwright/test');
 
 test.beforeEach(async ({ page }) => {
-    // The map provider is external and is not part of these deterministic browser tests.
+    // External providers are not part of these deterministic browser tests.
     await page.route('https://api-maps.yandex.ru/**', route => route.abort());
+    // The online counter sends an immediate heartbeat on startup. Keep the
+    // browser tests isolated from the production API and its CORS policy.
+    await page.route('**/api/online/heartbeat', route => route.fulfill({
+        status: 200,
+        contentType: 'application/json',
+        body: JSON.stringify({ success: true, count: 1 })
+    }));
 });
 
 async function prepareMapDataHarness(page) {

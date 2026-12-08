@@ -1,0 +1,113 @@
+(function initOnlineVisitorsCounter() {
+    'use strict';
+
+    const apiUrl = window.PARKNEAR_API_URL;
+    const counter = document.getElementById('onlineUsersCounter');
+    const countLabel = document.getElementById('onlineUsersCount');
+    const panel = document.getElementById('panel');
+    const storageKey = 'parkNearOnlineVisitorId';
+    const heartbeatIntervalMs = 20 * 1000;
+    let heartbeatInFlight = false;
+
+    if (!apiUrl || !counter || !countLabel) return;
+
+    function syncCounterVisibility() {
+        // Счётчик виден только на карте, когда боковая панель закрыта.
+        counter.hidden = Boolean(panel && panel.classList.contains('active'));
+    }
+
+    syncCounterVisibility();
+    if (panel && typeof MutationObserver === 'function') {
+        const panelObserver = new MutationObserver(syncCounterVisibility);
+        panelObserver.observe(panel, {
+            attributes: true,
+            attributeFilter: ['class']
+        });
+    }
+
+    function createVisitorId() {
+        if (window.crypto && typeof window.crypto.randomUUID === 'function') {
+            return window.crypto.randomUUID();
+        }
+        if (!window.crypto || typeof window.crypto.getRandomValues !== 'function') {
+            return null;
+        }
+        const bytes = window.crypto.getRandomValues(new Uint8Array(16));
+        bytes[6] = (bytes[6] & 0x0f) | 0x40;
+        bytes[8] = (bytes[8] & 0x3f) | 0x80;
+        const hex = Array.from(bytes, value => value.toString(16).padStart(2, '0')).join('');
+        return [
+            hex.slice(0, 8),
+            hex.slice(8, 12),
+            hex.slice(12, 16),
+            hex.slice(16, 20),
+            hex.slice(20)
+        ].join('-');
+    }
+
+    function getVisitorId() {
+        try {
+            let visitorId = localStorage.getItem(storageKey);
+            if (!/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(visitorId || '')) {
+                visitorId = createVisitorId();
+                if (!visitorId) return null;
+                localStorage.setItem(storageKey, visitorId);
+            }
+            return visitorId;
+        } catch (error) {
+            console.warn('ParkNear: хранилище онлайн-счётчика недоступно:', error);
+            return null;
+        }
+    }
+
+    const visitorId = getVisitorId();
+    if (!visitorId) {
+        countLabel.textContent = 'Онлайн недоступен';
+        counter.dataset.state = 'offline';
+        return;
+    }
+
+    async function sendHeartbeat() {
+        if (heartbeatInFlight || navigator.onLine === false) return;
+        heartbeatInFlight = true;
+
+        try {
+            const controller = new AbortController();
+            const timeoutId = setTimeout(() => controller.abort(), 8000);
+            let response;
+            try {
+                response = await fetch(`${apiUrl}/api/online/heartbeat`, {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ visitorId }),
+                    cache: 'no-store',
+                    signal: controller.signal
+                });
+            } finally {
+                clearTimeout(timeoutId);
+            }
+
+            if (!response.ok) throw new Error(`HTTP ${response.status}`);
+            const result = await response.json();
+            if (!result.success || !Number.isSafeInteger(result.count) || result.count < 0) {
+                throw new Error('Некорректный ответ онлайн-счётчика');
+            }
+
+            countLabel.textContent = `${new Intl.NumberFormat('ru-RU').format(result.count)} онлайн`;
+            counter.dataset.state = 'online';
+        } catch (error) {
+            counter.dataset.state = 'offline';
+            countLabel.textContent = 'Онлайн недоступен';
+            console.warn('ParkNear: не удалось обновить онлайн-счётчик:', error.message);
+        } finally {
+            heartbeatInFlight = false;
+        }
+    }
+
+    sendHeartbeat();
+    window.setInterval(sendHeartbeat, heartbeatIntervalMs);
+    window.addEventListener('online', sendHeartbeat);
+    document.addEventListener('visibilitychange', () => {
+        if (document.visibilityState === 'visible') sendHeartbeat();
+    });
+})();

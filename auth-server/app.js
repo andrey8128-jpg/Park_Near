@@ -78,6 +78,17 @@ async function recordUserActivity(client, userId) {
 async function initializeDatabase() {
     const statements = [
         `
+        CREATE TABLE IF NOT EXISTS online_visitors (
+            visitor_id TEXT PRIMARY KEY
+                CHECK (visitor_id ~* '^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$'),
+            last_seen_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+        )
+        `,
+        `
+        CREATE INDEX IF NOT EXISTS idx_online_visitors_last_seen
+        ON online_visitors (last_seen_at)
+        `,
+        `
         CREATE TABLE IF NOT EXISTS users (
             id TEXT PRIMARY KEY,
             data JSONB NOT NULL DEFAULT '{}'::jsonb,
@@ -840,6 +851,58 @@ const parkingDetailsRateLimiter = createIpRateLimiter(
     'parking_details',
     120,
     15 * 60 * 1000
+);
+const onlinePresenceRateLimiter = createIpRateLimiter(
+    'online_presence',
+    30000,
+    15 * 60 * 1000
+);
+// ============================================
+// ONLINE: УЧЁТ АКТИВНЫХ ПОСЕТИТЕЛЕЙ PARKNEAR
+// ============================================
+app.post(
+    '/api/online/heartbeat',
+    onlinePresenceRateLimiter,
+    async (req, res) => {
+        const visitorId = req.body?.visitorId;
+        if (
+            typeof visitorId !== 'string' ||
+            !/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(visitorId)
+        ) {
+            return res.status(400).json({
+                success: false,
+                error: 'Некорректный идентификатор посетителя'
+            });
+        }
+        try {
+            const result = await pool.query(
+                `WITH heartbeat AS (
+                    INSERT INTO online_visitors (visitor_id, last_seen_at)
+                    VALUES ($1, NOW())
+                    ON CONFLICT (visitor_id) DO UPDATE
+                    SET last_seen_at = NOW()
+                    RETURNING visitor_id
+                ),
+                active_visitors AS (
+                    SELECT visitor_id
+                    FROM online_visitors
+                    WHERE last_seen_at > NOW() - INTERVAL '60 seconds'
+                    UNION
+                    SELECT visitor_id FROM heartbeat
+                )
+                SELECT COUNT(*)::int AS count
+                FROM active_visitors`,
+                [visitorId.toLowerCase()]
+            );
+            return res.json({ success: true, count: result.rows[0].count });
+        } catch (error) {
+            console.error('Ошибка обновления онлайн-счётчика:', error.message);
+            return res.status(503).json({
+                success: false,
+                error: 'Счётчик онлайн временно недоступен'
+            });
+        }
+    }
 );
 // ============================================
 // YANDEX ID — НАЧАЛО АВТОРИЗАЦИИ
@@ -5256,6 +5319,13 @@ async function cleanupExpiredRateLimits() {
         client.release();
     }
 }
+async function cleanupExpiredOnlineVisitors() {
+    const result = await pool.query(
+        `DELETE FROM online_visitors
+         WHERE last_seen_at < NOW() - INTERVAL '10 minutes'`
+    );
+    return result.rowCount;
+}
 // ============================================
 // ЗАПУСК СЕРВЕРА ПОСЛЕ ПРОВЕРКИ POSTGRESQL
 // ============================================
@@ -5270,6 +5340,15 @@ await cleanupExpiredParkingChanges();
 await cleanupExpiredProcessedOperations();
 await cleanupExpiredAuthSessions();
 await cleanupExpiredLoginTokens();
+await cleanupExpiredOnlineVisitors();
+
+// Очистка устаревших посетителей онлайн каждые 10 минут.
+const onlineVisitorsCleanupTimer = setInterval(() => {
+    cleanupExpiredOnlineVisitors().catch(error => {
+        console.error('Ошибка очистки онлайн-посетителей:', error.message);
+    });
+}, 10 * 60 * 1000);
+onlineVisitorsCleanupTimer.unref();
 
 // Очистка лимитов каждые 6 часов
 const rateLimitCleanupTimer = setInterval(() => {
@@ -5348,6 +5427,7 @@ module.exports = {
     cleanupExpiredParkingHistory,
     cleanupExpiredAuthSessions,
     cleanupExpiredLoginTokens,
+    cleanupExpiredOnlineVisitors,
     cleanupExpiredRateLimits,
     pool
 };
