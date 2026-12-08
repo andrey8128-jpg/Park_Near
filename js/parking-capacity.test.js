@@ -86,6 +86,19 @@ test('irregular tapered polygon gets an automatic estimate for every parking lay
     }
 });
 
+test('perpendicular parking finds three stalls in a slightly skewed compact zone', () => {
+    // Контур с небольшим наклоном: полезная площадь рассчитана на один ряд
+    // из трёх перпендикулярных мест размером 2.5 × 5 метров.
+    const zone = toGeo([
+        [0, 0],
+        [8.5, 0.5],
+        [8, 6.5],
+        [-0.5, 6]
+    ]);
+
+    assert.equal(calculateParkingSpots(zone, 'perpendicular'), 3);
+});
+
 test('concave L-shaped polygon gets a non-zero estimate where stalls fit', () => {
     const zone = toGeo([
         [0, 0],
