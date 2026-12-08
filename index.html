@@ -18,6 +18,11 @@
     <!-- Иконки -->
     <link rel="icon" type="image/png" href="assets/images/logo.png">
     <link rel="apple-touch-icon" sizes="180x180" href="assets/images/logo.png">
+    <!-- Подготавливаем соединения заранее, чтобы сократить задержку загрузки API карты в iOS PWA. -->
+    <link rel="dns-prefetch" href="//api-maps.yandex.ru">
+    <link rel="preconnect" href="https://api-maps.yandex.ru" crossorigin>
+    <link rel="dns-prefetch" href="//yastatic.net">
+    <link rel="preconnect" href="https://yastatic.net" crossorigin>
     <!-- Yandex Maps -->
     <script async src="https://api-maps.yandex.ru/2.1/?apikey=75eb2fa2-7ab4-4322-9fa3-d7581badafd2&lang=ru_RU" onload="window.dispatchEvent(new Event('parknear:maps-api-ready'))"></script> 
 <script>
