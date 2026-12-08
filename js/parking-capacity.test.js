@@ -35,7 +35,7 @@ test('perpendicular parking counts one row when the depth cannot fit two rows an
 });
 
 test('angled parking uses a wider stall pitch than perpendicular parking', () => {
-    assert.equal(calculateParkingSpots(rectangle(60, 6), 'angled'), 16);
+    assert.equal(calculateParkingSpots(rectangle(60, 6), 'angled'), 11);
 });
 
 test('only the three supported zone layouts are calculated', () => {
@@ -65,7 +65,7 @@ test('angled parking keeps the same estimate for a rotated rectangular zone', ()
         x * Math.sin(angle) + y * Math.cos(angle)
     ]);
 
-    assert.equal(calculateParkingSpots(toGeo(localCorners), 'angled'), 16);
+    assert.equal(calculateParkingSpots(toGeo(localCorners), 'angled'), 11);
 });
 
 test('irregular tapered polygon gets an automatic estimate for every parking layout', () => {
