@@ -68,7 +68,7 @@
         return true;
     }
 
-    function generateParkingStalls(coordinates, layoutType = 'perpendicular') {
+    function generateParkingStallsForAxis(coordinates, layoutType = 'perpendicular', preferredAxis = null) {
         if (!Array.isArray(coordinates) || coordinates.length < 3) return [];
         const valid = coordinates.every(p =>
             Array.isArray(p) && p.length >= 2 &&
@@ -105,6 +105,13 @@
         }
         const pcaAngle = 0.5 * Math.atan2(2 * xy, xx - yy);
         let ux = Math.cos(pcaAngle), uy = Math.sin(pcaAngle);
+        if (preferredAxis && Number.isFinite(preferredAxis.dx) && Number.isFinite(preferredAxis.dy)) {
+            const axisLength = Math.hypot(preferredAxis.dx, preferredAxis.dy);
+            if (axisLength > 0.001) {
+                ux = preferredAxis.dx / axisLength;
+                uy = preferredAxis.dy / axisLength;
+            }
+        }
 
         // Для уличной парковки ряд должен идти вдоль реального борта зоны.
         // PCA у трапеций и Г-образных контуров может повернуть ось так,
@@ -243,13 +250,14 @@
             stalls.push(...buildRow(rowStart, minAlong));
         }
 
-        // У трапеции минимальная поперечная координата часто приходится
-        // на узкий угол. Если стартовый ряд не поместился, ищем допустимое
-        // положение одного ряда и фазу сетки. Геометрическая проверка места
-        // остаётся строгой, поэтому за границы зоны парковка не выходит.
-        if (layoutType === 'perpendicular' && stalls.length === 0) {
-            let best = [];
-            const step = 0.5;
+        // Точный поиск положения ряда с шагом 10 см компенсирует
+        // погрешность ручного обведения контура, не уменьшая реальные
+        // габариты места и не разрешая парковочным прямоугольникам выходить
+        // за полигон. Сравниваем с исходной раскладкой, чтобы не потерять
+        // уже найденные два ряда.
+        if (layoutType === 'perpendicular') {
+            let best = stalls;
+            const step = 0.1;
             const maxRowStart = maxAcross - depth;
             for (let rowStart = minAcross;
                 rowStart <= maxRowStart + 0.001;
@@ -265,6 +273,50 @@
         }
 
         return stalls;
+    }
+
+
+    // Для перпендикулярной схемы направление ряда не всегда совпадает
+    // с главной осью PCA: у коротких и слегка перекошенных контуров PCA
+    // может выбрать не ту сторону. Проверяем направления всех рёбер,
+    // сохраняя строгую проверку каждого прямоугольника внутри полигона.
+    function generateParkingStalls(coordinates, layoutType = 'perpendicular') {
+        if (layoutType !== 'perpendicular') {
+            return generateParkingStallsForAxis(coordinates, layoutType);
+        }
+        if (!Array.isArray(coordinates) || coordinates.length < 3) return [];
+
+        const candidates = [null];
+        const originLat = Number(coordinates[0]?.[0]);
+        const originLng = Number(coordinates[0]?.[1]);
+        if (!Number.isFinite(originLat) || !Number.isFinite(originLng)) return [];
+        const longitudeScale = METERS_PER_DEGREE * Math.cos(originLat * Math.PI / 180);
+        if (Math.abs(longitudeScale) < 0.001) return [];
+        const local = coordinates.map(point => ({
+            x: (Number(point?.[1]) - originLng) * longitudeScale,
+            y: (Number(point?.[0]) - originLat) * METERS_PER_DEGREE
+        }));
+        if (local.some(point => !Number.isFinite(point.x) || !Number.isFinite(point.y))) return [];
+
+        for (let i = 0; i < local.length; i++) {
+            const a = local[i];
+            const b = local[(i + 1) % local.length];
+            const dx = b.x - a.x;
+            const dy = b.y - a.y;
+            if (Math.hypot(dx, dy) <= 0.001) continue;
+            candidates.push({ dx, dy }, { dx: -dx, dy: -dy });
+        }
+
+        let best = [];
+        for (const axis of candidates) {
+            const stalls = generateParkingStallsForAxis(
+                coordinates,
+                layoutType,
+                axis
+            );
+            if (stalls.length > best.length) best = stalls;
+        }
+        return best;
     }
 
     function generatePerpendicularStalls(coordinates) {
