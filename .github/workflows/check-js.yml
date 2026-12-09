@@ -63,6 +63,9 @@ jobs:
       - name: Run parking capacity tests
         run: node --test js/parking-capacity.test.js
 
+      - name: Run parking freshness tests
+        run: node --test js/parking-freshness.test.js
+
       - name: Run parking layout tests
         run: node --test js/parking-layout.test.js
 
