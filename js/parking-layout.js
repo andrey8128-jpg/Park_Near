@@ -136,7 +136,9 @@
                     longestEdge = { dx, dy };
                 }
             }
-            if (longestEdge && longestLengthSquared > 0) {
+            // Если направление передано внешним поиском, сохраняем его:
+            // это позволяет сравнить все стороны наклонного/трапециевидного контура.
+            if (!preferredAxis && longestEdge && longestLengthSquared > 0) {
                 const length = Math.sqrt(longestLengthSquared);
                 ux = longestEdge.dx / length;
                 uy = longestEdge.dy / length;
@@ -226,6 +228,25 @@
             return result;
         };
 
+        // Для параллельной парковки ищем положение единственного ряда
+        // и фазу продольной сетки. Старт строго от minAcross/minAlong теряет
+        // места на наклонных и трапециевидных контурах, хотя с небольшим
+        // сдвигом оба прямоугольника целиком помещаются внутри зоны.
+        if (layoutType === 'street') {
+            let best = [];
+            const step = 0.1;
+            const maxRowStart = maxAcross - depth;
+            for (let rowStart = minAcross; rowStart <= maxRowStart + 0.001; rowStart += step) {
+                for (let alongStart = minAlong;
+                    alongStart < Math.min(maxAlong, minAlong + pitch) + 0.001;
+                    alongStart += step) {
+                    const candidate = buildRow(rowStart, alongStart);
+                    if (candidate.length > best.length) best = candidate;
+                }
+            }
+            return best;
+        }
+
         // Для диагональной схемы фиксированное начало ряда часто теряет все
         // места на трапециях: парковочные прямоугольники не совпадают с фазой
         // границы. Перебираем небольшие сдвиги ряда и продольной сетки, оставляя
@@ -285,7 +306,7 @@
     // Для диагональной схемы проверяем оба направления каждой оси, поскольку
     // угол 45° зеркально меняет наклон мест при развороте направления ряда.
     function generateParkingStalls(coordinates, layoutType = 'perpendicular') {
-        if (!['angled', 'perpendicular'].includes(layoutType)) {
+        if (!['street', 'angled', 'perpendicular'].includes(layoutType)) {
             return generateParkingStallsForAxis(coordinates, layoutType);
         }
         if (!Array.isArray(coordinates) || coordinates.length < 3) return [];
@@ -332,7 +353,7 @@
         }
         const pcaAngle = 0.5 * Math.atan2(2 * xy, xx - yy);
         addAxis(Math.cos(pcaAngle), Math.sin(pcaAngle));
-        if (layoutType === 'angled') {
+        if (layoutType === 'angled' || layoutType === 'street') {
             addAxis(-Math.cos(pcaAngle), -Math.sin(pcaAngle));
         }
 
@@ -343,7 +364,7 @@
             const dx = b.x - a.x;
             const dy = b.y - a.y;
             addAxis(dx, dy);
-            if (layoutType === 'angled') addAxis(-dx, -dy);
+            if (layoutType === 'angled' || layoutType === 'street') addAxis(-dx, -dy);
         }
 
         let best = [];
