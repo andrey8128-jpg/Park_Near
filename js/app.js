@@ -188,68 +188,30 @@ function escapeHtml(text) {
         .replace(/'/g, '&#39;');
 }
 window.getParkingOccupancyStatus = function(parking) {
-    const total = Math.max(
-        0,
-        Math.floor(Number(parking?.totalSpots) || 0)
-    );
-
-    const occupied = Math.max(
-        0,
-        Math.min(
-            total,
-            Math.floor(Number(parking?.occupiedSpots) || 0)
-        )
-    );
+    const total = Math.max(0, Math.floor(Number(parking?.totalSpots) || 0));
+    const occupied = Math.max(0, Math.min(total, Math.floor(Number(parking?.occupiedSpots) || 0)));
     const free = Math.max(0, total - occupied);
-    const rawUpdatedAt =
-        parking?.lastUpdatedAt ?? parking?.timestamp ?? null;
-    let updatedAt = 0;
-
-    if (typeof rawUpdatedAt === 'number') {
-        updatedAt = rawUpdatedAt;
-    } else if (typeof rawUpdatedAt === 'string') {
-        const numericDate = Number(rawUpdatedAt);
-        updatedAt = Number.isFinite(numericDate)
-            ? numericDate
-            : Date.parse(rawUpdatedAt);
-    }
-
-    if (updatedAt > 0 && updatedAt < 1e12) {
-        updatedAt *= 1000;
-    }
-
-    const ageMinutes =
-        Number.isFinite(updatedAt) && updatedAt > 0
-            ? Math.max(0, Math.floor((Date.now() - updatedAt) / 60000))
-            : null;
+    const freshness = window.ParkNearParkingFreshness.getFreshness(parking);
 
     if (total <= 0) {
         return {
-            status: 'unknown',
-            totalSpots: total,
-            occupiedSpots: occupied,
-            freeSpots: free,
-            updatedAt: updatedAt || null,
-            ageMinutes
+            status: 'unknown', totalSpots: total, occupiedSpots: occupied,
+            freeSpots: free, updatedAt: freshness.updatedAt,
+            ageMinutes: freshness.ageMinutes, freshness: freshness.state
         };
     }
+
     const ratio = occupied / total;
     let status = 'free';
-    if (free === 0 || ratio >= 0.9) {
-        status = 'occupied';
-    } else if (ratio >= 0.6) {
-        status = 'limited';
-    }
+    if (free === 0 || ratio >= 0.9) status = 'occupied';
+    else if (ratio >= 0.6) status = 'limited';
+
     return {
-        status,
-        totalSpots: total,
-        occupiedSpots: occupied,
-        freeSpots: free,
-        updatedAt: updatedAt || null,
-        ageMinutes
+        status, totalSpots: total, occupiedSpots: occupied,
+        freeSpots: free, updatedAt: freshness.updatedAt,
+        ageMinutes: freshness.ageMinutes, freshness: freshness.state
     };
 };
-
 window.getParkingLastUpdateText = function(timestamp) {
     if (
         timestamp === null ||
@@ -335,7 +297,7 @@ function getDistanceInMeters(lat1, lng1, lat2, lng2) {
 }
 function renderParkingItem(parking, userCoords, compactHome = false) {
     const occupancy = window.getParkingOccupancyStatus(parking);
-    const status = occupancy.status;
+    const status = occupancy.freshness === 'fresh' ? occupancy.status : 'unknown';
 
     const statusLabels = {
         free: 'Есть места',
@@ -399,11 +361,14 @@ function renderParkingItem(parking, userCoords, compactHome = false) {
     // Компактный вид только для вкладки Главная
     if (compactHome) {
         const hasCount =
+            occupancy.freshness === 'fresh' &&
             occupancy.status !== 'unknown' &&
             occupancy.totalSpots > 0;
         const countText = hasCount
             ? `~${occupancy.freeSpots} мест`
-            : statusLabels[status] || 'Нет данных';
+            : occupancy.freshness === 'stale'
+                ? 'Данные устарели'
+                : statusLabels[status] || 'Нет подтверждения';
         const updateText = window.getParkingLastUpdateText(
             occupancy.updatedAt
         );
@@ -438,11 +403,13 @@ function renderParkingItem(parking, userCoords, compactHome = false) {
         `;
     }
     // Старое отображение для остальных разделов
-    const badgeText = status === 'unknown'
-        ? 'Нет данных'
-        : `${statusLabels[status] || 'Нет данных'} · ${
-            window.getParkingLastUpdateText(occupancy.updatedAt)
-        }`;
+    const badgeText = occupancy.freshness === 'stale'
+        ? `Данные устарели · ${window.getParkingLastUpdateText(occupancy.updatedAt)}`
+        : occupancy.freshness !== 'fresh'
+            ? 'Нет подтверждения'
+            : `${statusLabels[status] || 'Нет данных'} · ${
+                window.getParkingLastUpdateText(occupancy.updatedAt)
+            }`;
 
     return `
         <div class="parking-item"
@@ -495,7 +462,7 @@ function getParkingGroupStatus(parkings) {
         const result = window.getParkingOccupancyStatus(parking);
         if (
             result.status === 'unknown' ||
-            result.status === 'stale'
+            result.freshness !== 'fresh'
         ) {
             invalidCount++;
             return;
@@ -1390,11 +1357,16 @@ window.openCenterSheet = async function(parkingId, data) {
             : null;
     
 const hasOccupancy = totalSpots > 0;
+const freshness = window.ParkNearParkingFreshness.getFreshness(data);
+const hasFreshOccupancy =
+    hasOccupancy && freshness.state === 'fresh';
 let status = 'unknown';
-let statusTitle = 'Неизвестно';
+let statusTitle = freshness.state === 'stale'
+    ? 'Данные устарели'
+    : 'Нет подтверждения';
 let statusIcon = window.pnIcon('info', {size:20});
 
-if (hasOccupancy) {
+if (hasFreshOccupancy) {
     const occupancy = occupiedSpots / totalSpots;
 
     if (freeSpots === 0) {
@@ -1469,10 +1441,10 @@ if (hasOccupancy) {
     // Проверка сессии выполняется после показа карточки, чтобы сеть не блокировала её открытие.
     let parkingSessionButton = '';
     // ===================== КОМПАКТНАЯ КАРТОЧКА ПАРКОВКИ =====================
-    const occupiedPercent = hasOccupancy
+    const occupiedPercent = hasFreshOccupancy
         ? Math.round((occupiedSpots / totalSpots) * 100)
         : null;
-    const freePercent = hasOccupancy
+    const freePercent = hasFreshOccupancy
         ? 100 - occupiedPercent
         : null;
     const availabilityHtml = `
@@ -1483,21 +1455,21 @@ if (hasOccupancy) {
                     <strong>${statusTitle}</strong>
                 </div>
                 <div class="pn-card-availability-count">
-                    <strong>${hasOccupancy ? freeSpots : '—'}</strong>
-                    <span>${hasOccupancy ? `из ${totalSpots} мест` : 'места'}</span>
+                    <strong>${hasFreshOccupancy ? freeSpots : '—'}</strong>
+                    <span>${hasFreshOccupancy ? `из ${totalSpots} мест` : 'места'}</span>
                 </div>
             </div>
             <div
-                class="pn-card-progress ${hasOccupancy ? '' : 'is-unknown'}"
+                class="pn-card-progress ${hasFreshOccupancy ? '' : 'is-unknown'}"
                 role="img"
-                aria-label="${hasOccupancy ? `Занято ${occupiedPercent} процентов, свободно ${freePercent} процентов` : 'Нет данных о занятости'}"
+                aria-label="${hasFreshOccupancy ? `Занято ${occupiedPercent} процентов, свободно ${freePercent} процентов` : 'Нет актуальных данных о занятости'}"
             >
                 <span style="width:${occupiedPercent ?? 0}%"></span>
             </div>
             <div class="pn-card-availability-legend">
-                ${hasOccupancy
+                ${hasFreshOccupancy
                     ? `<span>Занято: ${occupiedPercent}%</span><span>Свободно: ${freePercent}%</span>`
-                    : '<span>Нет данных о количестве мест</span>'}
+                    : '<span>Нет актуальных данных о занятости</span>'}
             </div>
         </section>
     `;
@@ -2163,10 +2135,15 @@ const ageMinutes =
 const hasOccupancy = totalSpots > 0;
 const lastUpdateText =
     window.getParkingLastUpdateText(lastUpdatedAt);
+const freshness = window.ParkNearParkingFreshness.getFreshness(data);
+const hasFreshOccupancy =
+    hasOccupancy && freshness.state === 'fresh';
 
-let currentStatus = 'Неизвестно';
+let currentStatus = freshness.state === 'stale'
+    ? 'Данные устарели'
+    : 'Нет подтверждения';
 
-if (hasOccupancy) {
+if (hasFreshOccupancy) {
     const occupancy = occupiedSpots / totalSpots;
 
     if (freeSpots === 0) {
@@ -2218,9 +2195,11 @@ if (hasOccupancy) {
         <span>Статус</span>
         <strong>${safeVal(currentStatus)}</strong>
        <small>
-    ${hasOccupancy
+    ${hasFreshOccupancy
         ? `Свободно ${freeSpots} из ${totalSpots} мест · ${lastUpdateText}`
-        : 'Вместимость парковки не указана'}
+        : hasOccupancy
+            ? `Нет актуального подтверждения · ${lastUpdateText}`
+            : 'Вместимость парковки не указана'}
 </small>
 </div>
             </div>
