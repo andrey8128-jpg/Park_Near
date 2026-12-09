@@ -508,7 +508,7 @@ ${canViewAnalytics ? `
             onclick="toggleProfileSection('analytics'); loadModeratorAnalytics()"
         >
             <span class="pn-profile-row-icon">
-                ${window.pnIcon('chartNoAxesCombined', {size:20})}
+                ${window.pnIcon('users', {size:20})}
             </span>
             <span class="pn-profile-row-content">
                 <strong>Аналитика ParkNear</strong>
