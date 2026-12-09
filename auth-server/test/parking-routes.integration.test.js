@@ -1291,10 +1291,19 @@ test('online history is available to moderator and admin roles only', async () =
     }
 });
 
-test('online heartbeat counts one browser only once across repeated tabs', async () => {
+test('online heartbeat counts one browser once and records its hourly peak', async () => {
     const visitorId = crypto.randomUUID();
+    let moderator;
 
     try {
+        moderator = await createUser('moderator');
+        await pool.query(
+            `INSERT INTO online_hourly_stats (hour_start, peak_count, sampled_at)
+             VALUES (date_trunc('hour', NOW()), 0, NOW() - INTERVAL '2 minutes')
+             ON CONFLICT (hour_start) DO UPDATE
+             SET peak_count = 0, sampled_at = NOW() - INTERVAL '2 minutes'`
+        );
+
         const firstResponse = await request('/api/online/heartbeat', {
             method: 'POST',
             body: { visitorId }
@@ -1318,11 +1327,27 @@ test('online heartbeat counts one browser only once across repeated tabs', async
             [visitorId]
         );
         assert.equal(stored.rows[0].count, 1);
+
+        const historyResponse = await request('/api/online/history', {
+            token: moderator.token
+        });
+        assert.equal(historyResponse.status, 200);
+        const history = await historyResponse.json();
+        assert.equal(history.success, true);
+        const currentHour = history.hours.find(item =>
+            new Date(item.hourStart).getTime() ===
+            new Date(history.hours.at(-1).hourStart).getTime()
+        );
+        assert.ok(currentHour, 'current hour must be present in online history');
+        assert.ok(currentHour.peakCount >= 1, 'one active visitor must be recorded in the hourly peak');
     } finally {
         await pool.query(
             'DELETE FROM online_visitors WHERE visitor_id = $1',
             [visitorId]
         );
+        if (moderator) {
+            await pool.query('DELETE FROM users WHERE id = $1', [moderator.id]);
+        }
     }
 });
 
