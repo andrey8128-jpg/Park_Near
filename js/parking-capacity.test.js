@@ -86,6 +86,29 @@ test('irregular tapered polygon gets an automatic estimate for every parking lay
     }
 });
 
+test('angled and perpendicular layouts follow a rotated tapered parking zone', () => {
+    const angle = 33 * Math.PI / 180;
+    const localZone = [
+        [0, 0],
+        [40, 0],
+        [38, 6],
+        [1, 5.5]
+    ].map(([x, y]) => [
+        x * Math.cos(angle) - y * Math.sin(angle),
+        x * Math.sin(angle) + y * Math.cos(angle)
+    ]);
+    const zone = toGeo(localZone);
+
+    const angled = generateParkingStalls(zone, 'angled');
+    const perpendicular = generateParkingStalls(zone, 'perpendicular');
+
+    // The rotated taper must not collapse to a single preview stall.
+    assert.ok(angled.length >= 5, `Expected at least five angled stalls, got ${angled.length}`);
+    assert.ok(perpendicular.length >= 5, `Expected at least five perpendicular stalls, got ${perpendicular.length}`);
+    assert.equal(calculateParkingSpots(zone, 'angled'), angled.length);
+    assert.equal(calculateParkingSpots(zone, 'perpendicular'), perpendicular.length);
+});
+
 test('perpendicular parking finds three stalls in a slightly skewed compact zone', () => {
     // Контур с небольшим наклоном: полезная площадь рассчитана на один ряд
     // из трёх перпендикулярных мест размером 2.5 × 5 метров.
