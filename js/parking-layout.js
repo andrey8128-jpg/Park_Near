@@ -232,7 +232,10 @@
         // строгую проверку попадания каждого места внутрь исходного полигона.
         if (layoutType === 'angled') {
             let best = [];
-            const step = 0.5;
+            // Для диагональной парковки более мелкий шаг нужен не для
+            // уменьшения автомобиля, а для поиска фазы сетки внутри контура.
+            // Это особенно важно у длинных наклонных трапеций.
+            const step = 0.1;
             const maxRowStart = maxAcross - depth;
             for (let rowStart = minAcross; rowStart <= maxRowStart + 0.001; rowStart += step) {
                 for (let alongStart = minAlong;
@@ -276,12 +279,13 @@
     }
 
 
-    // Для перпендикулярной схемы направление ряда не всегда совпадает
-    // с главной осью PCA: у коротких и слегка перекошенных контуров PCA
-    // может выбрать не ту сторону. Проверяем направления всех рёбер,
-    // сохраняя строгую проверку каждого прямоугольника внутри полигона.
+    // Подбираем направление ряда по самому контуру, а не только по PCA.
+    // Это важно и для диагональной, и для перпендикулярной схемы: у
+    // вытянутых/трапециевидных зон главная ось PCA может не совпадать с бортом.
+    // Для диагональной схемы проверяем оба направления каждой оси, поскольку
+    // угол 45° зеркально меняет наклон мест при развороте направления ряда.
     function generateParkingStalls(coordinates, layoutType = 'perpendicular') {
-        if (layoutType !== 'perpendicular') {
+        if (!['angled', 'perpendicular'].includes(layoutType)) {
             return generateParkingStallsForAxis(coordinates, layoutType);
         }
         if (!Array.isArray(coordinates) || coordinates.length < 3) return [];
@@ -298,13 +302,48 @@
         }));
         if (local.some(point => !Number.isFinite(point.x) || !Number.isFinite(point.y))) return [];
 
+        const seenAxes = new Set();
+        const addAxis = (dx, dy) => {
+            const length = Math.hypot(dx, dy);
+            if (length <= 0.001) return;
+            let nx = dx / length;
+            let ny = dy / length;
+            // Направление оси нормализуем с учётом знака: для angled
+            // противоположное направление имеет самостоятельный смысл.
+            const key = `${Math.round(nx * 10000)},${Math.round(ny * 10000)}`;
+            if (seenAxes.has(key)) return;
+            seenAxes.add(key);
+            candidates.push({ dx, dy });
+        };
+
+        // PCA остаётся одним из кандидатов, но не единственным.
+        let centerX = 0, centerY = 0;
+        for (const point of local) {
+            centerX += point.x / local.length;
+            centerY += point.y / local.length;
+        }
+        let xx = 0, yy = 0, xy = 0;
+        for (const point of local) {
+            const dx = point.x - centerX;
+            const dy = point.y - centerY;
+            xx += dx * dx;
+            yy += dy * dy;
+            xy += dx * dy;
+        }
+        const pcaAngle = 0.5 * Math.atan2(2 * xy, xx - yy);
+        addAxis(Math.cos(pcaAngle), Math.sin(pcaAngle));
+        if (layoutType === 'angled') {
+            addAxis(-Math.cos(pcaAngle), -Math.sin(pcaAngle));
+        }
+
+        // Рёбра полигона дают реальные направления борта парковочной зоны.
         for (let i = 0; i < local.length; i++) {
             const a = local[i];
             const b = local[(i + 1) % local.length];
             const dx = b.x - a.x;
             const dy = b.y - a.y;
-            if (Math.hypot(dx, dy) <= 0.001) continue;
-            candidates.push({ dx, dy }, { dx: -dx, dy: -dy });
+            addAxis(dx, dy);
+            if (layoutType === 'angled') addAxis(-dx, -dy);
         }
 
         let best = [];
