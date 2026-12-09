@@ -86,6 +86,24 @@ test('irregular tapered polygon gets an automatic estimate for every parking lay
     }
 });
 
+test('parallel parking finds two stalls in a rotated tapered curbside zone', () => {
+    const angle = 27 * Math.PI / 180;
+    const localZone = [
+        [0, 0],
+        [13, 0.8],
+        [12.5, 4],
+        [-0.3, 3.2]
+    ].map(([x, y]) => [
+        x * Math.cos(angle) - y * Math.sin(angle),
+        x * Math.sin(angle) + y * Math.cos(angle)
+    ]);
+    const zone = toGeo(localZone);
+
+    const stalls = generateParkingStalls(zone, 'street');
+    assert.equal(stalls.length, 2);
+    assert.equal(calculateParkingSpots(zone, 'street'), stalls.length);
+});
+
 test('angled and perpendicular layouts follow a rotated tapered parking zone', () => {
     const angle = 33 * Math.PI / 180;
     const localZone = [
