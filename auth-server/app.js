@@ -1611,7 +1611,7 @@ app.get(
                         )::date AS day
                     )
                     SELECT
-                        days.day,
+                        TO_CHAR(days.day, 'YYYY-MM-DD') AS day,
                         COUNT(DISTINCT users.id)::int AS registrations,
                         (
                             SELECT COUNT(*)::int
@@ -1655,6 +1655,7 @@ app.get(
                     : null
             });
 
+            res.set('Cache-Control', 'no-store');
             return res.json({
                 success: true,
                 generatedAt: new Date().toISOString(),
