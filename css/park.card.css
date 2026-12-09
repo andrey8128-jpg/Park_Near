@@ -1332,3 +1332,58 @@ body.pn-history-modal-open {
         max-height: 80vh;
     }
 }
+
+
+/* Исправление компоновки заголовка карточки на узких экранах.
+   Справа резервируем место под фиксированную кнопку закрытия. */
+.pn-card-title-row {
+    display: grid;
+    grid-template-columns: 22px minmax(0, 1fr) 36px 36px;
+    align-items: center;
+    gap: 5px;
+    min-width: 0;
+    padding-right: 48px;
+    box-sizing: border-box;
+}
+
+.pn-card-title-row .parking-icon {
+    min-width: 0;
+}
+
+.pn-card-title-row .pn-card-name {
+    min-width: 0;
+    overflow: hidden;
+    overflow-wrap: anywhere;
+    word-break: normal;
+}
+
+.pn-card-title-row .pn-card-favorite,
+.pn-card-title-row .pn-card-edit-icon {
+    width: 36px;
+    height: 36px;
+    min-width: 36px;
+    min-height: 36px;
+    flex: none;
+    justify-self: center;
+    touch-action: manipulation;
+}
+
+@media (max-width: 360px) {
+    .pn-card-title-row {
+        grid-template-columns: 20px minmax(0, 1fr) 34px 34px;
+        gap: 3px;
+        padding-right: 46px;
+    }
+
+    .pn-card-title-row .pn-card-favorite,
+    .pn-card-title-row .pn-card-edit-icon {
+        width: 34px;
+        height: 34px;
+        min-width: 34px;
+        min-height: 34px;
+    }
+
+    .pn-card-name {
+        font-size: 14px;
+    }
+}
