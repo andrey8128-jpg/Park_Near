@@ -1501,6 +1501,191 @@ app.get(
         }
     }
 );
+
+ // ============================================
+ // АНАЛИТИКА ДЛЯ МОДЕРАТОРОВ
+ // ============================================
+app.get(
+    '/api/moderator/analytics',
+    requireAuth,
+    requireRole('moderator', 'admin'),
+    async (req, res) => {
+        try {
+            const [summaryResult, retentionResult, dailyResult, onlineResult] = await Promise.all([
+                pool.query(`
+                    SELECT
+                        COUNT(*)::int AS total_users,
+                        COUNT(*) FILTER (
+                            WHERE created_at::date = CURRENT_DATE
+                        )::int AS registrations_today,
+                        COUNT(*) FILTER (
+                            WHERE created_at >= NOW() - INTERVAL '7 days'
+                        )::int AS registrations_7d,
+                        COUNT(*) FILTER (
+                            WHERE EXISTS (
+                                SELECT 1
+                                FROM jsonb_array_elements_text(
+                                    CASE
+                                        WHEN jsonb_typeof(data #> '{stats,activeDates}') = 'array'
+                                        THEN data #> '{stats,activeDates}'
+                                        ELSE '[]'::jsonb
+                                    END
+                                ) AS active_date(value)
+                                WHERE active_date.value = TO_CHAR(CURRENT_DATE, 'YYYY-MM-DD')
+                            )
+                        )::int AS dau,
+                        COUNT(*) FILTER (
+                            WHERE EXISTS (
+                                SELECT 1
+                                FROM jsonb_array_elements_text(
+                                    CASE
+                                        WHEN jsonb_typeof(data #> '{stats,activeDates}') = 'array'
+                                        THEN data #> '{stats,activeDates}'
+                                        ELSE '[]'::jsonb
+                                    END
+                                ) AS active_date(value)
+                                WHERE active_date.value >= TO_CHAR(CURRENT_DATE - 6, 'YYYY-MM-DD')
+                                  AND active_date.value <= TO_CHAR(CURRENT_DATE, 'YYYY-MM-DD')
+                            )
+                        )::int AS wau,
+                        COUNT(*) FILTER (
+                            WHERE EXISTS (
+                                SELECT 1
+                                FROM jsonb_array_elements_text(
+                                    CASE
+                                        WHEN jsonb_typeof(data #> '{stats,activeDates}') = 'array'
+                                        THEN data #> '{stats,activeDates}'
+                                        ELSE '[]'::jsonb
+                                    END
+                                ) AS active_date(value)
+                                WHERE active_date.value >= TO_CHAR(CURRENT_DATE - 29, 'YYYY-MM-DD')
+                                  AND active_date.value <= TO_CHAR(CURRENT_DATE, 'YYYY-MM-DD')
+                            )
+                        )::int AS mau
+                    FROM users
+                    WHERE id NOT LIKE 'guest_%'
+                `),
+                pool.query(`
+                    WITH cohort_users AS (
+                        SELECT
+                            created_at::date AS signup_date,
+                            CASE
+                                WHEN jsonb_typeof(data #> '{stats,activeDates}') = 'array'
+                                THEN data #> '{stats,activeDates}'
+                                ELSE '[]'::jsonb
+                            END AS active_dates
+                        FROM users
+                        WHERE id NOT LIKE 'guest_%'
+                          AND created_at >= CURRENT_DATE - INTERVAL '90 days'
+                    )
+                    SELECT
+                        COUNT(*) FILTER (
+                            WHERE signup_date <= CURRENT_DATE - 1
+                        )::int AS d1_eligible,
+                        COUNT(*) FILTER (
+                            WHERE signup_date <= CURRENT_DATE - 1
+                              AND active_dates ? TO_CHAR(signup_date + 1, 'YYYY-MM-DD')
+                        )::int AS d1_returned,
+                        COUNT(*) FILTER (
+                            WHERE signup_date <= CURRENT_DATE - 7
+                        )::int AS d7_eligible,
+                        COUNT(*) FILTER (
+                            WHERE signup_date <= CURRENT_DATE - 7
+                              AND active_dates ? TO_CHAR(signup_date + 7, 'YYYY-MM-DD')
+                        )::int AS d7_returned,
+                        COUNT(*) FILTER (
+                            WHERE signup_date <= CURRENT_DATE - 30
+                        )::int AS d30_eligible,
+                        COUNT(*) FILTER (
+                            WHERE signup_date <= CURRENT_DATE - 30
+                              AND active_dates ? TO_CHAR(signup_date + 30, 'YYYY-MM-DD')
+                        )::int AS d30_returned
+                    FROM cohort_users
+                `),
+                pool.query(`
+                    WITH days AS (
+                        SELECT generate_series(
+                            CURRENT_DATE - 6,
+                            CURRENT_DATE,
+                            INTERVAL '1 day'
+                        )::date AS day
+                    )
+                    SELECT
+                        days.day,
+                        COUNT(DISTINCT users.id)::int AS registrations,
+                        (
+                            SELECT COUNT(*)::int
+                            FROM parking_sessions
+                            WHERE created_at >= days.day
+                              AND created_at < days.day + INTERVAL '1 day'
+                        ) AS parking_sessions
+                    FROM days
+                    LEFT JOIN users
+                      ON users.created_at >= days.day
+                     AND users.created_at < days.day + INTERVAL '1 day'
+                     AND users.id NOT LIKE 'guest_%'
+                    GROUP BY days.day
+                    ORDER BY days.day
+                `),
+                pool.query(`
+                    SELECT
+                        hour_start,
+                        peak_count::int AS peak_count
+                    FROM online_hourly_stats
+                    WHERE hour_start >= date_trunc('hour', NOW()) - INTERVAL '167 hours'
+                    ORDER BY hour_start
+                `)
+            ]);
+
+            const operationalResult = await pool.query(`
+                SELECT
+                    (SELECT COUNT(*)::int FROM parkings) AS total_parkings,
+                    (SELECT COUNT(*)::int FROM parking_sessions) AS total_sessions,
+                    (SELECT COUNT(*)::int FROM parking_sessions WHERE data->>'active' = 'true') AS active_sessions,
+                    (SELECT COUNT(*)::int FROM parking_sessions WHERE created_at >= NOW() - INTERVAL '7 days') AS sessions_7d,
+                    (SELECT COUNT(*)::int FROM parking_moderation WHERE status = 'pending') AS pending_moderation
+            `);
+
+            const retention = retentionResult.rows[0];
+            const toRate = (returned, eligible) => ({
+                returned: Number(returned || 0),
+                eligible: Number(eligible || 0),
+                rate: Number(eligible) > 0
+                    ? Math.round(Number(returned) / Number(eligible) * 100)
+                    : null
+            });
+
+            return res.json({
+                success: true,
+                generatedAt: new Date().toISOString(),
+                summary: {
+                    ...summaryResult.rows[0],
+                    ...operationalResult.rows[0]
+                },
+                retention: {
+                    d1: toRate(retention.d1_returned, retention.d1_eligible),
+                    d7: toRate(retention.d7_returned, retention.d7_eligible),
+                    d30: toRate(retention.d30_returned, retention.d30_eligible)
+                },
+                daily: dailyResult.rows.map(row => ({
+                    date: row.day,
+                    registrations: row.registrations,
+                    parkingSessions: row.parking_sessions
+                })),
+                hourlyOnline: onlineResult.rows.map(row => ({
+                    hourStart: row.hour_start,
+                    peakCount: row.peak_count
+                }))
+            });
+        } catch (error) {
+            console.error('Ошибка получения аналитики модератора:', error.message);
+            return res.status(503).json({
+                success: false,
+                error: 'Аналитика временно недоступна'
+            });
+        }
+    }
+);
  // ============================================
  // ПОЛУЧЕНИЕ ОЧЕРЕДИ РУЧНОЙ МОДЕРАЦИИ
  // ============================================
