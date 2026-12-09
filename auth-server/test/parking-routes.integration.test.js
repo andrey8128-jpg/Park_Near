@@ -1325,3 +1325,47 @@ test('online heartbeat counts one browser only once across repeated tabs', async
         );
     }
 });
+
+
+test('moderator analytics is restricted to moderator and admin roles', async () => {
+    let moderator;
+    let admin;
+    let regularUser;
+    try {
+        moderator = await createUser('moderator', {
+            stats: { activeDates: [new Date().toISOString().slice(0, 10)] }
+        });
+        admin = await createUser('admin');
+        regularUser = await createUser('user');
+
+        const anonymousResponse = await request('/api/moderator/analytics');
+        assert.equal(anonymousResponse.status, 401);
+
+        const regularResponse = await request('/api/moderator/analytics', {
+            token: regularUser.token
+        });
+        assert.equal(regularResponse.status, 403);
+
+        for (const account of [moderator, admin]) {
+            const response = await request('/api/moderator/analytics', {
+                token: account.token
+            });
+            assert.equal(response.status, 200);
+            const result = await response.json();
+            assert.equal(result.success, true);
+            assert.ok(Number.isSafeInteger(result.summary.total_users));
+            assert.ok(Number.isSafeInteger(result.summary.dau));
+            assert.ok(Number.isSafeInteger(result.summary.wau));
+            assert.ok(Number.isSafeInteger(result.summary.mau));
+            assert.equal(result.retention.d1.rate === null || Number.isInteger(result.retention.d1.rate), true);
+            assert.equal(result.daily.length, 7);
+            assert.ok(Array.isArray(result.hourlyOnline));
+        }
+    } finally {
+        for (const account of [regularUser, moderator, admin]) {
+            if (account) {
+                await pool.query('DELETE FROM users WHERE id = $1', [account.id]);
+            }
+        }
+    }
+});

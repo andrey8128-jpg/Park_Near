@@ -28,6 +28,10 @@ function renderProfile(content) {
     const favoritesCacheKey = `favorites_${profileUserId}`;
     const isGuest = profileUserId.startsWith('guest_');
  // Доступ к модерации только по серверной роли
+const canViewAnalytics =
+    !isGuest &&
+    !window.isOfflineSession &&
+    ['moderator', 'admin'].includes(currentUser.role);
 const canModerate =
     !isGuest &&
     !window.isOfflineSession &&
@@ -491,6 +495,31 @@ ${canModerate ? `
         </div>
         <div id="moderationUpdateListContainer" class="pn-profile-loading" data-moderation-list="update" hidden>
             Предложений изменений пока нет
+        </div>
+    </div>
+` : ''}
+
+${canViewAnalytics ? `
+    <div class="pn-profile-section-title">Аналитика</div>
+    <section class="pn-profile-menu">
+        <button
+            type="button"
+            class="pn-profile-row"
+            onclick="toggleProfileSection('analytics'); loadModeratorAnalytics()"
+        >
+            <span class="pn-profile-row-icon">
+                ${window.pnIcon('users', {size:20})}
+            </span>
+            <span class="pn-profile-row-content">
+                <strong>Аналитика ParkNear</strong>
+                <small>Активность, возвраты и использование приложения</small>
+            </span>
+            <span class="pn-profile-row-arrow">›</span>
+        </button>
+    </section>
+    <div id="profileSectionAnalyticsContent" class="pn-profile-expand">
+        <div id="moderatorAnalyticsContainer" class="pn-analytics-loading">
+            Нажмите, чтобы загрузить аналитику
         </div>
     </div>
 ` : ''}
@@ -1734,3 +1763,142 @@ async function moderateParkingRequest(moderationId, action, sourceButton = null)
 // Сброс флага старой системы
 window._favoritesLoaded = false;
 window._favoritesLoading = false;
+
+
+// ============================================
+// АНАЛИТИКА PARKNEAR ДЛЯ MODERATOR / ADMIN
+// ============================================
+async function loadModeratorAnalytics() {
+    const container = document.getElementById('moderatorAnalyticsContainer');
+    if (!container) return;
+
+    const role = String(window.currentUser?.role || currentUser?.role || '');
+    const isGuest = String(window.currentUser?.id || currentUser?.id || '').startsWith('guest_');
+    if (isGuest || window.isOfflineSession || !['moderator', 'admin'].includes(role)) {
+        container.textContent = 'Недостаточно прав для просмотра аналитики.';
+        return;
+    }
+
+    const token = localStorage.getItem('parkNearSessionToken');
+    if (!token) {
+        container.textContent = 'Для просмотра аналитики необходимо войти в аккаунт.';
+        return;
+    }
+
+    if (container.dataset.loading === 'true') return;
+    container.dataset.loading = 'true';
+    container.innerHTML = '<div class="pn-analytics-loading">Загружаем статистику...</div>';
+
+    try {
+        const response = await fetch(
+            `${window.PARKNEAR_API_URL}/api/moderator/analytics`,
+            { headers: { Authorization: `Bearer ${token}` } }
+        );
+        const result = await response.json();
+        if (!response.ok || !result.success) {
+            throw new Error(result.error || 'Не удалось загрузить аналитику');
+        }
+
+        const summary = result.summary || {};
+        const retention = result.retention || {};
+        const number = value => Number(value || 0).toLocaleString('ru-RU');
+        const retentionCard = (label, value) => {
+            const rate = value?.rate;
+            return `
+                <div class="pn-analytics-retention-card">
+                    <strong>${label}</strong>
+                    <b>${rate === null || rate === undefined ? 'Недостаточно данных' : `${rate}%`}</b>
+                    <small>${number(value?.returned)} из ${number(value?.eligible)} пользователей</small>
+                </div>
+            `;
+        };
+        const daily = Array.isArray(result.daily) ? result.daily : [];
+        const maxRegistrations = Math.max(1, ...daily.map(day => Number(day.registrations || 0)));
+        const maxSessions = Math.max(1, ...daily.map(day => Number(day.parkingSessions || 0)));
+        const dailyRows = daily.map(day => {
+            const date = new Date(`${day.date}T00:00:00`);
+            const label = Number.isNaN(date.getTime())
+                ? String(day.date || '')
+                : date.toLocaleDateString('ru-RU', { day: '2-digit', month: '2-digit' });
+            const registrations = Number(day.registrations || 0);
+            const sessions = Number(day.parkingSessions || 0);
+            return `
+                <div class="pn-analytics-day">
+                    <span>${escapeHtml(label)}</span>
+                    <div class="pn-analytics-day-bars">
+                        <div title="Регистрации: ${registrations}">
+                            <i style="width:${Math.round(registrations / maxRegistrations * 100)}%"></i>
+                        </div>
+                        <div title="Парковочные сессии: ${sessions}">
+                            <i style="width:${Math.round(sessions / maxSessions * 100)}%"></i>
+                        </div>
+                    </div>
+                    <b>${number(registrations)} / ${number(sessions)}</b>
+                </div>
+            `;
+        }).join('');
+
+        const online = Array.isArray(result.hourlyOnline) ? result.hourlyOnline : [];
+        const dailyOnline = new Map();
+        online.forEach(hour => {
+            const date = String(hour.hourStart || '').slice(0, 10);
+            if (!date) return;
+            dailyOnline.set(date, Math.max(dailyOnline.get(date) || 0, Number(hour.peakCount || 0)));
+        });
+        const onlineRows = Array.from(dailyOnline.entries()).map(([date, peak]) => {
+            const parsed = new Date(`${date}T00:00:00`);
+            const label = Number.isNaN(parsed.getTime())
+                ? date
+                : parsed.toLocaleDateString('ru-RU', { day: '2-digit', month: '2-digit' });
+            return `<span class="pn-analytics-online-day"><b>${escapeHtml(label)}</b><strong>${number(peak)}</strong></span>`;
+        }).join('');
+
+        container.innerHTML = `
+            <div class="pn-analytics-toolbar">
+                <span>Данные на ${new Date(result.generatedAt || Date.now()).toLocaleString('ru-RU')}</span>
+                <button type="button" onclick="loadModeratorAnalytics()">Обновить</button>
+            </div>
+            <div class="pn-analytics-grid">
+                <article><small>Активные сегодня (DAU)</small><strong>${number(summary.dau)}</strong></article>
+                <article><small>Активные за 7 дней (WAU)</small><strong>${number(summary.wau)}</strong></article>
+                <article><small>Активные за 30 дней (MAU)</small><strong>${number(summary.mau)}</strong></article>
+                <article><small>Всего пользователей</small><strong>${number(summary.total_users)}</strong></article>
+                <article><small>Регистрации сегодня</small><strong>${number(summary.registrations_today)}</strong></article>
+                <article><small>Регистрации за 7 дней</small><strong>${number(summary.registrations_7d)}</strong></article>
+                <article><small>Всего парковок</small><strong>${number(summary.total_parkings)}</strong></article>
+                <article><small>Парковочные сессии всего</small><strong>${number(summary.total_sessions)}</strong></article>
+                <article><small>Активные сессии</small><strong>${number(summary.active_sessions)}</strong></article>
+                <article><small>Сессии за 7 дней</small><strong>${number(summary.sessions_7d)}</strong></article>
+                <article><small>Заявки на модерации</small><strong>${number(summary.pending_moderation)}</strong></article>
+            </div>
+            <h4 class="pn-analytics-heading">Возвращаемость пользователей</h4>
+            <div class="pn-analytics-retention">
+                ${retentionCard('D1', retention.d1)}
+                ${retentionCard('D7', retention.d7)}
+                ${retentionCard('D30', retention.d30)}
+            </div>
+            <h4 class="pn-analytics-heading">Регистрации / парковочные сессии за 7 дней</h4>
+            <div class="pn-analytics-legend"><span>Регистрации</span><span>Парковочные сессии</span></div>
+            <div class="pn-analytics-daily">${dailyRows || '<p>Пока нет данных</p>'}</div>
+            <h4 class="pn-analytics-heading">Пиковый онлайн по дням</h4>
+            <div class="pn-analytics-online">${onlineRows || '<p>Пока нет данных</p>'}</div>
+            <p class="pn-analytics-note">
+                DAU/WAU/MAU считаются по сохранённым датам полезной активности.
+                D1/D7/D30 показывают долю зарегистрированных пользователей,
+                вернувшихся на соответствующий день. Поиск пока не учитывается:
+                отдельные события поиска ещё не записываются.
+            </p>
+        `;
+    } catch (error) {
+        console.error('Ошибка загрузки аналитики ParkNear:', error);
+        container.innerHTML = `
+            <div class="pn-analytics-error">
+                ${escapeHtml(error.message || 'Не удалось загрузить аналитику')}
+                <button type="button" onclick="loadModeratorAnalytics()">Повторить</button>
+            </div>
+        `;
+    } finally {
+        container.dataset.loading = 'false';
+    }
+}
+window.loadModeratorAnalytics = loadModeratorAnalytics;
