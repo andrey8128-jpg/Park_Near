@@ -2259,3 +2259,43 @@
     .pn-analytics-retention { grid-template-columns: 1fr; }
     .pn-analytics-day { grid-template-columns: 36px minmax(0, 1fr) 54px; gap: 5px; }
 }
+
+/* Мобильная адаптация аналитики модератора */
+#moderatorAnalyticsContainer {
+    min-width: 0;
+    box-sizing: border-box;
+    padding-bottom: calc(136px + env(safe-area-inset-bottom, 0px));
+}
+.pn-analytics-retention,
+.pn-analytics-retention-card {
+    min-width: 0;
+}
+.pn-analytics-retention-card b {
+    min-width: 0;
+    max-width: 100%;
+    font-size: clamp(14px, 3.2vw, 20px);
+    line-height: 1.25;
+    overflow-wrap: anywhere;
+    word-break: normal;
+}
+.pn-analytics-retention-card small {
+    min-width: 0;
+    overflow-wrap: anywhere;
+}
+@media (max-width: 420px) {
+    .pn-analytics-retention {
+        grid-template-columns: repeat(3, minmax(0, 1fr));
+        gap: 6px;
+    }
+    .pn-analytics-retention-card {
+        padding: 9px 7px;
+        gap: 6px;
+    }
+    .pn-analytics-retention-card b {
+        font-size: clamp(13px, 3.4vw, 17px);
+    }
+    .pn-analytics-retention-card small {
+        font-size: 10px;
+        line-height: 1.3;
+    }
+}
