@@ -890,33 +890,33 @@ app.post(
                 [visitorId.toLowerCase()]
             );
 
-            // Раз в минуту фиксируем пиковое число одновременно активных посетителей
-            // для текущего часа. Блокировка на строке часа защищает от гонок heartbeat.
+            // Сначала резервируем слот измерения. Не объединяем INSERT/UPSERT
+            // и UPDATE той же строки в один SQL statement: PostgreSQL не гарантирует,
+            // что два изменения одной строки через data-modifying CTE применятся
+            // последовательно в рамках одного снимка данных.
             const sampleResult = await pool.query(
-                `WITH sample_slot AS (
-                    INSERT INTO online_hourly_stats
-                        (hour_start, peak_count, sampled_at)
-                    VALUES (date_trunc('hour', NOW()), 0, NOW())
-                    ON CONFLICT (hour_start) DO UPDATE
-                    SET sampled_at = NOW()
-                    WHERE online_hourly_stats.sampled_at <= NOW() - INTERVAL '1 minute'
-                    RETURNING hour_start
-                ),
-                active_visitors AS (
-                    SELECT COUNT(DISTINCT visitor_id)::int AS count
-                    FROM online_visitors
-                    WHERE last_seen_at > NOW() - INTERVAL '60 seconds'
-                      AND EXISTS (SELECT 1 FROM sample_slot)
-                )
-                UPDATE online_hourly_stats AS stats
-                SET peak_count = GREATEST(stats.peak_count, active_visitors.count)
-                FROM active_visitors
-                WHERE stats.hour_start = date_trunc('hour', NOW())
-                  AND EXISTS (SELECT 1 FROM sample_slot)
-                RETURNING stats.hour_start`
+                `INSERT INTO online_hourly_stats
+                    (hour_start, peak_count, sampled_at)
+                 VALUES (date_trunc('hour', NOW()), 0, NOW())
+                 ON CONFLICT (hour_start) DO UPDATE
+                 SET sampled_at = NOW()
+                 WHERE online_hourly_stats.sampled_at <= NOW() - INTERVAL '1 minute'
+                 RETURNING hour_start`
             );
 
             if (sampleResult.rowCount > 0) {
+                const activeResult = await pool.query(
+                    `SELECT COUNT(DISTINCT visitor_id)::int AS count
+                     FROM online_visitors
+                     WHERE last_seen_at > NOW() - INTERVAL '60 seconds'`
+                );
+                await pool.query(
+                    `UPDATE online_hourly_stats
+                     SET peak_count = GREATEST(peak_count, $2)
+                     WHERE hour_start = $1`,
+                    [sampleResult.rows[0].hour_start, activeResult.rows[0].count]
+                );
+
                 await pool.query(
                     `DELETE FROM online_hourly_stats
                      WHERE hour_start < NOW() - INTERVAL '7 days'`
