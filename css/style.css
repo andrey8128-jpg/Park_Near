@@ -2619,6 +2619,13 @@ body.dark-theme .online-history-title {
         border-radius: 15px;
     }
 
+    /* Раскрытая история должна быть шире компактной кнопки-счётчика. */
+    .online-users-counter.is-expanded {
+        box-sizing: border-box;
+        width: min(220px, calc(100vw - 16px));
+        max-width: min(220px, calc(100vw - 16px));
+    }
+
     .online-users-toggle {
         min-width: 0;
         min-height: 34px;
