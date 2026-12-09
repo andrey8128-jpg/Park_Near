@@ -2610,3 +2610,45 @@ body.dark-theme .online-history-title {
 .online-users-counter[hidden] {
     display: none;
 }
+
+/* Компактный онлайн-счётчик: не перекрывает выбор города на мобильных */
+@media (max-width: 600px) {
+    .online-users-counter {
+        min-width: 0;
+        max-width: min(124px, 29vw);
+        border-radius: 15px;
+    }
+
+    .online-users-toggle {
+        min-width: 0;
+        min-height: 34px;
+        gap: 6px;
+        padding: 8px 8px;
+        font-size: 11px;
+    }
+
+    #onlineUsersCount {
+        min-width: 0;
+        overflow: hidden;
+        text-overflow: ellipsis;
+        white-space: nowrap;
+    }
+
+    .online-users-chevron {
+        flex: 0 0 auto;
+        margin-left: auto;
+    }
+
+    .online-users-history {
+        box-sizing: border-box;
+        max-width: 100%;
+        padding-right: 8px;
+        padding-left: 8px;
+        white-space: normal;
+    }
+
+    .online-history-row {
+        gap: 8px;
+        font-size: 11px;
+    }
+}
