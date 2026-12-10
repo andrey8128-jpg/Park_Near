@@ -217,9 +217,14 @@
                 // сохраняем привычную диагональную схему 45°: это не
                 // случай, когда контур задаёт выраженный диагональный скос.
                 const absoluteShortSideAngle = Math.abs(shortSide.angle);
+                // Сохраняем измеренный наклон короткой стороны в широком
+                // диапазоне. Старый диапазон 30–60° принудительно превращал
+                // более крутые/пологие реальные скосы обратно в 45°.
+                // Почти перпендикулярные торцы прямоугольной зоны по-прежнему
+                // используют стандартную диагональную раскладку 45°.
                 const targetAngle =
-                    absoluteShortSideAngle >= Math.PI / 6 &&
-                    absoluteShortSideAngle <= Math.PI / 3
+                    absoluteShortSideAngle >= Math.PI / 9 &&
+                    absoluteShortSideAngle <= (4 * Math.PI) / 9
                         ? shortSide.angle
                         : Math.sign(shortSide.angle || 1) * Math.PI / 4;
                 angleOffset = Math.PI / 2 - targetAngle;
