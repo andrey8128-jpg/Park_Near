@@ -67,6 +67,13 @@ test('geometry rejects self-intersecting polygons with non-zero signed area', ()
     assert.notEqual(validateParkingCoordinates(selfIntersecting), null);
 });
 
+test('geometry accepts a ring with an explicitly repeated closing point', () => {
+    assert.equal(
+        validateParkingCoordinates([...validCoordinates, validCoordinates[0]]),
+        null
+    );
+});
+
 test('geometry rejects repeated adjacent vertices', () => {
     assert.notEqual(validateParkingCoordinates([
         validCoordinates[0],
