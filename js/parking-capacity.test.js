@@ -34,8 +34,7 @@ test('perpendicular parking counts one row when the depth cannot fit two rows an
     assert.equal(calculateParkingSpots(rectangle(55, 10), 'perpendicular'), 22);
 });
 
-test('angled parking follows the short polygon edge and packs adjacent stalls without a gap', () => {
-    const angle = Math.PI / 4;
+test('angled parking stalls follow the long sides of a parallelogram', () => {
     const zone = toGeo([
         [0, 0],
         [60, 0],
@@ -49,21 +48,18 @@ test('angled parking follows the short polygon edge and packs adjacent stalls wi
         x: (lng - BASE_LNG) * METERS_PER_LAT_DEGREE * Math.cos(BASE_LAT * Math.PI / 180),
         y: (lat - BASE_LAT) * METERS_PER_LAT_DEGREE
     });
-    const longSide = {
-        x: Math.cos(angle),
-        y: Math.sin(angle)
-    };
     const first = stalls[0].map(toLocal);
-    const stallLongEdge = first
+    const longEdge = first
         .map((point, index) => {
             const next = first[(index + 1) % first.length];
             return { dx: next.x - point.x, dy: next.y - point.y, length: Math.hypot(next.x - point.x, next.y - point.y) };
         })
         .sort((a, b) => b.length - a.length)[0];
+    const expectedLongSide = { x: 1, y: 0 };
     const alignment = Math.abs(
-        stallLongEdge.dx * longSide.y - stallLongEdge.dy * longSide.x
-    ) / (stallLongEdge.length * Math.hypot(longSide.x, longSide.y));
-    assert.ok(alignment < 0.02, 'Long side of each stall must follow the short polygon side');
+        longEdge.dx * expectedLongSide.y - longEdge.dy * expectedLongSide.x
+    ) / longEdge.length;
+    assert.ok(alignment < 0.02, 'Long side of every stall must be parallel to the parallelogram long sides');
 
     const centers = stalls.slice(0, 2).map(stall => {
         const points = stall.map(toLocal);
@@ -72,12 +68,8 @@ test('angled parking follows the short polygon edge and packs adjacent stalls wi
             y: points.reduce((sum, point) => sum + point.y / points.length, 0)
         };
     });
-    const normal = { x: -Math.sin(angle), y: Math.cos(angle) };
-    const centerOffset = Math.abs(
-        (centers[1].x - centers[0].x) * normal.x +
-        (centers[1].y - centers[0].y) * normal.y
-    );
-    assert.ok(Math.abs(centerOffset - 2.5) < 0.05, 'Adjacent stall long sides must touch with no gap');
+    const centerOffset = Math.abs(centers[1].x - centers[0].x);
+    assert.ok(Math.abs(centerOffset - 5) < 0.05, 'Adjacent 5 m stalls must be packed along the long axis');
 });
 
 test('only the three supported zone layouts are calculated', () => {
@@ -93,7 +85,7 @@ test('invalid geometry returns zero', () => {
     assert.equal(calculateParkingSpots([[52, 13], [52, 13.1]], 'perpendicular'), 0);
 });
 
-test('angled parking follows steep polygon end slopes instead of forcing 45 degrees', () => {
+test('angled parking keeps stall long sides parallel to the long axis in a steep parallelogram', () => {
     const slopeAngle = 70 * Math.PI / 180;
     const halfShift = 6 * Math.cos(slopeAngle);
     const depth = 6 * Math.sin(slopeAngle);
@@ -116,10 +108,10 @@ test('angled parking follows steep polygon end slopes instead of forcing 45 degr
             return { dx: next.x - point.x, dy: next.y - point.y, length: Math.hypot(next.x - point.x, next.y - point.y) };
         })
         .sort((a, b) => b.length - a.length)[0];
-    const expected = { x: Math.cos(slopeAngle), y: Math.sin(slopeAngle) };
+    const expected = { x: 1, y: 0 };
     const cross = Math.abs(longEdge.dx * expected.y - longEdge.dy * expected.x) /
         (longEdge.length * Math.hypot(expected.x, expected.y));
-    assert.ok(cross < 0.02, 'Stall long edge must follow the actual 70-degree polygon slope');
+    assert.ok(cross < 0.02, 'Stall long edge must follow the parallelogram long side');
 });
 
 test('angled parking keeps a stable estimate for a rotated rectangular zone', () => {
