@@ -120,17 +120,29 @@ function validateParkingCoordinates(coordinates) {
 
     const firstLat = coordinates[0][0];
     const firstLng = coordinates[0][1];
+    // Accept both open rings and GeoJSON-style rings whose final point
+    // repeats the first. The repeated closing point is removed only from the
+    // validation projection; the caller's payload is left untouched.
+    const pointTolerance = 1e-7;
+    const crossTolerance = 1e-8;
     const polygonPoints = coordinates.map(point => ({
         x: (point[1] - firstLng) *
             111320 * Math.cos(firstLat * Math.PI / 180),
         y: (point[0] - firstLat) * 111320
     }));
+    if (
+        polygonPoints.length > 3 &&
+        Math.hypot(
+            polygonPoints[0].x - polygonPoints[polygonPoints.length - 1].x,
+            polygonPoints[0].y - polygonPoints[polygonPoints.length - 1].y
+        ) <= pointTolerance
+    ) {
+        polygonPoints.pop();
+    }
 
     // Reject zero-length edges and self-intersections before accepting the
     // polygon. Coordinates are projected to local metres, so the tolerance
     // is expressed in metres rather than degrees.
-    const pointTolerance = 1e-7;
-    const crossTolerance = 1e-8;
     const onSegment = (a, b, point) =>
         Math.abs(
             (b.x - a.x) * (point.y - a.y) -
