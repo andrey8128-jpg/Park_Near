@@ -181,7 +181,7 @@
             case 'street':
                 pitch = 6;
                 depth = 2.5;
-                aisleDepth = 0;
+                aisleDepth = 5;
                 break;
             case 'angled': {
                 // Продольная сторона парковочного места должна идти параллельно
@@ -200,10 +200,9 @@
                     const along = (dx * ux + dy * uy) / length;
                     const across = (dx * vx + dy * vy) / length;
                     const angle = Math.atan2(across, along);
-                    const normalizedAngle = Math.atan2(
-                        Math.sin(angle),
-                        Math.cos(angle)
-                    );
+                    let normalizedAngle = angle;
+                    if (normalizedAngle > Math.PI / 2) normalizedAngle -= Math.PI;
+                    if (normalizedAngle < -Math.PI / 2) normalizedAngle += Math.PI;
                     const deviation = Math.abs(normalizedAngle);
                     if (deviation > bestAngle && deviation > Math.PI / 9) {
                         bestAngle = deviation;
@@ -217,10 +216,12 @@
                 // Если короткая сторона почти перпендикулярна длинной,
                 // сохраняем привычную диагональную схему 45°: это не
                 // случай, когда контур задаёт выраженный диагональный скос.
+                const absoluteShortSideAngle = Math.abs(shortSide.angle);
                 const targetAngle =
-                    shortSide.angle >= Math.PI / 6 && shortSide.angle <= Math.PI / 3
+                    absoluteShortSideAngle >= Math.PI / 6 &&
+                    absoluteShortSideAngle <= Math.PI / 3
                         ? shortSide.angle
-                        : Math.PI / 4;
+                        : Math.sign(shortSide.angle || 1) * Math.PI / 4;
                 angleOffset = Math.PI / 2 - targetAngle;
                 const sinAngle = Math.abs(Math.sin(targetAngle));
                 const cosAngle = Math.abs(Math.cos(targetAngle));
