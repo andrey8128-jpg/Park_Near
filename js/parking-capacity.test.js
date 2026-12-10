@@ -175,3 +175,50 @@ test('capacity estimate exactly matches the stalls rendered by the mini-map', ()
         }
     }
 });
+
+
+test('angled parking row stays parallel to the longest polygon edge', () => {
+    const angle = 29 * Math.PI / 180;
+    const localZone = [
+        [0, 0],
+        [42, 0],
+        [39, 7],
+        [2, 6]
+    ].map(([x, y]) => [
+        x * Math.cos(angle) - y * Math.sin(angle),
+        x * Math.sin(angle) + y * Math.cos(angle)
+    ]);
+    const zone = toGeo(localZone);
+    const stalls = generateParkingStalls(zone, 'angled');
+
+    assert.ok(stalls.length >= 2, 'Expected multiple diagonal stalls');
+
+    const centers = stalls.map(stall => {
+        const points = stall.map(([lat, lng]) => ({
+            x: (lng - BASE_LNG) * METERS_PER_LAT_DEGREE * Math.cos(BASE_LAT * Math.PI / 180),
+            y: (lat - BASE_LAT) * METERS_PER_LAT_DEGREE
+        }));
+        return {
+            x: points.reduce((sum, point) => sum + point.x / points.length, 0),
+            y: points.reduce((sum, point) => sum + point.y / points.length, 0)
+        };
+    });
+    const rowDirection = {
+        x: centers[1].x - centers[0].x,
+        y: centers[1].y - centers[0].y
+    };
+    const longestEdge = {
+        x: localZone[1][0] - localZone[0][0],
+        y: localZone[1][1] - localZone[0][1]
+    };
+    const rowLength = Math.hypot(rowDirection.x, rowDirection.y);
+    const edgeLength = Math.hypot(longestEdge.x, longestEdge.y);
+    const normalizedCross = Math.abs(
+        rowDirection.x * longestEdge.y - rowDirection.y * longestEdge.x
+    ) / (rowLength * edgeLength);
+
+    assert.ok(
+        normalizedCross < 0.02,
+        \`Expected row direction parallel to longest edge, cross=\${normalizedCross}\`
+    );
+});
