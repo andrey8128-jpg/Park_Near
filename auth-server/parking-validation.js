@@ -125,6 +125,61 @@ function validateParkingCoordinates(coordinates) {
             111320 * Math.cos(firstLat * Math.PI / 180),
         y: (point[0] - firstLat) * 111320
     }));
+
+    // Reject zero-length edges and self-intersections before accepting the
+    // polygon. Coordinates are projected to local metres, so the tolerance
+    // is expressed in metres rather than degrees.
+    const pointTolerance = 1e-7;
+    const crossTolerance = 1e-8;
+    const onSegment = (a, b, point) =>
+        Math.abs(
+            (b.x - a.x) * (point.y - a.y) -
+            (b.y - a.y) * (point.x - a.x)
+        ) <= crossTolerance &&
+        point.x >= Math.min(a.x, b.x) - pointTolerance &&
+        point.x <= Math.max(a.x, b.x) + pointTolerance &&
+        point.y >= Math.min(a.y, b.y) - pointTolerance &&
+        point.y <= Math.max(a.y, b.y) + pointTolerance;
+    const orientation = (a, b, c) => {
+        const value =
+            (b.x - a.x) * (c.y - a.y) -
+            (b.y - a.y) * (c.x - a.x);
+        return Math.abs(value) <= crossTolerance ? 0 : Math.sign(value);
+    };
+    const segmentsIntersect = (a, b, c, d) => {
+        const o1 = orientation(a, b, c);
+        const o2 = orientation(a, b, d);
+        const o3 = orientation(c, d, a);
+        const o4 = orientation(c, d, b);
+        if (o1 !== o2 && o3 !== o4) return true;
+        return (o1 === 0 && onSegment(a, b, c)) ||
+            (o2 === 0 && onSegment(a, b, d)) ||
+            (o3 === 0 && onSegment(c, d, a)) ||
+            (o4 === 0 && onSegment(c, d, b));
+    };
+
+    for (let i = 0; i < polygonPoints.length; i++) {
+        const a = polygonPoints[i];
+        const b = polygonPoints[(i + 1) % polygonPoints.length];
+        if (Math.hypot(b.x - a.x, b.y - a.y) <= pointTolerance) {
+            return 'Контур парковки содержит повторяющиеся соседние точки';
+        }
+    }
+    for (let i = 0; i < polygonPoints.length; i++) {
+        const a = polygonPoints[i];
+        const b = polygonPoints[(i + 1) % polygonPoints.length];
+        for (let j = i + 1; j < polygonPoints.length; j++) {
+            // Adjacent edges are expected to share one endpoint.
+            if (j === i + 1 || (i === 0 && j === polygonPoints.length - 1)) {
+                continue;
+            }
+            const c = polygonPoints[j];
+            const d = polygonPoints[(j + 1) % polygonPoints.length];
+            if (segmentsIntersect(a, b, c, d)) {
+                return 'Контур парковки пересекает сам себя';
+            }
+        }
+    }
     let polygonArea = 0;
     for (let i = 0; i < polygonPoints.length; i++) {
         const next = (i + 1) % polygonPoints.length;
