@@ -93,6 +93,35 @@ test('invalid geometry returns zero', () => {
     assert.equal(calculateParkingSpots([[52, 13], [52, 13.1]], 'perpendicular'), 0);
 });
 
+test('angled parking follows steep polygon end slopes instead of forcing 45 degrees', () => {
+    const slopeAngle = 70 * Math.PI / 180;
+    const halfShift = 6 * Math.cos(slopeAngle);
+    const depth = 6 * Math.sin(slopeAngle);
+    const zone = toGeo([
+        [0, 0],
+        [42, 0],
+        [42 - halfShift, depth],
+        [halfShift, depth]
+    ]);
+    const stalls = generateParkingStalls(zone, 'angled');
+    assert.ok(stalls.length >= 2, 'Expected multiple stalls in the tapered zone');
+
+    const points = stalls[0].map(([lat, lng]) => ({
+        x: (lng - BASE_LNG) * METERS_PER_LAT_DEGREE * Math.cos(BASE_LAT * Math.PI / 180),
+        y: (lat - BASE_LAT) * METERS_PER_LAT_DEGREE
+    }));
+    const longEdge = points
+        .map((point, index) => {
+            const next = points[(index + 1) % points.length];
+            return { dx: next.x - point.x, dy: next.y - point.y, length: Math.hypot(next.x - point.x, next.y - point.y) };
+        })
+        .sort((a, b) => b.length - a.length)[0];
+    const expected = { x: Math.cos(slopeAngle), y: Math.sin(slopeAngle) };
+    const cross = Math.abs(longEdge.dx * expected.y - longEdge.dy * expected.x) /
+        (longEdge.length * Math.hypot(expected.x, expected.y));
+    assert.ok(cross < 0.02, 'Stall long edge must follow the actual 70-degree polygon slope');
+});
+
 test('angled parking keeps a stable estimate for a rotated rectangular zone', () => {
     const angle = Math.PI / 6;
     const length = 60;
