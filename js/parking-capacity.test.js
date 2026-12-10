@@ -219,6 +219,6 @@ test('angled parking row stays parallel to the longest polygon edge', () => {
 
     assert.ok(
         normalizedCross < 0.02,
-        \`Expected row direction parallel to longest edge, cross=\${normalizedCross}\`
+        'Expected row direction parallel to longest edge, cross=' + normalizedCross
     );
 });
