@@ -151,7 +151,7 @@ function validateParkingCoordinates(coordinates) {
         const o2 = orientation(a, b, d);
         const o3 = orientation(c, d, a);
         const o4 = orientation(c, d, b);
-        if (o1 !== o2 && o3 !== o4) return true;
+        if (o1 * o2 < 0 && o3 * o4 < 0) return true;
         return (o1 === 0 && onSegment(a, b, c)) ||
             (o2 === 0 && onSegment(a, b, d)) ||
             (o3 === 0 && onSegment(c, d, a)) ||
