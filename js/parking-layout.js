@@ -181,17 +181,60 @@
             case 'street':
                 pitch = 6;
                 depth = 2.5;
-                aisleDepth = 0;
-                break;
-            case 'angled':
-                angleOffset = Math.PI / 4;
-                // Шаг вдоль ряда и глубина учитывают габарит повернутого автомобиля.
-                pitch = STALL_DEPTH * Math.sin(angleOffset) +
-                    STALL_WIDTH * Math.cos(angleOffset);
-                depth = STALL_DEPTH * Math.cos(angleOffset) +
-                    STALL_WIDTH * Math.sin(angleOffset);
                 aisleDepth = 5;
                 break;
+            case 'angled': {
+                // Продольная сторона парковочного места должна идти параллельно
+                // короткой стороне полигона. Учитываем реальную геометрию,
+                // а не фиксированные 45°: у трапеции угол коротких сторон может
+                // немного отличаться от идеального.
+                let shortSide = null;
+                let bestAngle = 0;
+                for (let i = 0; i < polygon.length; i++) {
+                    const a = polygon[i];
+                    const b = polygon[(i + 1) % polygon.length];
+                    const dx = b.x - a.x;
+                    const dy = b.y - a.y;
+                    const length = Math.hypot(dx, dy);
+                    if (length < 1) continue;
+                    const along = (dx * ux + dy * uy) / length;
+                    const across = (dx * vx + dy * vy) / length;
+                    const angle = Math.atan2(across, along);
+                    let normalizedAngle = angle;
+                    if (normalizedAngle > Math.PI / 2) normalizedAngle -= Math.PI;
+                    if (normalizedAngle < -Math.PI / 2) normalizedAngle += Math.PI;
+                    const deviation = Math.abs(normalizedAngle);
+                    if (deviation > bestAngle && deviation > Math.PI / 9) {
+                        bestAngle = deviation;
+                        shortSide = { angle: normalizedAngle, length };
+                    }
+                }
+                if (!shortSide) return [];
+
+                // angleOffset задаёт направление длинной стороны места
+                // относительно продольной оси зоны.
+                // Если короткая сторона почти перпендикулярна длинной,
+                // сохраняем привычную диагональную схему 45°: это не
+                // случай, когда контур задаёт выраженный диагональный скос.
+                const absoluteShortSideAngle = Math.abs(shortSide.angle);
+                const targetAngle =
+                    absoluteShortSideAngle >= Math.PI / 6 &&
+                    absoluteShortSideAngle <= Math.PI / 3
+                        ? shortSide.angle
+                        : Math.sign(shortSide.angle || 1) * Math.PI / 4;
+                angleOffset = Math.PI / 2 - targetAngle;
+                const sinAngle = Math.abs(Math.sin(targetAngle));
+                const cosAngle = Math.abs(Math.cos(targetAngle));
+                if (sinAngle < 0.1) return [];
+
+                // Соседние места смещаются настолько, чтобы расстояние между
+                // их параллельными длинными сторонами было ровно 2.5 м.
+                // Это убирает искусственные промежутки, не допуская наложения.
+                pitch = STALL_WIDTH / sinAngle;
+                depth = STALL_DEPTH * sinAngle + STALL_WIDTH * cosAngle;
+                aisleDepth = 0;
+                break;
+            }
             case 'perpendicular':
                 pitch = STALL_WIDTH;
                 depth = STALL_DEPTH;
@@ -330,7 +373,10 @@
         }
         if (!Array.isArray(coordinates) || coordinates.length < 3) return [];
 
-        const candidates = [null];
+        // Для диагональной парковки продольная линия ряда должна быть
+        // параллельна самой длинной стороне зоны. PCA и короткие рёбра здесь
+        // не используем: они могут повернуть шаблон поперёк вытянутого контура.
+        const candidates = layoutType === 'angled' ? [] : [null];
         const originLat = Number(coordinates[0]?.[0]);
         const originLng = Number(coordinates[0]?.[1]);
         if (!Number.isFinite(originLat) || !Number.isFinite(originLng)) return [];
@@ -356,7 +402,32 @@
             candidates.push({ dx, dy });
         };
 
-        // PCA остаётся одним из кандидатов, но не единственным.
+        if (layoutType === 'angled') {
+            let longestEdgeLength = 0;
+            const edges = [];
+            for (let i = 0; i < local.length; i++) {
+                const a = local[i];
+                const b = local[(i + 1) % local.length];
+                const dx = b.x - a.x;
+                const dy = b.y - a.y;
+                const length = Math.hypot(dx, dy);
+                if (length <= 0.001) continue;
+                edges.push({ dx, dy, length });
+                longestEdgeLength = Math.max(longestEdgeLength, length);
+            }
+
+            // Берём все стороны, практически равные максимальной по длине.
+            // Это сохраняет оба направления у прямоугольников и симметричных зон.
+            const edgeTolerance = Math.max(0.05, longestEdgeLength * 0.001);
+            for (const edge of edges) {
+                if (longestEdgeLength - edge.length > edgeTolerance) continue;
+                addAxis(edge.dx, edge.dy);
+                addAxis(-edge.dx, -edge.dy);
+            }
+        }
+
+        // PCA остаётся кандидатом для параллельной и перпендикулярной схем.
+        // Для диагональной схемы направление уже задано длинной стороной.
         let centerX = 0, centerY = 0;
         for (const point of local) {
             centerX += point.x / local.length;
@@ -371,13 +442,15 @@
             xy += dx * dy;
         }
         const pcaAngle = 0.5 * Math.atan2(2 * xy, xx - yy);
-        addAxis(Math.cos(pcaAngle), Math.sin(pcaAngle));
-        if (layoutType === 'angled' || layoutType === 'street') {
-            addAxis(-Math.cos(pcaAngle), -Math.sin(pcaAngle));
+        if (layoutType !== 'angled') {
+            addAxis(Math.cos(pcaAngle), Math.sin(pcaAngle));
+            if (layoutType === 'street') {
+                addAxis(-Math.cos(pcaAngle), -Math.sin(pcaAngle));
+            }
         }
 
-        // Рёбра полигона дают реальные направления борта парковочной зоны.
-        for (let i = 0; i < local.length; i++) {
+        // Для остальных схем рёбра полигона остаются кандидатами направления.
+        if (layoutType !== 'angled') for (let i = 0; i < local.length; i++) {
             const a = local[i];
             const b = local[(i + 1) % local.length];
             const dx = b.x - a.x;

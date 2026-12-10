@@ -34,8 +34,50 @@ test('perpendicular parking counts one row when the depth cannot fit two rows an
     assert.equal(calculateParkingSpots(rectangle(55, 10), 'perpendicular'), 22);
 });
 
-test('angled parking uses a wider stall pitch than perpendicular parking', () => {
-    assert.equal(calculateParkingSpots(rectangle(60, 6), 'angled'), 11);
+test('angled parking follows the short polygon edge and packs adjacent stalls without a gap', () => {
+    const angle = Math.PI / 4;
+    const zone = toGeo([
+        [0, 0],
+        [60, 0],
+        [65.657, 5.657],
+        [5.657, 5.657]
+    ]);
+    const stalls = generateParkingStalls(zone, 'angled');
+    assert.ok(stalls.length >= 5);
+
+    const toLocal = ([lat, lng]) => ({
+        x: (lng - BASE_LNG) * METERS_PER_LAT_DEGREE * Math.cos(BASE_LAT * Math.PI / 180),
+        y: (lat - BASE_LAT) * METERS_PER_LAT_DEGREE
+    });
+    const longSide = {
+        x: Math.cos(angle),
+        y: Math.sin(angle)
+    };
+    const first = stalls[0].map(toLocal);
+    const stallLongEdge = first
+        .map((point, index) => {
+            const next = first[(index + 1) % first.length];
+            return { dx: next.x - point.x, dy: next.y - point.y, length: Math.hypot(next.x - point.x, next.y - point.y) };
+        })
+        .sort((a, b) => b.length - a.length)[0];
+    const alignment = Math.abs(
+        stallLongEdge.dx * longSide.y - stallLongEdge.dy * longSide.x
+    ) / (stallLongEdge.length * Math.hypot(longSide.x, longSide.y));
+    assert.ok(alignment < 0.02, 'Long side of each stall must follow the short polygon side');
+
+    const centers = stalls.slice(0, 2).map(stall => {
+        const points = stall.map(toLocal);
+        return {
+            x: points.reduce((sum, point) => sum + point.x / points.length, 0),
+            y: points.reduce((sum, point) => sum + point.y / points.length, 0)
+        };
+    });
+    const normal = { x: -Math.sin(angle), y: Math.cos(angle) };
+    const centerOffset = Math.abs(
+        (centers[1].x - centers[0].x) * normal.x +
+        (centers[1].y - centers[0].y) * normal.y
+    );
+    assert.ok(Math.abs(centerOffset - 2.5) < 0.05, 'Adjacent stall long sides must touch with no gap');
 });
 
 test('only the three supported zone layouts are calculated', () => {
@@ -51,7 +93,7 @@ test('invalid geometry returns zero', () => {
     assert.equal(calculateParkingSpots([[52, 13], [52, 13.1]], 'perpendicular'), 0);
 });
 
-test('angled parking keeps the same estimate for a rotated rectangular zone', () => {
+test('angled parking keeps a stable estimate for a rotated rectangular zone', () => {
     const angle = Math.PI / 6;
     const length = 60;
     const depth = 6;
@@ -65,7 +107,7 @@ test('angled parking keeps the same estimate for a rotated rectangular zone', ()
         x * Math.sin(angle) + y * Math.cos(angle)
     ]);
 
-    assert.equal(calculateParkingSpots(toGeo(localCorners), 'angled'), 11);
+    assert.equal(calculateParkingSpots(toGeo(localCorners), 'angled'), 16);
 });
 
 test('irregular tapered polygon gets an automatic estimate for every parking layout', () => {
@@ -174,4 +216,51 @@ test('capacity estimate exactly matches the stalls rendered by the mini-map', ()
             );
         }
     }
+});
+
+
+test('angled parking row stays parallel to the longest polygon edge', () => {
+    const angle = 29 * Math.PI / 180;
+    const localZone = [
+        [0, 0],
+        [42, 0],
+        [39, 7],
+        [2, 6]
+    ].map(([x, y]) => [
+        x * Math.cos(angle) - y * Math.sin(angle),
+        x * Math.sin(angle) + y * Math.cos(angle)
+    ]);
+    const zone = toGeo(localZone);
+    const stalls = generateParkingStalls(zone, 'angled');
+
+    assert.ok(stalls.length >= 2, 'Expected multiple diagonal stalls');
+
+    const centers = stalls.map(stall => {
+        const points = stall.map(([lat, lng]) => ({
+            x: (lng - BASE_LNG) * METERS_PER_LAT_DEGREE * Math.cos(BASE_LAT * Math.PI / 180),
+            y: (lat - BASE_LAT) * METERS_PER_LAT_DEGREE
+        }));
+        return {
+            x: points.reduce((sum, point) => sum + point.x / points.length, 0),
+            y: points.reduce((sum, point) => sum + point.y / points.length, 0)
+        };
+    });
+    const rowDirection = {
+        x: centers[1].x - centers[0].x,
+        y: centers[1].y - centers[0].y
+    };
+    const longestEdge = {
+        x: localZone[1][0] - localZone[0][0],
+        y: localZone[1][1] - localZone[0][1]
+    };
+    const rowLength = Math.hypot(rowDirection.x, rowDirection.y);
+    const edgeLength = Math.hypot(longestEdge.x, longestEdge.y);
+    const normalizedCross = Math.abs(
+        rowDirection.x * longestEdge.y - rowDirection.y * longestEdge.x
+    ) / (rowLength * edgeLength);
+
+    assert.ok(
+        normalizedCross < 0.02,
+        'Expected row direction parallel to longest edge, cross=' + normalizedCross
+    );
 });
