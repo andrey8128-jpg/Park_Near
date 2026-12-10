@@ -882,6 +882,7 @@ app.get(
     '/api/online/visitor-token',
     onlineVisitorTokenRateLimiter,
     (req, res) => {
+        res.set('Cache-Control', 'no-store');
         if (!isValidOnlineVisitorSecret(ONLINE_VISITOR_SECRET)) {
             return res.status(503).json({
                 success: false,
