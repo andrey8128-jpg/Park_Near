@@ -39,8 +39,8 @@ test('angled parking follows the short polygon edge and packs adjacent stalls wi
     const zone = toGeo([
         [0, 0],
         [60, 0],
-        [64.24, 4.24],
-        [4.24, 4.24]
+        [65.657, 5.657],
+        [5.657, 5.657]
     ]);
     const stalls = generateParkingStalls(zone, 'angled');
     assert.ok(stalls.length >= 5);
