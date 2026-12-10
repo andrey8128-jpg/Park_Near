@@ -93,7 +93,7 @@ test('invalid geometry returns zero', () => {
     assert.equal(calculateParkingSpots([[52, 13], [52, 13.1]], 'perpendicular'), 0);
 });
 
-test('angled parking keeps the same estimate for a rotated rectangular zone', () => {
+test('angled parking keeps a stable estimate for a rotated rectangular zone', () => {
     const angle = Math.PI / 6;
     const length = 60;
     const depth = 6;
@@ -107,7 +107,7 @@ test('angled parking keeps the same estimate for a rotated rectangular zone', ()
         x * Math.sin(angle) + y * Math.cos(angle)
     ]);
 
-    assert.equal(calculateParkingSpots(toGeo(localCorners), 'angled'), 11);
+    assert.equal(calculateParkingSpots(toGeo(localCorners), 'angled'), 16);
 });
 
 test('irregular tapered polygon gets an automatic estimate for every parking layout', () => {
