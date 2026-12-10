@@ -183,15 +183,50 @@
                 depth = 2.5;
                 aisleDepth = 0;
                 break;
-            case 'angled':
-                angleOffset = Math.PI / 4;
-                // Шаг вдоль ряда и глубина учитывают габарит повернутого автомобиля.
-                pitch = STALL_DEPTH * Math.sin(angleOffset) +
-                    STALL_WIDTH * Math.cos(angleOffset);
-                depth = STALL_DEPTH * Math.cos(angleOffset) +
-                    STALL_WIDTH * Math.sin(angleOffset);
-                aisleDepth = 5;
+            case 'angled': {
+                // Продольная сторона парковочного места должна идти параллельно
+                // короткой стороне полигона. Учитываем реальную геометрию,
+                // а не фиксированные 45°: у трапеции угол коротких сторон может
+                // немного отличаться от идеального.
+                let shortSide = null;
+                let bestAngle = 0;
+                for (let i = 0; i < polygon.length; i++) {
+                    const a = polygon[i];
+                    const b = polygon[(i + 1) % polygon.length];
+                    const dx = b.x - a.x;
+                    const dy = b.y - a.y;
+                    const length = Math.hypot(dx, dy);
+                    if (length < 1) continue;
+                    const along = (dx * ux + dy * uy) / length;
+                    const across = (dx * vx + dy * vy) / length;
+                    const angle = Math.atan2(across, along);
+                    const normalizedAngle = Math.atan2(
+                        Math.sin(angle),
+                        Math.cos(angle)
+                    );
+                    const deviation = Math.abs(normalizedAngle);
+                    if (deviation > bestAngle && deviation > Math.PI / 9) {
+                        bestAngle = deviation;
+                        shortSide = { angle: normalizedAngle, length };
+                    }
+                }
+                if (!shortSide) return [];
+
+                // angleOffset задаёт направление длинной стороны места
+                // относительно продольной оси зоны.
+                angleOffset = Math.PI / 2 - shortSide.angle;
+                const sinAngle = Math.abs(Math.sin(shortSide.angle));
+                const cosAngle = Math.abs(Math.cos(shortSide.angle));
+                if (sinAngle < 0.1) return [];
+
+                // Соседние места смещаются настолько, чтобы расстояние между
+                // их параллельными длинными сторонами было ровно 2.5 м.
+                // Это убирает искусственные промежутки, не допуская наложения.
+                pitch = STALL_WIDTH / sinAngle;
+                depth = STALL_DEPTH * sinAngle + STALL_WIDTH * cosAngle;
+                aisleDepth = 0;
                 break;
+            }
             case 'perpendicular':
                 pitch = STALL_WIDTH;
                 depth = STALL_DEPTH;
