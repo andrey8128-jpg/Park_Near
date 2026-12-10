@@ -30,8 +30,8 @@ test('visitor token rejects a modified payload or signature', () => {
     const token = createVisitorToken(secret, now);
     const [payload, signature] = token.split('.');
     const modifiedPayload = (payload[0] === 'a' ? 'b' : 'a') + payload.slice(1);
-    const modifiedSignature = signature.slice(0, -1) +
-        (signature.endsWith('a') ? 'b' : 'a');
+    const modifiedSignature = (signature[0] === 'a' ? 'b' : 'a') +
+        signature.slice(1);
 
     assert.equal(
         verifyVisitorToken(modifiedPayload + '.' + signature, secret, now),
