@@ -184,59 +184,13 @@
                 aisleDepth = 5;
                 break;
             case 'angled': {
-                // Продольная сторона парковочного места должна идти параллельно
-                // короткой стороне полигона. Учитываем реальную геометрию,
-                // а не фиксированные 45°: у трапеции угол коротких сторон может
-                // немного отличаться от идеального.
-                let shortSide = null;
-                let bestAngle = 0;
-                for (let i = 0; i < polygon.length; i++) {
-                    const a = polygon[i];
-                    const b = polygon[(i + 1) % polygon.length];
-                    const dx = b.x - a.x;
-                    const dy = b.y - a.y;
-                    const length = Math.hypot(dx, dy);
-                    if (length < 1) continue;
-                    const along = (dx * ux + dy * uy) / length;
-                    const across = (dx * vx + dy * vy) / length;
-                    const angle = Math.atan2(across, along);
-                    let normalizedAngle = angle;
-                    if (normalizedAngle > Math.PI / 2) normalizedAngle -= Math.PI;
-                    if (normalizedAngle < -Math.PI / 2) normalizedAngle += Math.PI;
-                    const deviation = Math.abs(normalizedAngle);
-                    if (deviation > bestAngle && deviation > Math.PI / 9) {
-                        bestAngle = deviation;
-                        shortSide = { angle: normalizedAngle, length };
-                    }
-                }
-                if (!shortSide) return [];
-
-                // angleOffset задаёт направление длинной стороны места
-                // относительно продольной оси зоны.
-                // Если короткая сторона почти перпендикулярна длинной,
-                // сохраняем привычную диагональную схему 45°: это не
-                // случай, когда контур задаёт выраженный диагональный скос.
-                const absoluteShortSideAngle = Math.abs(shortSide.angle);
-                // Сохраняем измеренный наклон короткой стороны в широком
-                // диапазоне. Старый диапазон 30–60° принудительно превращал
-                // более крутые/пологие реальные скосы обратно в 45°.
-                // Почти перпендикулярные торцы прямоугольной зоны по-прежнему
-                // используют стандартную диагональную раскладку 45°.
-                const targetAngle =
-                    absoluteShortSideAngle >= Math.PI / 9 &&
-                    absoluteShortSideAngle <= (4 * Math.PI) / 9
-                        ? shortSide.angle
-                        : Math.sign(shortSide.angle || 1) * Math.PI / 4;
-                angleOffset = Math.PI / 2 - targetAngle;
-                const sinAngle = Math.abs(Math.sin(targetAngle));
-                const cosAngle = Math.abs(Math.cos(targetAngle));
-                if (sinAngle < 0.1) return [];
-
-                // Соседние места смещаются настолько, чтобы расстояние между
-                // их параллельными длинными сторонами было ровно 2.5 м.
-                // Это убирает искусственные промежутки, не допуская наложения.
-                pitch = STALL_WIDTH / sinAngle;
-                depth = STALL_DEPTH * sinAngle + STALL_WIDTH * cosAngle;
+                // Форма парковочного места повторяет ориентацию параллелограмма:
+                // длинные стороны мест параллельны длинным сторонам контура.
+                // Продольная ось ux выбирается внешним поиском по длинным рёбрам.
+                // Место 5 м ориентировано вдоль ux, ширина 2.5 м — поперёк.
+                angleOffset = Math.PI / 2;
+                pitch = STALL_DEPTH;
+                depth = STALL_WIDTH;
                 aisleDepth = 0;
                 break;
             }
