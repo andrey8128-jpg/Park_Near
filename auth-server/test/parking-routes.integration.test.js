@@ -4,6 +4,9 @@ const crypto = require('node:crypto');
 
 process.env.NODE_ENV = 'test';
 process.env.PARKNEAR_MODERATOR_USER_ID = 'integration-moderator';
+process.env.ONLINE_VISITOR_SECRET = 'integration-online-visitor-secret-at-least-32-bytes';
+
+const { verifyVisitorToken } = require('../online-presence');
 
 const {
     app,
@@ -1188,13 +1191,13 @@ test('idempotency cleanup deletes expired operation types in bounded batches and
     );
 });
 
-test('online heartbeat rejects invalid visitor identifiers', async () => {
+test('online heartbeat rejects unsigned visitor identifiers', async () => {
     const response = await request('/api/online/heartbeat', {
         method: 'POST',
         body: { visitorId: 'not-a-uuid' }
     });
 
-    assert.equal(response.status, 400);
+    assert.equal(response.status, 401);
     const result = await response.json();
     assert.equal(result.success, false);
 });
@@ -1291,8 +1294,8 @@ test('online history is available to moderator and admin roles only', async () =
     }
 });
 
-test('online heartbeat counts one browser once and records its hourly peak', async () => {
-    const visitorId = crypto.randomUUID();
+test('online heartbeat counts one signed browser once and records its hourly peak', async () => {
+    let visitorId;
     let moderator;
 
     try {
@@ -1304,9 +1307,21 @@ test('online heartbeat counts one browser once and records its hourly peak', asy
              SET peak_count = 0, sampled_at = NOW() - INTERVAL '2 minutes'`
         );
 
+        const tokenResponse = await request('/api/online/visitor-token');
+        assert.equal(tokenResponse.status, 200);
+        const tokenResult = await tokenResponse.json();
+        assert.equal(tokenResult.success, true);
+        const token = tokenResult.token;
+        const verifiedVisitor = verifyVisitorToken(
+            token,
+            process.env.ONLINE_VISITOR_SECRET
+        );
+        assert.ok(verifiedVisitor);
+        visitorId = verifiedVisitor.visitorId;
+
         const firstResponse = await request('/api/online/heartbeat', {
             method: 'POST',
-            body: { visitorId }
+            body: { token }
         });
         assert.equal(firstResponse.status, 200);
         const first = await firstResponse.json();
@@ -1315,7 +1330,7 @@ test('online heartbeat counts one browser once and records its hourly peak', asy
 
         const secondResponse = await request('/api/online/heartbeat', {
             method: 'POST',
-            body: { visitorId }
+            body: { token }
         });
         assert.equal(secondResponse.status, 200);
         const second = await secondResponse.json();

@@ -5,6 +5,13 @@ test.beforeEach(async ({ page }) => {
     await page.route('https://api-maps.yandex.ru/**', route => route.abort());
     // The online counter sends an immediate heartbeat on startup. Keep the
     // browser tests isolated from the production API and its CORS policy.
+    // The signed visitor-token endpoint must also stay inside the test harness.
+    // Otherwise WebKit contacts the production API and fails its cross-origin check.
+    await page.route('**/api/online/visitor-token', route => route.fulfill({
+        status: 200,
+        contentType: 'application/json',
+        body: JSON.stringify({ success: true, token: 'test-visitor-id.test-signature' })
+    }));
     await page.route('**/api/online/heartbeat', route => route.fulfill({
         status: 200,
         contentType: 'application/json',

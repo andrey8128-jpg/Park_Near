@@ -15,6 +15,11 @@ const {
     validateModerationEditBody,
     validateModerationProposedData
 } = require('./parking-validation');
+const {
+    createVisitorToken,
+    verifyVisitorToken,
+    isValidOnlineVisitorSecret
+} = require('./online-presence');
 // ============================================
 // ЗАПИСЬ ДНЯ ПОЛЕЗНОЙ АКТИВНОСТИ ПОЛЬЗОВАТЕЛЯ
 // ============================================
@@ -569,6 +574,7 @@ async function initializeDatabase() {
 }
 const app = express();
 app.set('trust proxy', 1);
+const ONLINE_VISITOR_SECRET = process.env.ONLINE_VISITOR_SECRET || '';
 const PORT = process.env.PORT || 3000;
 // ============================================
 // НАСТРОЙКИ WEB PUSH / VAPID
@@ -859,35 +865,74 @@ const parkingDetailsRateLimiter = createIpRateLimiter(
     120,
     15 * 60 * 1000
 );
+const onlineVisitorTokenRateLimiter = createIpRateLimiter(
+    'online_visitor_token',
+    300,
+    15 * 60 * 1000
+);
 const onlinePresenceRateLimiter = createIpRateLimiter(
     'online_presence',
     30000,
     15 * 60 * 1000
 );
 // ============================================
-// ONLINE: УЧЁТ АКТИВНЫХ ПОСЕТИТЕЛЕЙ PARKNEAR
+// ONLINE: ВЫДАЧА ПОДПИСАННОГО ID И УЧЁТ ПОСЕТИТЕЛЕЙ
 // ============================================
+app.get(
+    '/api/online/visitor-token',
+    onlineVisitorTokenRateLimiter,
+    (req, res) => {
+        res.set('Cache-Control', 'no-store');
+        if (!isValidOnlineVisitorSecret(ONLINE_VISITOR_SECRET)) {
+            return res.status(503).json({
+                success: false,
+                error: 'Счётчик онлайн временно не настроен'
+            });
+        }
+
+        try {
+            return res.json({
+                success: true,
+                token: createVisitorToken(ONLINE_VISITOR_SECRET)
+            });
+        } catch (error) {
+            console.error('Ошибка выдачи токена онлайн-посетителя:', error.message);
+            return res.status(503).json({
+                success: false,
+                error: 'Не удалось создать токен посетителя'
+            });
+        }
+    }
+);
 app.post(
     '/api/online/heartbeat',
     onlinePresenceRateLimiter,
     async (req, res) => {
-        const visitorId = req.body?.visitorId;
-        if (
-            typeof visitorId !== 'string' ||
-            !/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(visitorId)
-        ) {
-            return res.status(400).json({
+        if (!isValidOnlineVisitorSecret(ONLINE_VISITOR_SECRET)) {
+            return res.status(503).json({
                 success: false,
-                error: 'Некорректный идентификатор посетителя'
+                error: 'Счётчик онлайн временно не настроен'
             });
         }
+
+        const verifiedVisitor = verifyVisitorToken(
+            req.body?.token,
+            ONLINE_VISITOR_SECRET
+        );
+        if (!verifiedVisitor) {
+            return res.status(401).json({
+                success: false,
+                error: 'Недействительный токен посетителя'
+            });
+        }
+
         try {
             await pool.query(
                 `INSERT INTO online_visitors (visitor_id, last_seen_at)
                  VALUES ($1, NOW())
                  ON CONFLICT (visitor_id) DO UPDATE
                  SET last_seen_at = NOW()`,
-                [visitorId.toLowerCase()]
+                [verifiedVisitor.visitorId]
             );
 
             // Сначала резервируем слот измерения. Не объединяем INSERT/UPSERT

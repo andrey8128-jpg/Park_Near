@@ -55,6 +55,34 @@ test('geometry rejects non-finite and out-of-range coordinates', () => {
     );
 });
 
+test('geometry rejects self-intersecting polygons with non-zero signed area', () => {
+    const metersToLatitude = 1 / 111320;
+    const selfIntersecting = [
+        [0, 0],
+        [4 * metersToLatitude, 4 * metersToLatitude],
+        [4 * metersToLatitude, 0],
+        [0, 4 * metersToLatitude],
+        [0, 5 * metersToLatitude]
+    ];
+    assert.notEqual(validateParkingCoordinates(selfIntersecting), null);
+});
+
+test('geometry accepts a ring with an explicitly repeated closing point', () => {
+    assert.equal(
+        validateParkingCoordinates([...validCoordinates, validCoordinates[0]]),
+        null
+    );
+});
+
+test('geometry rejects repeated adjacent vertices', () => {
+    assert.notEqual(validateParkingCoordinates([
+        validCoordinates[0],
+        validCoordinates[0],
+        validCoordinates[2],
+        validCoordinates[3]
+    ]), null);
+});
+
 test('geometry rejects excessive vertex count and oversized zones', () => {
     const tooManyVertices = Array.from({ length: 201 }, (_, index) => [
         52.52 + index * 0.00000001,
