@@ -44,18 +44,37 @@
     function stallFits(corners, polygon) {
         if (!corners.every(point => pointInPolygon(point, polygon))) return false;
 
+        // Most polygon edges are far from an individual stall. Reject those
+        // by axis-aligned bounds before running segment and point-in-quad tests.
+        const stallBounds = corners.reduce((bounds, point) => ({
+            minX: Math.min(bounds.minX, point.x),
+            maxX: Math.max(bounds.maxX, point.x),
+            minY: Math.min(bounds.minY, point.y),
+            maxY: Math.max(bounds.maxY, point.y)
+        }), {
+            minX: Infinity, maxX: -Infinity,
+            minY: Infinity, maxY: -Infinity
+        });
+
         for (let i = 0; i < polygon.length; i++) {
             const a = polygon[i];
             const b = polygon[(i + 1) % polygon.length];
+            if (
+                Math.max(a.x, b.x) < stallBounds.minX - 0.02 ||
+                Math.min(a.x, b.x) > stallBounds.maxX + 0.02 ||
+                Math.max(a.y, b.y) < stallBounds.minY - 0.02 ||
+                Math.min(a.y, b.y) > stallBounds.maxY + 0.02
+            ) {
+                continue;
+            }
             for (let j = 0; j < corners.length; j++) {
                 if (segmentsProperlyIntersect(
                     a, b, corners[j], corners[(j + 1) % corners.length]
                 )) return false;
             }
             // Вершина границы зоны внутри места также означает пересечение.
-            const p = corners;
-            const signs = p.map((point, index) => {
-                const next = p[(index + 1) % p.length];
+            const signs = corners.map((point, index) => {
+                const next = corners[(index + 1) % corners.length];
                 return orientation(point, next, a);
             });
             const hasPositive = signs.some(value => value > 0.02);
