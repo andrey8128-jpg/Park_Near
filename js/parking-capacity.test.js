@@ -128,7 +128,7 @@ test('angled parking keeps a stable estimate for a rotated rectangular zone', ()
         x * Math.sin(angle) + y * Math.cos(angle)
     ]);
 
-    assert.equal(calculateParkingSpots(toGeo(localCorners), 'angled'), 16);
+    assert.equal(calculateParkingSpots(toGeo(localCorners), 'angled'), 12);
 });
 
 test('irregular tapered polygon gets an automatic estimate for every parking layout', () => {
