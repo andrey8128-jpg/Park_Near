@@ -214,9 +214,16 @@
 
                 // angleOffset задаёт направление длинной стороны места
                 // относительно продольной оси зоны.
-                angleOffset = Math.PI / 2 - shortSide.angle;
-                const sinAngle = Math.abs(Math.sin(shortSide.angle));
-                const cosAngle = Math.abs(Math.cos(shortSide.angle));
+                // Если короткая сторона почти перпендикулярна длинной,
+                // сохраняем привычную диагональную схему 45°: это не
+                // случай, когда контур задаёт выраженный диагональный скос.
+                const targetAngle =
+                    shortSide.angle >= Math.PI / 6 && shortSide.angle <= Math.PI / 3
+                        ? shortSide.angle
+                        : Math.PI / 4;
+                angleOffset = Math.PI / 2 - targetAngle;
+                const sinAngle = Math.abs(Math.sin(targetAngle));
+                const cosAngle = Math.abs(Math.cos(targetAngle));
                 if (sinAngle < 0.1) return [];
 
                 // Соседние места смещаются настолько, чтобы расстояние между
