@@ -9,7 +9,8 @@
     const historyList = document.getElementById('onlineUsersHistoryList');
     const historyToggle = document.getElementById('onlineUsersToggle');
     let historyRequestInFlight = false;
-    const storageKey = 'parkNearOnlineVisitorId';
+    const storageKey = 'parkNearOnlineVisitorToken';
+    const legacyStorageKey = 'parkNearOnlineVisitorId';
     const heartbeatIntervalMs = 20 * 1000;
     let heartbeatInFlight = false;
     let countRequestInFlight = false;
@@ -34,36 +35,44 @@
         });
     }
 
-    function createVisitorId() {
-        if (window.crypto && typeof window.crypto.randomUUID === 'function') {
-            return window.crypto.randomUUID();
-        }
-        if (!window.crypto || typeof window.crypto.getRandomValues !== 'function') {
-            return null;
-        }
-        const bytes = window.crypto.getRandomValues(new Uint8Array(16));
-        bytes[6] = (bytes[6] & 0x0f) | 0x40;
-        bytes[8] = (bytes[8] & 0x3f) | 0x80;
-        const hex = Array.from(bytes, value => value.toString(16).padStart(2, '0')).join('');
-        return [
-            hex.slice(0, 8), hex.slice(8, 12), hex.slice(12, 16),
-            hex.slice(16, 20), hex.slice(20)
-        ].join('-');
-    }
-
-    function getVisitorId() {
+    function getStoredVisitorToken() {
         try {
-            let visitorId = localStorage.getItem(storageKey);
-            if (!/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(visitorId || '')) {
-                visitorId = createVisitorId();
-                if (!visitorId) return null;
-                localStorage.setItem(storageKey, visitorId);
-            }
-            return visitorId;
+            const token = localStorage.getItem(storageKey);
+            if (token && token.length <= 2048 && token.includes('.')) return token;
+            localStorage.removeItem(storageKey);
+            localStorage.removeItem(legacyStorageKey);
         } catch (error) {
             console.warn('ParkNear: хранилище онлайн-счётчика недоступно:', error);
-            return null;
         }
+        return null;
+    }
+
+    async function requestVisitorToken() {
+        const response = await fetch(`${apiUrl}/api/online/visitor-token`, {
+            method: 'GET',
+            cache: 'no-store'
+        });
+        if (!response.ok) throw new Error(`HTTP ${response.status}`);
+
+        const result = await response.json();
+        if (!result.success || typeof result.token !== 'string' ||
+            result.token.length > 2048 || !result.token.includes('.')) {
+            throw new Error('Некорректный токен онлайн-посетителя');
+        }
+
+        try {
+            localStorage.setItem(storageKey, result.token);
+            localStorage.removeItem(legacyStorageKey);
+        } catch (error) {
+            console.warn('ParkNear: не удалось сохранить токен онлайн-счётчика:', error);
+        }
+        return result.token;
+    }
+
+    async function ensureVisitorToken() {
+        if (visitorToken) return visitorToken;
+        visitorToken = await requestVisitorToken();
+        return visitorToken;
     }
 
     async function refreshModeratorCount() {
@@ -218,27 +227,41 @@
         if (event.key === 'Escape') closeHistory();
     });
 
-    const visitorId = getVisitorId();
-    if (!visitorId) return;
+    let visitorToken = getStoredVisitorToken();
+
+    async function postHeartbeat(token) {
+        const controller = new AbortController();
+        const timeoutId = setTimeout(() => controller.abort(), 8000);
+        try {
+            return await fetch(`${apiUrl}/api/online/heartbeat`, {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ token }),
+                cache: 'no-store',
+                signal: controller.signal
+            });
+        } finally {
+            clearTimeout(timeoutId);
+        }
+    }
 
     async function sendHeartbeat() {
         if (heartbeatInFlight || navigator.onLine === false) return;
         heartbeatInFlight = true;
         try {
-            const controller = new AbortController();
-            const timeoutId = setTimeout(() => controller.abort(), 8000);
-            let response;
-            try {
-                response = await fetch(`${apiUrl}/api/online/heartbeat`, {
-                    method: 'POST',
-                    headers: { 'Content-Type': 'application/json' },
-                    body: JSON.stringify({ visitorId }),
-                    cache: 'no-store',
-                    signal: controller.signal
-                });
-            } finally {
-                clearTimeout(timeoutId);
+            await ensureVisitorToken();
+            let response = await postHeartbeat(visitorToken);
+
+            // Подпись могла стать недействительной после смены секрета на сервере.
+            if (response.status === 401) {
+                visitorToken = null;
+                try { localStorage.removeItem(storageKey); } catch (error) {
+                    console.warn('ParkNear: не удалось сбросить токен онлайн-счётчика:', error);
+                }
+                await ensureVisitorToken();
+                response = await postHeartbeat(visitorToken);
             }
+
             if (!response.ok) throw new Error(`HTTP ${response.status}`);
             const result = await response.json();
             if (!result.success) throw new Error('Некорректный ответ heartbeat');
