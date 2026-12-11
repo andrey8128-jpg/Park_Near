@@ -7,12 +7,12 @@
 (function (root) {
     'use strict';
 
-    function calculateParkingSpots(coordinates, layoutType = 'perpendicular') {
+    function calculateParkingSpots(coordinates, layoutType = 'perpendicular', options = {}) {
         const layout = root.ParkNearParkingLayout;
         if (!layout || typeof layout.generateParkingStalls !== 'function') {
             return 0;
         }
-        const stalls = layout.generateParkingStalls(coordinates, layoutType);
+        const stalls = layout.generateParkingStalls(coordinates, layoutType, options);
         return Array.isArray(stalls) ? Math.min(stalls.length, 500) : 0;
     }
 
