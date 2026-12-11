@@ -9,6 +9,15 @@
     const MIN_ANGLED_PARKING_ANGLE_DEGREES = 15;
     const MAX_ANGLED_PARKING_ANGLE_DEGREES = 75;
 
+    // Capacity estimate and preview often request the same geometry back-to-back.
+    // Keep only the last result to avoid repeating the expensive placement search.
+    let lastGenerationKey = null;
+    let lastGenerationResult = null;
+
+    function cloneStalls(stalls) {
+        return stalls.map(stall => stall.map(point => [point[0], point[1]]));
+    }
+
     function pointInPolygon(point, polygon) {
         let inside = false;
         for (let i = 0, j = polygon.length - 1; i < polygon.length; j = i++) {
@@ -355,6 +364,16 @@
     // Для диагональной схемы проверяем оба направления каждого угла:
     // зеркальный наклон может лучше помещаться в конкретный контур.
     function generateParkingStalls(coordinates, layoutType = 'perpendicular', options = {}) {
+        if (!Array.isArray(coordinates) || coordinates.length < 3) return [];
+        const requestedAngle = Number(options?.angleDegrees);
+        const cacheKey = JSON.stringify([
+            layoutType,
+            Number.isFinite(requestedAngle) ? requestedAngle : null,
+            coordinates
+        ]);
+        if (cacheKey === lastGenerationKey && lastGenerationResult) {
+            return cloneStalls(lastGenerationResult);
+        }
         if (!['street', 'angled', 'perpendicular'].includes(layoutType)) {
             return generateParkingStallsForAxis(coordinates, layoutType, null, options);
         }
@@ -470,6 +489,8 @@
                 if (stalls.length > best.length) best = stalls;
             }
         }
+        lastGenerationKey = cacheKey;
+        lastGenerationResult = cloneStalls(best);
         return best;
     }
 
