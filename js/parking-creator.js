@@ -797,21 +797,50 @@ function renderMiniMapParkingLayout(coords) {
         try { _miniMapInstance.geoObjects.remove(object); } catch (error) {}
     });
     _miniMapStallObjects = [];
-    const layoutType = document.getElementById('parkLayoutType')?.value || 'perpendicular';
-    if (window.ParkNearParkingLayout &&
-        typeof window.ParkNearParkingLayout.generateParkingStalls === 'function') {
-        const stalls = window.ParkNearParkingLayout.generateParkingStalls(coords, layoutType);
-        _miniMapStallObjects = stalls.map(stall => new ymaps.Polygon([stall], {}, {
-            fillColor: '#FFFFFF22',
-            strokeColor: '#FFFFFF',
-            strokeWidth: 1.5,
-            strokeOpacity: 0.95,
-            interactivityModel: 'default#transparent'
-        }));
-        _miniMapStallObjects.forEach(object => _miniMapInstance.geoObjects.add(object));
-    }
-}
 
+    const layoutType = document.getElementById('parkLayoutType')?.value || 'perpendicular';
+    if (!window.ParkNearParkingLayout ||
+        typeof window.ParkNearParkingLayout.generateParkingStalls !== 'function') return;
+
+    const stalls = window.ParkNearParkingLayout.generateParkingStalls(coords, layoutType);
+    const angled = layoutType === 'angled';
+
+    stalls.forEach((stall, index) => {
+        const polygon = new ymaps.Polygon([stall], {}, {
+            fillColor: angled ? '#4388F044' : '#FFFFFF22',
+            strokeColor: angled ? '#77ADFF' : '#FFFFFF',
+            strokeWidth: angled ? 2 : 1.5,
+            strokeOpacity: 0.95,
+            zIndex: 1001,
+            interactivityModel: 'default#transparent',
+            openBalloonOnClick: false,
+            openHintOnHover: false
+        });
+        _miniMapStallObjects.push(polygon);
+        _miniMapInstance.geoObjects.add(polygon);
+
+        if (angled) {
+            const center = stall.reduce((sum, point) => [
+                sum[0] + Number(point[0]) / stall.length,
+                sum[1] + Number(point[1]) / stall.length
+            ], [0, 0]);
+            const label = new ymaps.Placemark(
+                center,
+                { iconContent: String(index + 1) },
+                {
+                    preset: 'islands#blueCircleIcon',
+                    iconColor: '#397FEA',
+                    zIndex: 1002,
+                    interactivityModel: 'default#transparent',
+                    openBalloonOnClick: false,
+                    openHintOnHover: false
+                }
+            );
+            _miniMapStallObjects.push(label);
+            _miniMapInstance.geoObjects.add(label);
+        }
+    });
+}
 function initMiniMap(coords) {
     if (!coords || coords.length < 3) return;
     const container = document.getElementById('miniMapContainer');

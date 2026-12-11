@@ -767,29 +767,64 @@ function getParkingMarkerOccupancy(data) {
     };
 }
 function createParkingStallOverlays(data) {
+    const layoutType = data?.layoutType || 'perpendicular';
     if (
-        data?.layoutType !== 'perpendicular' ||
+        !['perpendicular', 'angled'].includes(layoutType) ||
         !Array.isArray(data.coordinates) ||
+        data.coordinates.length < 3 ||
         !window.ParkNearParkingLayout ||
+        typeof window.ParkNearParkingLayout.generateParkingStalls !== 'function' ||
         typeof ymaps === 'undefined'
     ) return [];
-    return window.ParkNearParkingLayout
-        .generatePerpendicularStalls(data.coordinates)
-        .map(coordinates => new ymaps.Polygon(
+
+    const stalls = window.ParkNearParkingLayout.generateParkingStalls(
+        data.coordinates,
+        layoutType
+    );
+    const overlays = [];
+
+    stalls.forEach((coordinates, index) => {
+        const angled = layoutType === 'angled';
+        const polygon = new ymaps.Polygon(
             [coordinates],
             {},
             {
-                fillColor: '#FFFFFF08',
-                strokeColor: '#FFFFFF',
-                strokeWidth: 1.5,
-                strokeOpacity: 0.9,
+                fillColor: angled ? '#4388F044' : '#FFFFFF08',
+                strokeColor: angled ? '#77ADFF' : '#FFFFFF',
+                strokeWidth: angled ? 2 : 1.5,
+                strokeOpacity: 0.95,
                 visible: false,
                 zIndex: 1001,
                 interactivityModel: 'default#transparent',
                 openBalloonOnClick: false,
                 openHintOnHover: false
             }
-        ));
+        );
+        overlays.push(polygon);
+
+        if (angled) {
+            const center = coordinates.reduce((sum, point) => [
+                sum[0] + Number(point[0]) / coordinates.length,
+                sum[1] + Number(point[1]) / coordinates.length
+            ], [0, 0]);
+            const label = new ymaps.Placemark(
+                center,
+                { iconContent: String(index + 1) },
+                {
+                    preset: 'islands#blueCircleIcon',
+                    iconColor: '#397FEA',
+                    visible: false,
+                    zIndex: 1002,
+                    interactivityModel: 'default#transparent',
+                    openBalloonOnClick: false,
+                    openHintOnHover: false
+                }
+            );
+            overlays.push(label);
+        }
+    });
+
+    return overlays;
 }
 function setParkingStallOverlaysVisible(placemark, visible) {
     const overlays = placemark?.properties.get('stallOverlays') || [];
