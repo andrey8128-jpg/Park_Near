@@ -2659,3 +2659,102 @@ body.dark-theme .online-history-title {
         font-size: 11px;
     }
 }
+
+
+/* Лупа для точного перетаскивания вершин парковочной зоны. */
+.parknear-vertex-magnifier-host {
+    position: relative;
+}
+
+.parknear-vertex-magnifier {
+    position: absolute;
+    z-index: 1200;
+    left: 0;
+    top: 0;
+    width: 176px;
+    height: 176px;
+    overflow: hidden;
+    border: 3px solid rgba(255, 255, 255, 0.96);
+    border-radius: 50%;
+    background: #15232d;
+    box-shadow: 0 5px 22px rgba(0, 0, 0, 0.42);
+    opacity: 0;
+    visibility: hidden;
+    pointer-events: none;
+    transition: opacity 100ms ease, visibility 100ms ease;
+    will-change: transform;
+}
+
+.parknear-vertex-magnifier.is-visible {
+    opacity: 1;
+    visibility: visible;
+}
+
+.parknear-vertex-magnifier-map {
+    position: absolute;
+    inset: 0;
+    overflow: hidden;
+    border-radius: 50%;
+}
+
+.parknear-vertex-magnifier-map,
+.parknear-vertex-magnifier-map * {
+    pointer-events: none !important;
+}
+
+.parknear-vertex-magnifier-zoom {
+    position: absolute;
+    z-index: 2;
+    top: 9px;
+    left: 50%;
+    transform: translateX(-50%);
+    padding: 3px 10px;
+    border-radius: 14px;
+    color: #fff;
+    background: rgba(8, 17, 25, 0.72);
+    font-size: 13px;
+    font-weight: 700;
+    line-height: 1.2;
+}
+
+.parknear-vertex-magnifier-crosshair {
+    position: absolute;
+    z-index: 3;
+    left: 50%;
+    top: 50%;
+    width: 30px;
+    height: 30px;
+    transform: translate(-50%, -50%);
+    border: 2px solid #fff;
+    border-radius: 50%;
+    box-shadow: 0 0 0 3px rgba(35, 133, 255, 0.9);
+}
+
+.parknear-vertex-magnifier-crosshair::before,
+.parknear-vertex-magnifier-crosshair::after {
+    content: "";
+    position: absolute;
+    background: rgba(9, 20, 29, 0.9);
+}
+
+.parknear-vertex-magnifier-crosshair::before {
+    left: 50%;
+    top: -12px;
+    width: 2px;
+    height: 50px;
+    transform: translateX(-50%);
+}
+
+.parknear-vertex-magnifier-crosshair::after {
+    left: -12px;
+    top: 50%;
+    width: 50px;
+    height: 2px;
+    transform: translateY(-50%);
+}
+
+@media (prefers-reduced-motion: reduce) {
+    .parknear-vertex-magnifier {
+        transition: none;
+    }
+}
