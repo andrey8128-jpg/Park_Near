@@ -579,17 +579,28 @@ function openAddPanelWithPolygon(coordinates, sizeCheck, restoreData = null) {
     }
 
     if (_miniMapParkingPolygon) {
+        let geometryRefreshTimer = null;
         _miniMapParkingPolygon.events.add('geometrychange', () => {
             const next = _miniMapParkingPolygon.geometry.getCoordinates()?.[0];
             if (!Array.isArray(next) || next.length < 3) return;
+
+            // Во время перетаскивания обновляем только координаты.
+            // Геометрический поиск и создание объектов карты выполняем после паузы,
+            // иначе десятки geometrychange за секунду подвешивают мобильный браузер.
             formCoordinates = next.map(point => [Number(point[0]), Number(point[1])]);
             newParkingCoords = formCoordinates.map(point => [...point]);
             window.newParkingCoords = newParkingCoords;
             _parkingFormCoords = newParkingCoords;
-            const sizeCheck = checkPolygonSize(formCoordinates);
-            _parkingFormSizeCheck = sizeCheck;
-            refreshCapacityEstimate('geometry-change');
-            renderMiniMapParkingLayout(formCoordinates);
+
+            if (geometryRefreshTimer) clearTimeout(geometryRefreshTimer);
+            geometryRefreshTimer = setTimeout(() => {
+                geometryRefreshTimer = null;
+                if (!_miniMapParkingPolygon || !_miniMapInstance) return;
+                const sizeCheck = checkPolygonSize(formCoordinates);
+                _parkingFormSizeCheck = sizeCheck;
+                refreshCapacityEstimate('geometry-change');
+                renderMiniMapParkingLayout(formCoordinates);
+            }, 250);
         });
     }
 
