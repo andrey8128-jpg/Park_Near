@@ -57,6 +57,7 @@ test('angled parking stalls follow the long sides of a parallelogram', () => {
             })
             .sort((a, b) => b.length - a.length)[0];
     });
+    const first = stalls[0].map(toLocal);
     const longEdge = longEdges[0];
     const expectedLongSide = { x: 1, y: 0 };
     const alignment = Math.abs(
