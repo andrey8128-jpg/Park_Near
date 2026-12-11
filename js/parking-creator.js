@@ -579,8 +579,9 @@ function openAddPanelWithPolygon(coordinates, sizeCheck, restoreData = null) {
     }
 
     if (_miniMapParkingPolygon) {
+        const editedPolygon = _miniMapParkingPolygon;
         let geometryRefreshTimer = null;
-        _miniMapParkingPolygon.events.add('geometrychange', () => {
+        editedPolygon.events.add('geometrychange', () => {
             const next = _miniMapParkingPolygon.geometry.getCoordinates()?.[0];
             if (!Array.isArray(next) || next.length < 3) return;
 
@@ -595,7 +596,7 @@ function openAddPanelWithPolygon(coordinates, sizeCheck, restoreData = null) {
             if (geometryRefreshTimer) clearTimeout(geometryRefreshTimer);
             geometryRefreshTimer = setTimeout(() => {
                 geometryRefreshTimer = null;
-                if (!_miniMapParkingPolygon || !_miniMapInstance) return;
+                if (_miniMapParkingPolygon !== editedPolygon || !_miniMapInstance) return;
                 const sizeCheck = checkPolygonSize(formCoordinates);
                 _parkingFormSizeCheck = sizeCheck;
                 refreshCapacityEstimate('geometry-change');
