@@ -1048,6 +1048,12 @@ function updateParkingMarker(id, data, options = {}) {
       const placemark = mapMarkers[id];
     if (!placemark) {
         addMarkerToMap(id, data);
+        if (options.refreshAggregates !== false) {
+            if (ENABLE_PARKING_CLUSTERS && typeof refreshParkingClusters === 'function') {
+                refreshParkingClusters();
+            }
+            if (typeof updateTotalFreeCircle === 'function') updateTotalFreeCircle();
+        }
         return;
     }
     const occupancy = getParkingMarkerOccupancy(data);
