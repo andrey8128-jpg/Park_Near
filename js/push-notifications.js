@@ -2,6 +2,10 @@
 // PARK NEAR — WEB PUSH
 // ============================================
 let isPushSupported = false;
+let lastPushSyncKey = '';
+let lastPushSyncAt = 0;
+let lastPushSyncSucceeded = false;
+let pushSyncPromise = null;
 
 function isPushSupportedBrowser() {
     return (
@@ -37,7 +41,33 @@ async function getPushNotificationState() {
     // сохранил её для текущего аккаунта. Повторный upsert безопасен:
     // сервер использует hash(endpoint) как уникальный ключ.
     if (subscription) {
-        await savePushSubscription(subscription);
+        const userId = String(currentUser?.id || '');
+        if (!userId || userId.startsWith('guest_')) {
+            throw new Error('Войдите в зарегистрированный аккаунт, чтобы подключить уведомления');
+        }
+
+        const syncKey = `${userId}:${subscription.endpoint}`;
+        const retryWindowMs = 60 * 1000;
+
+        if (syncKey !== lastPushSyncKey ||
+            (Date.now() - lastPushSyncAt >= retryWindowMs && !lastPushSyncSucceeded)) {
+            if (pushSyncPromise) {
+                await pushSyncPromise;
+            } else {
+                lastPushSyncKey = syncKey;
+                lastPushSyncAt = Date.now();
+                pushSyncSucceeded = false;
+                pushSyncPromise = savePushSubscription(subscription);
+                try {
+                    await pushSyncPromise;
+                    lastPushSyncSucceeded = true;
+                } finally {
+                    pushSyncPromise = null;
+                }
+            }
+        } else if (!lastPushSyncSucceeded) {
+            throw new Error('Подписка браузера не сохранена на сервере. Повторите попытку подключения через минуту.');
+        }
     }
 
     return {
