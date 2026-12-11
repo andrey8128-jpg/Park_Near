@@ -32,7 +32,9 @@ function attachParkingVertexMagnifier(polygon, sourceMap) {
     document.body.appendChild(element);
 
     const mapElement = element.querySelector('.parknear-vertex-magnifier-map');
-    const zoom = Math.min(21, sourceMap.getZoom() + 2);
+    const configuredMaxZoom = Number(sourceMap.options.get('maxZoom'));
+    const maxZoom = Number.isFinite(configuredMaxZoom) ? configuredMaxZoom : 23;
+    const zoom = Math.min(maxZoom, sourceMap.getZoom() + Math.log2(3));
     let magnifierMap;
     try {
         magnifierMap = new ymaps.Map(mapElement, {
@@ -41,7 +43,10 @@ function attachParkingVertexMagnifier(polygon, sourceMap) {
             type: sourceMap.getType(),
             controls: [],
             behaviors: []
-        }, { suppressMapOpenBlock: true });
+        }, {
+            suppressMapOpenBlock: true,
+            avoidFractionalZoom: false
+        });
     } catch (error) {
         element.remove();
         console.warn('Не удалось создать лупу для вершины:', error);
