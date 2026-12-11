@@ -300,23 +300,25 @@ function updateParkNearViewportDebug() {
     panel.textContent = 'PARKNEAR VIEWPORT DIAGNOSTICS\\n' + JSON.stringify(values, null, 2);
 }
 
+let parkNearMapResizeFrame = null;
 function resizeParkNearMap() {
     // The map is stretched by CSS from all four viewport edges.
     // Keep the measured viewport only for diagnostics; do not clamp its height
     // to innerHeight, which may omit the iOS bottom safe-area region.
     const viewportHeight = window.visualViewport?.height || window.innerHeight;
     if (Number.isFinite(viewportHeight) && viewportHeight > 0) {
-        document.documentElement.style.setProperty(
-            '--pn-viewport-height',
-            viewportHeight + 'px'
-        );
+        const nextHeight = viewportHeight + 'px';
+        if (document.documentElement.style.getPropertyValue('--pn-viewport-height') !== nextHeight) {
+            document.documentElement.style.setProperty('--pn-viewport-height', nextHeight);
+        }
     }
 
-    updateParkNearViewportDebug();
-
-    if (!map || !map.container) return;
-
-    requestAnimationFrame(() => {
+    // Resize/orientation events can fire in bursts. Run one map layout per frame.
+    if (parkNearMapResizeFrame !== null) return;
+    parkNearMapResizeFrame = requestAnimationFrame(() => {
+        parkNearMapResizeFrame = null;
+        updateParkNearViewportDebug();
+        if (!map || !map.container) return;
         try {
             map.container.fitToViewport();
         } catch (error) {
