@@ -214,6 +214,7 @@ function startDrawingMode(skipPendingRecovery = false) {
             'Отметьте точки парковочной зоны на карте'
         );
     } catch (error) {
+        hideParkingVertexMagnifier();
         console.error(
             'Ошибка включения рисования:',
             error
