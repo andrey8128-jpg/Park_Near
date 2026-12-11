@@ -1092,7 +1092,7 @@ function updateParkingMarker(id, data, options = {}) {
         placemark.properties.set('polygon', null);
     }
     if (coordinatesChanged || layoutChanged) {
-        const wasSelected = activePolygon === oldPolygon;
+        const wasSelected = Boolean(oldPolygon && activePolygon === oldPolygon);
         removeParkingStallOverlays(placemark);
         if (wasSelected) {
             ensureParkingStallOverlays(placemark, data);
@@ -1569,6 +1569,9 @@ async function syncParkingChanges() {
         nextCursor = String(result.nextCursor ?? nextCursor);
         hasMore = Boolean(result.hasMore);
         if (result.changes.length === 0) hasMore = false;
+    }
+    if (changedIds.size && map && ENABLE_PARKING_CLUSTERS) {
+        refreshParkingClusters();
     }
     if (nextCursor !== String(cursor)) {
         localStorage.setItem('parkingCache', JSON.stringify({
