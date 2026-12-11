@@ -104,7 +104,6 @@ function refreshParkingOccupancyStatuses() {
         placemark.options.set('iconColor', occupancy.color);
         // Обновляем цвет полигона, если он существует.
         const polygon = placemark.properties.get('polygon');
-        removeParkingStallOverlays(placemark);
         if (polygon) {
             polygon.options.set({
                 fillColor: occupancy.color + '33',
@@ -849,13 +848,22 @@ function createParkingStallOverlays(data) {
 
     return overlays;
 }
+function ensureParkingStallOverlays(placemark, data) {
+    if (!placemark || !map) return [];
+    const existing = placemark.properties.get('stallOverlays') || [];
+    if (existing.length) return existing;
+    const overlays = createParkingStallOverlays(data);
+    overlays.forEach(overlay => map.geoObjects.add(overlay));
+    placemark.properties.set('stallOverlays', overlays);
+    return overlays;
+}
 function setParkingStallOverlaysVisible(placemark, visible) {
     const overlays = placemark?.properties.get('stallOverlays') || [];
-    overlays.forEach(polygon => polygon.options.set('visible', visible));
+    overlays.forEach(overlay => overlay.options.set('visible', visible));
 }
 function removeParkingStallOverlays(placemark) {
     const overlays = placemark?.properties.get('stallOverlays') || [];
-    overlays.forEach(polygon => map.geoObjects.remove(polygon));
+    if (map) overlays.forEach(overlay => map.geoObjects.remove(overlay));
     if (placemark) placemark.properties.set('stallOverlays', []);
 }
 function hideAllParkingStallOverlays() {
@@ -946,8 +954,8 @@ function addMarkerToMap(id, data) {
         map.geoObjects.add(polygon);
         polygon.__parkingId = id;
     }
-    const stallOverlays = createParkingStallOverlays(data);
-    stallOverlays.forEach(stall => map.geoObjects.add(stall));
+    // Шаблоны создаются только при открытии парковки, а не для каждого маркера.
+    const stallOverlays = [];
     // Создаём маркер.
     const placemark = new ymaps.Placemark(
         [centerLat, centerLng],
@@ -961,6 +969,7 @@ function addMarkerToMap(id, data) {
              parkingId: id,
              polygon: polygon,
              stallOverlays: stallOverlays,
+             layoutType: data.layoutType || 'perpendicular',
              iconContent: markerContent
         },
           {
@@ -972,6 +981,7 @@ function addMarkerToMap(id, data) {
     placemark.events.add('click', function() {
         hideAllParkingStallOverlays();
         const selectedPolygon = placemark.properties.get('polygon');
+        ensureParkingStallOverlays(placemark, data);
         setParkingStallOverlaysVisible(placemark, true);
         if (activePolygon && activePolygon !== selectedPolygon) {
             activePolygon.options.set('visible', false);
@@ -1018,12 +1028,9 @@ function addMarkerToMap(id, data) {
     }
     // Сохраняем ссылку на маркер.
     mapMarkers[id] = placemark;
-    // Обновляем счётчик свободных мест.
-    if (typeof updateTotalFreeCircle === 'function') {
-        updateTotalFreeCircle();
-    }
+    // Общие счётчики обновляются пакетно после отрисовки списка.
 }
-function updateParkingMarker(id, data) {
+function updateParkingMarker(id, data, options = {}) {
     if (!map || !data) return;
       const placemark = mapMarkers[id];
     if (!placemark) {
@@ -1075,8 +1082,9 @@ function updateParkingMarker(id, data) {
     }
     const coordinatesChanged =
         JSON.stringify(oldCoords) !== JSON.stringify(newCoords);
-    const previousLayoutType = parkingDataCache[id]?.layoutType || 'perpendicular';
-    const layoutChanged = previousLayoutType !== (data.layoutType || 'perpendicular');
+    const previousLayoutType = placemark.properties.get('layoutType') || 'perpendicular';
+    const nextLayoutType = data.layoutType || 'perpendicular';
+    const layoutChanged = previousLayoutType !== nextLayoutType;
     // Удаляем старый полигон, если координаты изменились
     // или новые координаты отсутствуют.
     if (oldPolygon && (!hasValidPolygon || coordinatesChanged)) {
@@ -1084,11 +1092,14 @@ function updateParkingMarker(id, data) {
         placemark.properties.set('polygon', null);
     }
     if (coordinatesChanged || layoutChanged) {
+        const wasSelected = activePolygon === oldPolygon;
         removeParkingStallOverlays(placemark);
-        const stalls = createParkingStallOverlays(data);
-        stalls.forEach(stall => map.geoObjects.add(stall));
-        placemark.properties.set('stallOverlays', stalls);
+        if (wasSelected) {
+            ensureParkingStallOverlays(placemark, data);
+            setParkingStallOverlaysVisible(placemark, true);
+        }
     }
+    placemark.properties.set('layoutType', nextLayoutType);
     // Создаём новый полигон или обновляем его стиль.
     if (hasValidPolygon) {
         let polygon = placemark.properties.get('polygon');
@@ -1133,15 +1144,13 @@ function updateParkingMarker(id, data) {
         };
     }
     // Пересчитываем кластеры после обновления парковки.
-    if (
-        ENABLE_PARKING_CLUSTERS &&
-        typeof refreshParkingClusters === 'function'
-    ) {
-        refreshParkingClusters();
-    }
-    // Обновляем общий счётчик свободных мест.
-    if (typeof updateTotalFreeCircle === 'function') {
-        updateTotalFreeCircle();
+    if (options.refreshAggregates !== false) {
+        if (ENABLE_PARKING_CLUSTERS && typeof refreshParkingClusters === 'function') {
+            refreshParkingClusters();
+        }
+        if (typeof updateTotalFreeCircle === 'function') {
+            updateTotalFreeCircle();
+        }
     }
 }
 function refreshParkingMarker(parkingId) {
@@ -1215,15 +1224,10 @@ function loadAllParkings(city = '', force = false, requireCachePersistence = fal
         ? ''
         : String(city || currentCity || '').trim();
     function renderMarkers(data) {
-        // Если карта ещё не готова, сохраняем данные.
-        // Маркеры будут добавлены после повторного вызова функции.
         if (!map) {
-            console.warn(
-                'Карта ещё не инициализирована. Данные сохранены в кэше.'
-            );
+            console.warn('Карта ещё не инициализирована. Данные сохранены в кэше.');
             return false;
         }
-        clearAllMarkers();
         const entries = Object.entries(data || {});
         const viewportBounds = getParkingViewportBounds();
         const visibleEntries = entries.filter(([, parking]) => {
@@ -1232,24 +1236,35 @@ function loadAllParkings(city = '', force = false, requireCachePersistence = fal
             return matchesCity && isParkingInsideCurrentViewport(parking, viewportBounds);
         });
         if (selectedCity && visibleEntries.length === 0) {
-           console.warn('Для выбранного города парковки не найдены:', {
-        selectedCity,
-        parkingCities: [...new Set(entries.map(([, parking]) => parking.city).filter(Boolean))]
-    });
-}
-let markerCount = 0;
+            console.warn('Для выбранного города парковки не найдены:', {
+                selectedCity,
+                parkingCities: [...new Set(entries.map(([, parking]) => parking.city).filter(Boolean))]
+            });
+        }
+
+        // Не пересоздаём все объекты карты при каждом обновлении viewport/cache.
+        const visibleIds = new Set(visibleEntries.map(([id]) => String(id)));
+        Object.keys(mapMarkers).forEach(id => {
+            if (!visibleIds.has(String(id))) removeParkingMarker(id);
+        });
+
+        let markerCount = 0;
         visibleEntries.forEach(([id, parking]) => {
             try {
-                addMarkerToMap(id, parking);
+                if (mapMarkers[id]) {
+                    updateParkingMarker(id, parking, { refreshAggregates: false });
+                } else {
+                    addMarkerToMap(id, parking);
+                }
                 markerCount++;
             } catch (error) {
-                console.error(
-                    'Ошибка создания маркера:',
-                    id,
-                    error
-                );
+                console.error('Ошибка обновления маркера:', id, error);
             }
         });
+
+        if (ENABLE_PARKING_CLUSTERS && typeof refreshParkingClusters === 'function') {
+            refreshParkingClusters();
+        }
         updateTotalFreeCircle();
         console.log('Отображение парковок:', {
             total: entries.length,
@@ -1259,7 +1274,6 @@ let markerCount = 0;
         });
         return true;
     }
-
     // Сразу восстанавливаем последний локальный снимок, не дожидаясь ответа сервера.
     if (Object.keys(parkingDataCache).length === 0) {
         try {
@@ -1545,7 +1559,8 @@ async function syncParkingChanges() {
                 normalizeCity(getParkingCity(parking)) === normalizeCity(currentCity)) &&
                 isParkingInsideCurrentViewport(parking);
             if (visible && map) {
-                addMarkerToMap(id, parking);
+                if (mapMarkers[id]) updateParkingMarker(id, parking, { refreshAggregates: false });
+                else addMarkerToMap(id, parking);
             } else {
                 removeParkingMarker(id);
             }
