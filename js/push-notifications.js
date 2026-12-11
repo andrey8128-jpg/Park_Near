@@ -46,28 +46,7 @@ async function getPushNotificationState() {
             throw new Error('Войдите в зарегистрированный аккаунт, чтобы подключить уведомления');
         }
 
-        const syncKey = `${userId}:${subscription.endpoint}`;
-        const retryWindowMs = 60 * 1000;
-
-        if (syncKey !== lastPushSyncKey ||
-            (Date.now() - lastPushSyncAt >= retryWindowMs && !lastPushSyncSucceeded)) {
-            if (pushSyncPromise) {
-                await pushSyncPromise;
-            } else {
-                lastPushSyncKey = syncKey;
-                lastPushSyncAt = Date.now();
-                pushSyncSucceeded = false;
-                pushSyncPromise = savePushSubscription(subscription);
-                try {
-                    await pushSyncPromise;
-                    lastPushSyncSucceeded = true;
-                } finally {
-                    pushSyncPromise = null;
-                }
-            }
-        } else if (!lastPushSyncSucceeded) {
-            throw new Error('Подписка браузера не сохранена на сервере. Повторите попытку подключения через минуту.');
-        }
+        await ensurePushSubscriptionSynced(subscription);
     }
 
     return {
@@ -223,6 +202,38 @@ async function savePushSubscription(subscription) {
     );
 }
 
+async function ensurePushSubscriptionSynced(subscription) {
+    if (!currentUser?.id || !subscription?.endpoint) {
+        throw new Error('Не удалось определить аккаунт или push-подписку');
+    }
+
+    const syncKey = `${String(currentUser.id)}:${subscription.endpoint}`;
+    const retryWindowMs = 60 * 1000;
+
+    if (pushSyncPromise) {
+        await pushSyncPromise;
+    }
+    if (syncKey === lastPushSyncKey && lastPushSyncSucceeded) return;
+    if (
+        syncKey === lastPushSyncKey &&
+        Date.now() - lastPushSyncAt < retryWindowMs
+    ) {
+        throw new Error('Подписка браузера не сохранена на сервере. Повторите попытку подключения через минуту.');
+    }
+
+    lastPushSyncKey = syncKey;
+    lastPushSyncAt = Date.now();
+    lastPushSyncSucceeded = false;
+    const pendingSync = savePushSubscription(subscription);
+    pushSyncPromise = pendingSync;
+    try {
+        await pendingSync;
+        lastPushSyncSucceeded = true;
+    } finally {
+        if (pushSyncPromise === pendingSync) pushSyncPromise = null;
+    }
+}
+
 // ============================================
 // УДАЛЕНИЕ ПОДПИСКИ ИЗ POSTGRESQL
 // ============================================
@@ -266,6 +277,9 @@ async function initPushNotifications() {
             });
         }
         await savePushSubscription(subscription);
+        lastPushSyncKey = `${String(currentUser.id)}:${subscription.endpoint}`;
+        lastPushSyncAt = Date.now();
+        lastPushSyncSucceeded = true;
         console.log('Web Push-подписка сохранена');
         return true;
     } catch (error) {
