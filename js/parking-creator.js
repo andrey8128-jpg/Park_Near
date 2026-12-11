@@ -519,7 +519,12 @@ function openAddPanelWithPolygon(coordinates, sizeCheck, restoreData = null) {
 
     const refreshCapacityEstimate = (reason, resetManual = true) => {
         if (!spotsInput || !layoutInput) return;
-        const estimated = calculateParkingSpots(formCoordinates, layoutInput.value);
+        // Один расчёт обслуживает одновременно число мест и визуальный preview.
+        // Раньше генератор запускался отдельно для счётчика и для мини-карты.
+        const stalls = window.ParkNearParkingLayout?.generateParkingStalls
+            ? window.ParkNearParkingLayout.generateParkingStalls(formCoordinates, layoutInput.value)
+            : [];
+        const estimated = Math.min(Array.isArray(stalls) ? stalls.length : 0, 500);
         if (resetManual) manuallyChanged = false;
         spotsInput.value = estimated > 0 ? String(estimated) : '';
         spotsInput.placeholder = estimated > 0
@@ -530,13 +535,19 @@ function openAddPanelWithPolygon(coordinates, sizeCheck, restoreData = null) {
                 ? `Предварительная оценка: ${estimated} мест. Можно скорректировать вручную.`
                 : 'Не удалось уверенно оценить вместимость этой геометрии. Можно указать количество вручную.';
         }
-        console.info('[ParkNear capacity diagnostic]', {
-            phase: reason,
-            layoutType: layoutInput.value,
-            estimatedTotalSpots: estimated,
-            geometry: getParkingCapacityDiagnostics(formCoordinates),
-            manuallyChanged
-        });
+        renderMiniMapParkingLayout(formCoordinates, stalls);
+
+        // Подробная диагностика выключена в обычном режиме: console и геометрические
+        // замеры не должны выполняться на каждом изменении вершин.
+        if (window.PARKNEAR_DEBUG === true) {
+            console.info('[ParkNear capacity diagnostic]', {
+                phase: reason,
+                layoutType: layoutInput.value,
+                estimatedTotalSpots: estimated,
+                geometry: getParkingCapacityDiagnostics(formCoordinates),
+                manuallyChanged
+            });
+        }
     };
 
     if (spotsInput) {
@@ -551,7 +562,6 @@ function openAddPanelWithPolygon(coordinates, sizeCheck, restoreData = null) {
     if (layoutInput) {
         layoutInput.addEventListener('change', () => {
             refreshCapacityEstimate('layout-change');
-            renderMiniMapParkingLayout(formCoordinates);
         });
     }
 
@@ -578,6 +588,7 @@ function openAddPanelWithPolygon(coordinates, sizeCheck, restoreData = null) {
         });
     }
 
+    let geometryRefreshTimer = null;
     if (_miniMapParkingPolygon) {
         _miniMapParkingPolygon.events.add('geometrychange', () => {
             const next = _miniMapParkingPolygon.geometry.getCoordinates()?.[0];
@@ -586,35 +597,27 @@ function openAddPanelWithPolygon(coordinates, sizeCheck, restoreData = null) {
             newParkingCoords = formCoordinates.map(point => [...point]);
             window.newParkingCoords = newParkingCoords;
             _parkingFormCoords = newParkingCoords;
-            const sizeCheck = checkPolygonSize(formCoordinates);
-            _parkingFormSizeCheck = sizeCheck;
-            refreshCapacityEstimate('geometry-change');
-            renderMiniMapParkingLayout(formCoordinates);
+
+            // Во время перетаскивания вершины Yandex Maps шлёт много событий.
+            // Объединяем их и запускаем тяжёлый расчёт после короткой паузы.
+            if (geometryRefreshTimer !== null) clearTimeout(geometryRefreshTimer);
+            geometryRefreshTimer = setTimeout(() => {
+                geometryRefreshTimer = null;
+                const sizeCheck = checkPolygonSize(formCoordinates);
+                _parkingFormSizeCheck = sizeCheck;
+                refreshCapacityEstimate('geometry-change');
+            }, 120);
         });
     }
 
-    refreshCapacityEstimate('form-open', false);
     if (pendingOperation) {
         if (layoutInput) {
             layoutInput.value = pendingOperation.payload.layoutType || 'perpendicular';
         }
-        // При восстановлении черновика пересчитываем оценку для сохранённого типа,
-        // а не оставляем первоначальное значение для перпендикулярной парковки.
-        if (spotsInput) {
-            const estimated = calculateParkingSpots(
-                coordinates,
-                layoutInput?.value || 'perpendicular'
-            );
-            spotsInput.value = estimated > 0 ? estimated : '';
-            if (estimateHint) {
-                estimateHint.textContent = estimated > 0
-                    ? `Предварительно рассчитано: ${estimated} мест. Можно изменить вручную.`
-                    : 'Не удалось оценить вместимость для выбранного типа зоны. Можно указать количество вручную.';
-            }
-        }
-        initMiniMap(coordinates);
+        refreshCapacityEstimate('pending-operation', false);
         return;
     }
+    refreshCapacityEstimate('form-open', false);
     // Восстанавливаем сохранённые значения формы.
     if (restoreData) {
         const streetTypeInput = document.getElementById('parkStreetType');
@@ -791,7 +794,7 @@ let _miniMapParkingPolygon = null;
 let _miniMapStallObjects = [];
 let _miniMapVerticesEditing = false;
 
-function renderMiniMapParkingLayout(coords) {
+function renderMiniMapParkingLayout(coords, generatedStalls = null) {
     if (!_miniMapInstance || !Array.isArray(coords)) return;
     _miniMapStallObjects.forEach(object => {
         try { _miniMapInstance.geoObjects.remove(object); } catch (error) {}
@@ -802,7 +805,9 @@ function renderMiniMapParkingLayout(coords) {
     if (!window.ParkNearParkingLayout ||
         typeof window.ParkNearParkingLayout.generateParkingStalls !== 'function') return;
 
-    const stalls = window.ParkNearParkingLayout.generateParkingStalls(coords, layoutType);
+    const stalls = Array.isArray(generatedStalls)
+        ? generatedStalls
+        : window.ParkNearParkingLayout.generateParkingStalls(coords, layoutType);
     const angled = layoutType === 'angled';
 
     stalls.forEach((stall, index) => {
@@ -867,7 +872,6 @@ function initMiniMap(coords) {
         draggable: false
     });
     miniMap.geoObjects.add(_miniMapParkingPolygon);
-    renderMiniMapParkingLayout(coords);
     miniMap.setBounds(_miniMapParkingPolygon.geometry.getBounds(), {
         checkZoomRange: true,
         zoomMargin: 24
