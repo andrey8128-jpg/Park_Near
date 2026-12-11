@@ -2662,13 +2662,9 @@ body.dark-theme .online-history-title {
 
 
 /* Лупа для точного перетаскивания вершин парковочной зоны. */
-.parknear-vertex-magnifier-host {
-    position: relative;
-}
-
 .parknear-vertex-magnifier {
-    position: absolute;
-    z-index: 1200;
+    position: fixed;
+    z-index: 99999;
     left: 0;
     top: 0;
     width: 176px;

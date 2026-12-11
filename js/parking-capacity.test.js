@@ -48,19 +48,26 @@ test('angled parking stalls follow the long sides of a parallelogram', () => {
         x: (lng - BASE_LNG) * METERS_PER_LAT_DEGREE * Math.cos(BASE_LAT * Math.PI / 180),
         y: (lat - BASE_LAT) * METERS_PER_LAT_DEGREE
     });
+    const longEdges = stalls.map(stall => {
+        const points = stall.map(toLocal);
+        return points
+            .map((point, index) => {
+                const next = points[(index + 1) % points.length];
+                return { dx: next.x - point.x, dy: next.y - point.y, length: Math.hypot(next.x - point.x, next.y - point.y) };
+            })
+            .sort((a, b) => b.length - a.length)[0];
+    });
     const first = stalls[0].map(toLocal);
-    const longEdge = first
-        .map((point, index) => {
-            const next = first[(index + 1) % first.length];
-            return { dx: next.x - point.x, dy: next.y - point.y, length: Math.hypot(next.x - point.x, next.y - point.y) };
-        })
-        .sort((a, b) => b.length - a.length)[0];
+    const longEdge = longEdges[0];
     const expectedLongSide = { x: 1, y: 0 };
     const alignment = Math.abs(
         longEdge.dx * expectedLongSide.y - longEdge.dy * expectedLongSide.x
     ) / longEdge.length;
-    assert.ok(alignment < 0.02, 'Long side of every stall must be parallel to the parallelogram long sides');
-    assert.ok(Math.abs(longEdge.length - 5) < 0.05, 'Stall long side must remain 5 m');
+    for (const edge of longEdges) {
+        const edgeAlignment = Math.abs(edge.dx * expectedLongSide.y - edge.dy * expectedLongSide.x) / edge.length;
+        assert.ok(edgeAlignment < 0.02, 'Every stall long side must be parallel to the parallelogram long sides');
+        assert.ok(Math.abs(edge.length - 5) < 0.05, 'Every stall long side must remain 5 m');
+    }
     const shortEdge = first
         .map((point, index) => {
             const next = first[(index + 1) % first.length];

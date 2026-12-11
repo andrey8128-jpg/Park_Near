@@ -50,9 +50,8 @@ function renderSettingsInline() {
     `;
     if (!isGuest) {
               // Web Push
-        const notificationsGranted =
-            'Notification' in window &&
-            Notification.permission === 'granted';
+        // Разрешение браузера ещё не означает, что Push-подписка создана
+        // и сохранена на сервере. Реальное состояние уточняется ниже.
 
         html += `
             <div class="settings-row">
@@ -64,7 +63,7 @@ function renderSettingsInline() {
                     <input
                         type="checkbox"
                         id="pushToggle"
-                        ${notificationsGranted ? 'checked' : ''}
+                        
                         onchange="togglePushNotifications()"
                     >
                     <span class="theme-slider"></span>
@@ -101,6 +100,25 @@ function renderSettingsInline() {
         html += `<div class="settings-row"><span style="color: var(--text-secondary);">Гостевой режим — настройки ограничены</span></div>`;
     }
     container.innerHTML = html;
+
+    const pushToggle = document.getElementById('pushToggle');
+    if (pushToggle && typeof window.getPushNotificationState === 'function') {
+        pushToggle.disabled = true;
+        window.getPushNotificationState().then(state => {
+            if (!pushToggle.isConnected) return;
+            pushToggle.checked = Boolean(state.subscribed);
+            pushToggle.disabled = !state.supported;
+            if (!state.supported && state.reason) {
+                pushToggle.title = state.reason;
+            }
+        }).catch(error => {
+            if (!pushToggle.isConnected) return;
+            pushToggle.checked = false;
+            pushToggle.disabled = false;
+            pushToggle.title = error.message || 'Не удалось проверить состояние уведомлений';
+            console.warn('ParkNear: не удалось проверить push-подписку:', error);
+        });
+    }
 }
     function closeSettings() {
         document.getElementById('settingsOverlay').style.display = 'none';

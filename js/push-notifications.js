@@ -2,13 +2,58 @@
 // PARK NEAR — WEB PUSH
 // ============================================
 let isPushSupported = false;
+let lastPushSyncKey = '';
+let lastPushSyncAt = 0;
+let lastPushSyncSucceeded = false;
+let pushSyncPromise = null;
 
 function isPushSupportedBrowser() {
     return (
         'serviceWorker' in navigator &&
         'PushManager' in window &&
-        'Notification' in window
+        'Notification' in window &&
+        Boolean(window.isSecureContext)
     );
+}
+
+function isIosDevice() {
+    return /iPad|iPhone|iPod/.test(navigator.userAgent) ||
+        (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+}
+
+function isInstalledPwa() {
+    return window.matchMedia?.('(display-mode: standalone)').matches ||
+        window.navigator.standalone === true;
+}
+
+async function getPushNotificationState() {
+    if (!isPushSupportedBrowser()) {
+        return { supported: false, subscribed: false, reason: 'Браузер не поддерживает push или приложение открыто без HTTPS' };
+    }
+    if (isIosDevice() && !isInstalledPwa()) {
+        return { supported: false, subscribed: false, reason: 'На iPhone/iPad сначала добавьте ParkNear на экран «Домой» и откройте приложение оттуда' };
+    }
+    const scope = new URL('.', window.location.href).pathname;
+    const registration = await navigator.serviceWorker.getRegistration(scope);
+    const subscription = await registration?.pushManager?.getSubscription();
+
+    // Наличие подписки только в браузере не гарантирует, что backend
+    // сохранил её для текущего аккаунта. Повторный upsert безопасен:
+    // сервер использует hash(endpoint) как уникальный ключ.
+    if (subscription) {
+        const userId = String(currentUser?.id || '');
+        if (!userId || userId.startsWith('guest_')) {
+            throw new Error('Войдите в зарегистрированный аккаунт, чтобы подключить уведомления');
+        }
+
+        await ensurePushSubscriptionSynced(subscription);
+    }
+
+    return {
+        supported: true,
+        subscribed: Boolean(subscription),
+        permission: Notification.permission
+    };
 }
 // ============================================
 // ОБЩАЯ ФУНКЦИЯ ЗАПРОСОВ К API
@@ -55,16 +100,20 @@ async function getPushRegistration() {
     }
 
     const swScope = new URL('.', window.location.href).pathname;
+    let registration = await navigator.serviceWorker.getRegistration(swScope);
 
-    const registration = await navigator.serviceWorker.register(
-        `${swScope}sw.js`,
-        { scope: swScope }
-    );
+    if (!registration) {
+        registration = await navigator.serviceWorker.register(
+            `${swScope}sw.js`,
+            { scope: swScope }
+        );
+    }
 
     await navigator.serviceWorker.ready;
+    registration = await navigator.serviceWorker.getRegistration(swScope) || registration;
 
     if (!registration.active) {
-        throw new Error('Service Worker ещё не активен');
+        throw new Error('Service Worker ещё активируется. Закройте и снова откройте ParkNear через несколько секунд.');
     }
 
     return registration;
@@ -82,8 +131,12 @@ async function getVapidPublicKey() {
 
     if (!response.ok || !result.publicKey) {
         throw new Error(
-            result.error || 'Не удалось получить VAPID-ключ'
+            result.error || `Сервер не выдал VAPID-ключ (HTTP ${response.status})`
         );
+    }
+    const decodedKey = urlBase64ToUint8Array(result.publicKey);
+    if (decodedKey.length !== 65 || decodedKey[0] !== 4) {
+        throw new Error('На сервере задан некорректный публичный VAPID-ключ');
     }
 
     return result.publicKey;
@@ -149,6 +202,38 @@ async function savePushSubscription(subscription) {
     );
 }
 
+async function ensurePushSubscriptionSynced(subscription) {
+    if (!currentUser?.id || !subscription?.endpoint) {
+        throw new Error('Не удалось определить аккаунт или push-подписку');
+    }
+
+    const syncKey = `${String(currentUser.id)}:${subscription.endpoint}`;
+    const retryWindowMs = 60 * 1000;
+
+    if (pushSyncPromise) {
+        await pushSyncPromise;
+    }
+    if (syncKey === lastPushSyncKey && lastPushSyncSucceeded) return;
+    if (
+        syncKey === lastPushSyncKey &&
+        Date.now() - lastPushSyncAt < retryWindowMs
+    ) {
+        throw new Error('Подписка браузера не сохранена на сервере. Повторите попытку подключения через минуту.');
+    }
+
+    lastPushSyncKey = syncKey;
+    lastPushSyncAt = Date.now();
+    lastPushSyncSucceeded = false;
+    const pendingSync = savePushSubscription(subscription);
+    pushSyncPromise = pendingSync;
+    try {
+        await pendingSync;
+        lastPushSyncSucceeded = true;
+    } finally {
+        if (pushSyncPromise === pendingSync) pushSyncPromise = null;
+    }
+}
+
 // ============================================
 // УДАЛЕНИЕ ПОДПИСКИ ИЗ POSTGRESQL
 // ============================================
@@ -192,6 +277,9 @@ async function initPushNotifications() {
             });
         }
         await savePushSubscription(subscription);
+        lastPushSyncKey = `${String(currentUser.id)}:${subscription.endpoint}`;
+        lastPushSyncAt = Date.now();
+        lastPushSyncSucceeded = true;
         console.log('Web Push-подписка сохранена');
         return true;
     } catch (error) {
@@ -278,3 +366,4 @@ if ('serviceWorker' in navigator) {
 window.initPushNotifications = initPushNotifications;
 window.unsubscribePush = unsubscribePush;
 window.isPushSupportedBrowser = isPushSupportedBrowser;
+window.getPushNotificationState = getPushNotificationState;
