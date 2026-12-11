@@ -5,6 +5,9 @@
     const STALL_WIDTH = 2.5;
     const STALL_DEPTH = 5;
     const AISLE_WIDTH = 5.5;
+    const DEFAULT_ANGLED_PARKING_ANGLE_DEGREES = 40;
+    const MIN_ANGLED_PARKING_ANGLE_DEGREES = 15;
+    const MAX_ANGLED_PARKING_ANGLE_DEGREES = 75;
 
     function pointInPolygon(point, polygon) {
         let inside = false;
@@ -87,7 +90,7 @@
         return true;
     }
 
-    function generateParkingStallsForAxis(coordinates, layoutType = 'perpendicular', preferredAxis = null) {
+    function generateParkingStallsForAxis(coordinates, layoutType = 'perpendicular', preferredAxis = null, options = {}) {
         if (!Array.isArray(coordinates) || coordinates.length < 3) return [];
         const valid = coordinates.every(p =>
             Array.isArray(p) && p.length >= 2 &&
@@ -177,6 +180,7 @@
         const maxAcross = Math.max(...projected.map(p => p.across));
 
         let pitch, depth, aisleDepth, angleOffset = 0;
+        let angledAlongHalfExtent = 0;
         switch (layoutType) {
             case 'street':
                 pitch = 6;
@@ -184,13 +188,29 @@
                 aisleDepth = 5;
                 break;
             case 'angled': {
-                // В преобразовании localCorners координата длины (a)
-                // проецируется вдоль ux через sin(angleOffset). Поэтому π/2
-                // направляет длинную сторону 5 м вдоль ux, а ширину 2.5 м
-                // поперёк ряда. Нулевой угол меняет эти оси местами.
-                angleOffset = Math.PI / 2;
-                pitch = STALL_DEPTH;
-                depth = STALL_WIDTH;
+                const requestedAngle = Number(options?.angleDegrees);
+                const angleDegrees = Number.isFinite(requestedAngle) &&
+                    Math.abs(requestedAngle) >= MIN_ANGLED_PARKING_ANGLE_DEGREES &&
+                    Math.abs(requestedAngle) <= MAX_ANGLED_PARKING_ANGLE_DEGREES
+                    ? requestedAngle
+                    : DEFAULT_ANGLED_PARKING_ANGLE_DEGREES;
+                angleOffset = angleDegrees * Math.PI / 180;
+
+                const sinAngle = Math.abs(Math.sin(angleOffset));
+                const cosAngle = Math.cos(angleOffset);
+                if (sinAngle < 0.001) return [];
+
+                // Соседние места сдвигаются вдоль оси ряда на такую величину,
+                // чтобы их боковые стороны соприкасались, но не пересекались.
+                // Для прямоугольника 5 × 2.5 м и угла θ шаг равен W / sin(θ).
+                pitch = STALL_WIDTH / sinAngle;
+
+                // Полная проекция повернутого места на поперечную ось зоны.
+                // Она нужна для поиска допустимого положения всего ряда.
+                depth = STALL_DEPTH * sinAngle + STALL_WIDTH * cosAngle;
+                angledAlongHalfExtent = (
+                    STALL_DEPTH * cosAngle + STALL_WIDTH * sinAngle
+                ) / 2;
                 aisleDepth = 0;
                 break;
             }
@@ -217,12 +237,17 @@
         });
         const buildRow = (rowStart, startAlong) => {
             const result = [];
-            for (let along = startAlong; along + pitch <= maxAlong + 0.001; along += pitch) {
+            const maxCenterAlong = layoutType === 'angled'
+                ? maxAlong + angledAlongHalfExtent
+                : maxAlong - pitch;
+            for (let along = startAlong; along <= maxCenterAlong + 0.001; along += pitch) {
                 let corners;
                 if (layoutType === 'angled') {
-                    // Повернутый прямоугольник парковочного места под 45°.
+                    // Продольная ось места отклонена от оси ряда на angleOffset.
+                    // Длина 5 м идёт по вектору (cos θ, sin θ), ширина 2.5 м
+                    // по перпендикулярному вектору (-sin θ, cos θ).
                     const ca = Math.cos(angleOffset), sa = Math.sin(angleOffset);
-                    const centerAlong = along + pitch / 2;
+                    const centerAlong = along;
                     const centerAcross = rowStart + depth / 2;
                     const halfLength = STALL_DEPTH / 2;
                     const halfWidth = STALL_WIDTH / 2;
@@ -232,8 +257,8 @@
                         [halfLength, halfWidth],
                         [-halfLength, halfWidth]
                     ].map(([a, b]) => ({
-                        along: centerAlong + a * sa - b * ca,
-                        across: centerAcross + a * ca + b * sa
+                        along: centerAlong + a * ca - b * sa,
+                        across: centerAcross + a * sa + b * ca
                     }));
                     corners = localCorners.map(p => toWorld(p.along, p.across));
                 } else {
@@ -279,9 +304,12 @@
             // Это особенно важно у длинных наклонных трапеций.
             const step = 0.1;
             const maxRowStart = maxAcross - depth;
+            const firstCenter = minAlong - angledAlongHalfExtent;
             for (let rowStart = minAcross; rowStart <= maxRowStart + 0.001; rowStart += step) {
-                for (let alongStart = minAlong;
-                    alongStart < Math.min(maxAlong, minAlong + pitch) + 0.001;
+                // Перебираем фазу сетки на одном шаге ряда, а центры мест
+                // затем автоматически продолжаются с pitch до конца зоны.
+                for (let alongStart = firstCenter;
+                    alongStart < firstCenter + pitch;
                     alongStart += step) {
                     const candidate = buildRow(rowStart, alongStart);
                     if (candidate.length > best.length) best = candidate;
@@ -326,9 +354,9 @@
     // вытянутых/трапециевидных зон главная ось PCA может не совпадать с бортом.
     // Для диагональной схемы проверяем оба направления каждой оси, поскольку
     // угол 45° зеркально меняет наклон мест при развороте направления ряда.
-    function generateParkingStalls(coordinates, layoutType = 'perpendicular') {
+    function generateParkingStalls(coordinates, layoutType = 'perpendicular', options = {}) {
         if (!['street', 'angled', 'perpendicular'].includes(layoutType)) {
-            return generateParkingStallsForAxis(coordinates, layoutType);
+            return generateParkingStallsForAxis(coordinates, layoutType, null, options);
         }
         if (!Array.isArray(coordinates) || coordinates.length < 3) return [];
 
@@ -419,13 +447,28 @@
         }
 
         let best = [];
+        const requestedAngle = Number(options?.angleDegrees);
+        const configuredAngle = Number.isFinite(requestedAngle) &&
+            Math.abs(requestedAngle) >= MIN_ANGLED_PARKING_ANGLE_DEGREES &&
+            Math.abs(requestedAngle) <= MAX_ANGLED_PARKING_ANGLE_DEGREES
+            ? requestedAngle
+            : DEFAULT_ANGLED_PARKING_ANGLE_DEGREES;
+        // Для одного ряда возможны два зеркальных наклона. Проверяем оба,
+        // потому что контур может лучше вмещать один из них.
+        const angleCandidates = layoutType === 'angled'
+            ? [configuredAngle, -configuredAngle]
+            : [null];
+
         for (const axis of candidates) {
-            const stalls = generateParkingStallsForAxis(
-                coordinates,
-                layoutType,
-                axis
-            );
-            if (stalls.length > best.length) best = stalls;
+            for (const angleDegrees of angleCandidates) {
+                const stalls = generateParkingStallsForAxis(
+                    coordinates,
+                    layoutType,
+                    axis,
+                    angleDegrees === null ? options : { ...options, angleDegrees }
+                );
+                if (stalls.length > best.length) best = stalls;
+            }
         }
         return best;
     }
