@@ -216,6 +216,29 @@ map = new ymaps.Map("map", {
 console.log('✅ Карта инициализирована');
 
 /* ===== ВРЕМЕННАЯ ДИАГНОСТИКА IOS VIEWPORT ===== */
+function getParkNearSafeAreaProbe() {
+    let probe = document.getElementById('pn-safe-area-probe');
+    if (probe) return probe;
+
+    probe = document.createElement('div');
+    probe.id = 'pn-safe-area-probe';
+    probe.setAttribute('aria-hidden', 'true');
+    probe.style.cssText = [
+        'position:fixed',
+        'left:-9999px',
+        'top:0',
+        'width:0',
+        'height:0',
+        'overflow:hidden',
+        'visibility:hidden',
+        'pointer-events:none',
+        'padding-top:env(safe-area-inset-top, 0px)',
+        'padding-bottom:env(safe-area-inset-bottom, 0px)'
+    ].join(';');
+
+    document.body.appendChild(probe);
+    return probe;
+}
 /* ===== СИНХРОНИЗАЦИЯ РАЗМЕРА ЯНДЕКС.КАРТЫ ===== */
 function updateParkNearViewportDebug() {
     const isDebugRequested = new URLSearchParams(window.location.search).has('viewport-debug');
