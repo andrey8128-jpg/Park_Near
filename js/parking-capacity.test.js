@@ -60,6 +60,14 @@ test('angled parking stalls follow the long sides of a parallelogram', () => {
         longEdge.dx * expectedLongSide.y - longEdge.dy * expectedLongSide.x
     ) / longEdge.length;
     assert.ok(alignment < 0.02, 'Long side of every stall must be parallel to the parallelogram long sides');
+    assert.ok(Math.abs(longEdge.length - 5) < 0.05, 'Stall long side must remain 5 m');
+    const shortEdge = first
+        .map((point, index) => {
+            const next = first[(index + 1) % first.length];
+            return Math.hypot(next.x - point.x, next.y - point.y);
+        })
+        .sort((a, b) => a - b)[0];
+    assert.ok(Math.abs(shortEdge - 2.5) < 0.05, 'Stall short side must remain 2.5 m');
 
     const centers = stalls.slice(0, 2).map(stall => {
         const points = stall.map(toLocal);
