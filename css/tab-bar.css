@@ -104,9 +104,9 @@
     height: 50px;
     background: linear-gradient(
         180deg,
-        rgba(98, 153, 179, .18) 0%,
-        rgba(98, 153, 179, .10) 30%,
-        rgba(98, 153, 179, .03) 65%,
+        rgba(139, 181, 245, .18) 0%,
+        rgba(139, 181, 245, .10) 30%,
+        rgba(139, 181, 245, .03) 65%,
         transparent 100%
     );
     clip-path: polygon(35% 0%, 65% 0%, 100% 100%, 0% 100%);
