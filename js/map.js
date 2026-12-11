@@ -299,23 +299,35 @@ function updateParkNearViewportDebug() {
     panel.textContent = 'PARKNEAR VIEWPORT DIAGNOSTICS\\n' + JSON.stringify(values, null, 2);
 }
 
+let parkNearResizeFrame = 0;
+let lastParkNearMapSize = '';
+
 function resizeParkNearMap() {
-    // The map is stretched by CSS from all four viewport edges.
-    // Keep the measured viewport only for diagnostics; do not clamp its height
-    // to innerHeight, which may omit the iOS bottom safe-area region.
-    const viewportHeight = window.visualViewport?.height || window.innerHeight;
-    if (Number.isFinite(viewportHeight) && viewportHeight > 0) {
-        document.documentElement.style.setProperty(
-            '--pn-viewport-height',
-            viewportHeight + 'px'
-        );
-    }
+    // События resize, visualViewport и ResizeObserver часто приходят пачкой.
+    // Объединяем их в один кадр и не запускаем fitToViewport без изменения размеров.
+    if (parkNearResizeFrame) return;
+    parkNearResizeFrame = requestAnimationFrame(() => {
+        parkNearResizeFrame = 0;
 
-    updateParkNearViewportDebug();
+        const viewportHeight = window.visualViewport?.height || window.innerHeight;
+        if (Number.isFinite(viewportHeight) && viewportHeight > 0) {
+            const nextHeight = viewportHeight + 'px';
+            if (document.documentElement.style.getPropertyValue('--pn-viewport-height') !== nextHeight) {
+                document.documentElement.style.setProperty('--pn-viewport-height', nextHeight);
+            }
+        }
 
-    if (!map || !map.container) return;
+        updateParkNearViewportDebug();
 
-    requestAnimationFrame(() => {
+        if (!map || !map.container) return;
+        const rect = mapContainer.getBoundingClientRect();
+        const sizeKey = [
+            Math.round(rect.width * 10) / 10,
+            Math.round(rect.height * 10) / 10
+        ].join('x');
+        if (!rect.width || !rect.height || sizeKey === lastParkNearMapSize) return;
+        lastParkNearMapSize = sizeKey;
+
         try {
             map.container.fitToViewport();
         } catch (error) {
