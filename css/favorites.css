@@ -562,3 +562,30 @@
     outline: 2px solid var(--accent);
     outline-offset: 2px;
 }
+
+
+/* Единая палитра иконок для избранного и быстрых адресов */
+.pn-favorites .pn-fav-header-icon,
+.pn-favorites .pn-fav-empty-icon {
+    color: var(--accent);
+    background: rgba(139, 181, 245, .14);
+    border: 1px solid rgba(139, 181, 245, .18);
+}
+.pn-favorites .pn-fav-card-icon {
+    color: var(--accent);
+    background: rgba(10, 22, 32, .72);
+    border: 1px solid rgba(139, 181, 245, .20);
+}
+.pn-favorites .pn-address-entry-icon {
+    color: var(--accent);
+    background: rgba(10, 22, 32, .72);
+    border: 1px solid rgba(139, 181, 245, .28);
+    box-shadow: inset 0 0 0 1px rgba(139, 181, 245, .06);
+}
+.pn-favorites .pn-address-entry-icon svg,
+.pn-favorites .pn-fav-card-icon svg,
+.pn-favorites .pn-fav-header-icon svg,
+.pn-favorites .pn-fav-empty-icon svg {
+    color: inherit;
+    stroke: currentColor;
+}
