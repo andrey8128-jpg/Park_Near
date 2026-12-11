@@ -300,23 +300,25 @@ function updateParkNearViewportDebug() {
     panel.textContent = 'PARKNEAR VIEWPORT DIAGNOSTICS\\n' + JSON.stringify(values, null, 2);
 }
 
+let parkNearMapResizeFrame = null;
 function resizeParkNearMap() {
     // The map is stretched by CSS from all four viewport edges.
     // Keep the measured viewport only for diagnostics; do not clamp its height
     // to innerHeight, which may omit the iOS bottom safe-area region.
     const viewportHeight = window.visualViewport?.height || window.innerHeight;
     if (Number.isFinite(viewportHeight) && viewportHeight > 0) {
-        document.documentElement.style.setProperty(
-            '--pn-viewport-height',
-            viewportHeight + 'px'
-        );
+        const nextHeight = viewportHeight + 'px';
+        if (document.documentElement.style.getPropertyValue('--pn-viewport-height') !== nextHeight) {
+            document.documentElement.style.setProperty('--pn-viewport-height', nextHeight);
+        }
     }
 
-    updateParkNearViewportDebug();
-
-    if (!map || !map.container) return;
-
-    requestAnimationFrame(() => {
+    // Resize/orientation events can fire in bursts. Run one map layout per frame.
+    if (parkNearMapResizeFrame !== null) return;
+    parkNearMapResizeFrame = requestAnimationFrame(() => {
+        parkNearMapResizeFrame = null;
+        updateParkNearViewportDebug();
+        if (!map || !map.container) return;
         try {
             map.container.fitToViewport();
         } catch (error) {
@@ -849,9 +851,26 @@ function createParkingStallOverlays(data) {
 
     return overlays;
 }
+function ensureParkingStallOverlays(placemark) {
+    if (!placemark) return [];
+    const existing = placemark.properties.get('stallOverlays') || [];
+    if (existing.length) return existing;
+
+    const data = placemark.properties.get('parkingData');
+    if (!data || !Array.isArray(data.coordinates) || data.coordinates.length < 3) {
+        return [];
+    }
+
+    // Расчёт геометрии и создание объектов карты выполняются только для
+    // выбранной парковки, а не для каждой зоны при первоначальной загрузке.
+    const overlays = createParkingStallOverlays(data);
+    overlays.forEach(overlay => map.geoObjects.add(overlay));
+    placemark.properties.set('stallOverlays', overlays);
+    return overlays;
+}
 function setParkingStallOverlaysVisible(placemark, visible) {
     const overlays = placemark?.properties.get('stallOverlays') || [];
-    overlays.forEach(polygon => polygon.options.set('visible', visible));
+    overlays.forEach(overlay => overlay.options.set('visible', visible));
 }
 function removeParkingStallOverlays(placemark) {
     const overlays = placemark?.properties.get('stallOverlays') || [];
@@ -946,8 +965,9 @@ function addMarkerToMap(id, data) {
         map.geoObjects.add(polygon);
         polygon.__parkingId = id;
     }
-    const stallOverlays = createParkingStallOverlays(data);
-    stallOverlays.forEach(stall => map.geoObjects.add(stall));
+    // Шаблоны парковочных мест создаются лениво при выборе зоны.
+    // На карте могут быть сотни парковок, но одновременно нужен только один набор.
+    const stallOverlays = [];
     // Создаём маркер.
     const placemark = new ymaps.Placemark(
         [centerLat, centerLng],
@@ -961,6 +981,8 @@ function addMarkerToMap(id, data) {
              parkingId: id,
              polygon: polygon,
              stallOverlays: stallOverlays,
+             parkingData: data,
+             layoutType: data.layoutType || 'perpendicular',
              iconContent: markerContent
         },
           {
@@ -972,6 +994,7 @@ function addMarkerToMap(id, data) {
     placemark.events.add('click', function() {
         hideAllParkingStallOverlays();
         const selectedPolygon = placemark.properties.get('polygon');
+        ensureParkingStallOverlays(placemark);
         setParkingStallOverlaysVisible(placemark, true);
         if (activePolygon && activePolygon !== selectedPolygon) {
             activePolygon.options.set('visible', false);
@@ -1075,8 +1098,9 @@ function updateParkingMarker(id, data) {
     }
     const coordinatesChanged =
         JSON.stringify(oldCoords) !== JSON.stringify(newCoords);
-    const previousLayoutType = parkingDataCache[id]?.layoutType || 'perpendicular';
-    const layoutChanged = previousLayoutType !== (data.layoutType || 'perpendicular');
+    const previousLayoutType = placemark.properties.get('layoutType') || 'perpendicular';
+    const nextLayoutType = data.layoutType || 'perpendicular';
+    const layoutChanged = previousLayoutType !== nextLayoutType;
     // Удаляем старый полигон, если координаты изменились
     // или новые координаты отсутствуют.
     if (oldPolygon && (!hasValidPolygon || coordinatesChanged)) {
@@ -1084,11 +1108,12 @@ function updateParkingMarker(id, data) {
         placemark.properties.set('polygon', null);
     }
     if (coordinatesChanged || layoutChanged) {
+        // Старые шаблоны сбрасываются. Новая геометрия будет построена
+        // только если пользователь откроет эту парковку.
         removeParkingStallOverlays(placemark);
-        const stalls = createParkingStallOverlays(data);
-        stalls.forEach(stall => map.geoObjects.add(stall));
-        placemark.properties.set('stallOverlays', stalls);
     }
+    placemark.properties.set('parkingData', data);
+    placemark.properties.set('layoutType', nextLayoutType);
     // Создаём новый полигон или обновляем его стиль.
     if (hasValidPolygon) {
         let polygon = placemark.properties.get('polygon');
