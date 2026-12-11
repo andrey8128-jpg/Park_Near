@@ -365,10 +365,10 @@
     // зеркальный наклон может лучше помещаться в конкретный контур.
     function generateParkingStalls(coordinates, layoutType = 'perpendicular', options = {}) {
         if (!Array.isArray(coordinates) || coordinates.length < 3) return [];
-        const requestedAngle = Number(options?.angleDegrees);
+        const cacheAngle = Number(options?.angleDegrees);
         const cacheKey = JSON.stringify([
             layoutType,
-            Number.isFinite(requestedAngle) ? requestedAngle : null,
+            Number.isFinite(cacheAngle) ? cacheAngle : null,
             coordinates
         ]);
         if (cacheKey === lastGenerationKey && lastGenerationResult) {
