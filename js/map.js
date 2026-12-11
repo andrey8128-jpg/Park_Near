@@ -992,8 +992,9 @@ function addMarkerToMap(id, data) {
     // Обработка нажатия на маркер.
     placemark.events.add('click', function() {
         hideAllParkingStallOverlays();
+        const currentData = parkingDataCache[id] || data;
         const selectedPolygon = placemark.properties.get('polygon');
-        ensureParkingStallOverlays(placemark, data);
+        ensureParkingStallOverlays(placemark, currentData);
         setParkingStallOverlaysVisible(placemark, true);
         if (activePolygon && activePolygon !== selectedPolygon) {
             activePolygon.options.set('visible', false);
@@ -1015,7 +1016,7 @@ function addMarkerToMap(id, data) {
         } else {
             activePolygon = null;
             map.setCenter(
-                [centerLat, centerLng],
+                placemark.geometry.getCoordinates(),
                 18,
                 {
                     duration: 350,
@@ -1023,7 +1024,7 @@ function addMarkerToMap(id, data) {
                 }
             );
         }
- openCenterSheet(id, data);
+ openCenterSheet(id, currentData);
         if (map.balloon) {
             map.balloon.close();
         }
@@ -1076,7 +1077,14 @@ function updateParkingMarker(id, data, options = {}) {
     const lat = Number(data.lat);
     const lng = Number(data.lng);
     if (Number.isFinite(lat) && Number.isFinite(lng)) {
-        placemark.geometry.setCoordinates([lat, lng]);
+        const currentCoordinates = placemark.geometry.getCoordinates();
+        if (
+            !Array.isArray(currentCoordinates) ||
+            Number(currentCoordinates[0]) !== lat ||
+            Number(currentCoordinates[1]) !== lng
+        ) {
+            placemark.geometry.setCoordinates([lat, lng]);
+        }
     }
     // Обновляем полигон парковочной зоны.
     const oldPolygon = placemark.properties.get('polygon');
@@ -1135,6 +1143,7 @@ function updateParkingMarker(id, data, options = {}) {
             polygon.__parkingId = id;
             map.geoObjects.add(polygon);
             placemark.properties.set('polygon', polygon);
+            if (activePolygon === oldPolygon && oldPolygon) activePolygon = polygon;
         } else {
             polygon.options.set({
                 fillColor: color + '33',
