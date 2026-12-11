@@ -9,20 +9,17 @@ function hideParkingVertexMagnifier() {
         state.editor.events.remove('vertexdragstart', state.onStart);
         state.editor.events.remove('vertexdrag', state.onMove);
         state.editor.events.remove('vertexdragend', state.onEnd);
+        state.editor.events.remove('editingstop', state.onEnd);
     } catch (error) {}
     try {
-        if (state.map) state.map.destroy();
+        state.map?.destroy();
     } catch (error) {}
-    if (state.element?.parentNode) state.element.remove();
+    state.element?.remove();
 }
 
 function attachParkingVertexMagnifier(polygon, sourceMap) {
-    if (!polygon?.editor?.events || !sourceMap?.container) return;
+    if (!polygon?.editor?.events || !sourceMap?.container || typeof ymaps === 'undefined') return;
     hideParkingVertexMagnifier();
-
-    const host = sourceMap.container.getElement();
-    if (!host) return;
-    host.classList.add('parknear-vertex-magnifier-host');
 
     const element = document.createElement('div');
     element.className = 'parknear-vertex-magnifier';
@@ -32,11 +29,11 @@ function attachParkingVertexMagnifier(polygon, sourceMap) {
         <span class="parknear-vertex-magnifier-zoom">×3</span>
         <span class="parknear-vertex-magnifier-crosshair"></span>
     `;
-    host.appendChild(element);
+    document.body.appendChild(element);
 
     const mapElement = element.querySelector('.parknear-vertex-magnifier-map');
     const zoom = Math.min(21, sourceMap.getZoom() + 2);
-    let magnifierMap = null;
+    let magnifierMap;
     try {
         magnifierMap = new ymaps.Map(mapElement, {
             center: sourceMap.getCenter(),
@@ -44,9 +41,7 @@ function attachParkingVertexMagnifier(polygon, sourceMap) {
             type: sourceMap.getType(),
             controls: [],
             behaviors: []
-        }, {
-            suppressMapOpenBlock: true
-        });
+        }, { suppressMapOpenBlock: true });
     } catch (error) {
         element.remove();
         console.warn('Не удалось создать лупу для вершины:', error);
@@ -57,7 +52,6 @@ function attachParkingVertexMagnifier(polygon, sourceMap) {
         editor: polygon.editor,
         element,
         map: magnifierMap,
-        sourceMap,
         onStart: null,
         onMove: null,
         onEnd: null
@@ -65,35 +59,38 @@ function attachParkingVertexMagnifier(polygon, sourceMap) {
 
     const update = event => {
         const globalPixels = event?.get?.('globalPixels');
-        if (!Array.isArray(globalPixels) || globalPixels.length < 2) return;
+        if (!Array.isArray(globalPixels) || globalPixels.length < 2 ||
+            !globalPixels.every(Number.isFinite)) return;
 
         const projection = sourceMap.options.get('projection');
-        const coordinates = projection.fromGlobalPixels(
-            globalPixels,
-            sourceMap.getZoom()
-        );
+        const coordinates = projection.fromGlobalPixels(globalPixels, sourceMap.getZoom());
         const pagePoint = sourceMap.converter.globalToPage(globalPixels);
-        const hostRect = host.getBoundingClientRect();
-        const size = 176;
-        const gap = 24;
-        const localX = pagePoint[0] - hostRect.left;
-        const localY = pagePoint[1] - hostRect.top;
+        if (!Array.isArray(pagePoint) || pagePoint.length < 2) return;
 
         magnifierMap.setCenter(coordinates, zoom, { duration: 0 });
+
+        // globalToPage возвращает координаты документа, а fixed-overlay
+        // позиционируется относительно окна браузера.
+        const viewportWidth = window.visualViewport?.width || window.innerWidth;
+        const viewportHeight = window.visualViewport?.height || window.innerHeight;
+        const clientX = pagePoint[0] - window.scrollX;
+        const clientY = pagePoint[1] - window.scrollY;
+        const size = 176;
+        const gap = 24;
         const left = Math.max(8, Math.min(
-            host.clientWidth - size - 8,
-            localX - size / 2
+            viewportWidth - size - 8,
+            clientX - size / 2
         ));
-        let top = localY - size - gap;
-        if (top < 8) top = localY + gap;
-        top = Math.max(8, Math.min(host.clientHeight - size - 8, top));
+        let top = clientY - size - gap;
+        if (top < 8) top = clientY + gap;
+        top = Math.max(8, Math.min(viewportHeight - size - 8, top));
 
         element.style.transform = `translate3d(${left}px, ${top}px, 0)`;
     };
 
     state.onStart = event => {
-        element.classList.add('is-visible');
         update(event);
+        element.classList.add('is-visible');
     };
     state.onMove = update;
     state.onEnd = () => element.classList.remove('is-visible');
@@ -102,6 +99,7 @@ function attachParkingVertexMagnifier(polygon, sourceMap) {
     polygon.editor.events.add('vertexdragstart', state.onStart);
     polygon.editor.events.add('vertexdrag', state.onMove);
     polygon.editor.events.add('vertexdragend', state.onEnd);
+    polygon.editor.events.add('editingstop', state.onEnd);
 }
 
 // ===================== РИСОВАНИЕ ЗОНЫ =====================
