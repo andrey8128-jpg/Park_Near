@@ -32,6 +32,14 @@ async function getPushNotificationState() {
     const scope = new URL('.', window.location.href).pathname;
     const registration = await navigator.serviceWorker.getRegistration(scope);
     const subscription = await registration?.pushManager?.getSubscription();
+
+    // Наличие подписки только в браузере не гарантирует, что backend
+    // сохранил её для текущего аккаунта. Повторный upsert безопасен:
+    // сервер использует hash(endpoint) как уникальный ключ.
+    if (subscription) {
+        await savePushSubscription(subscription);
+    }
+
     return {
         supported: true,
         subscribed: Boolean(subscription),
