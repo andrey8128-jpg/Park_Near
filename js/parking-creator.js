@@ -1,3 +1,109 @@
+// Увеличитель активной вершины полигона при перетаскивании.
+let _parkingVertexMagnifier = null;
+
+function hideParkingVertexMagnifier() {
+    const state = _parkingVertexMagnifier;
+    if (!state) return;
+    _parkingVertexMagnifier = null;
+    try {
+        state.editor.events.remove('vertexdragstart', state.onStart);
+        state.editor.events.remove('vertexdrag', state.onMove);
+        state.editor.events.remove('vertexdragend', state.onEnd);
+    } catch (error) {}
+    try {
+        if (state.map) state.map.destroy();
+    } catch (error) {}
+    if (state.element?.parentNode) state.element.remove();
+}
+
+function attachParkingVertexMagnifier(polygon, sourceMap) {
+    if (!polygon?.editor?.events || !sourceMap?.container) return;
+    hideParkingVertexMagnifier();
+
+    const host = sourceMap.container.getElement();
+    if (!host) return;
+    host.classList.add('parknear-vertex-magnifier-host');
+
+    const element = document.createElement('div');
+    element.className = 'parknear-vertex-magnifier';
+    element.setAttribute('aria-hidden', 'true');
+    element.innerHTML = `
+        <div class="parknear-vertex-magnifier-map"></div>
+        <span class="parknear-vertex-magnifier-zoom">×3</span>
+        <span class="parknear-vertex-magnifier-crosshair"></span>
+    `;
+    host.appendChild(element);
+
+    const mapElement = element.querySelector('.parknear-vertex-magnifier-map');
+    const zoom = Math.min(21, sourceMap.getZoom() + 2);
+    let magnifierMap = null;
+    try {
+        magnifierMap = new ymaps.Map(mapElement, {
+            center: sourceMap.getCenter(),
+            zoom,
+            type: sourceMap.getType(),
+            controls: [],
+            behaviors: []
+        }, {
+            suppressMapOpenBlock: true
+        });
+    } catch (error) {
+        element.remove();
+        console.warn('Не удалось создать лупу для вершины:', error);
+        return;
+    }
+
+    const state = {
+        editor: polygon.editor,
+        element,
+        map: magnifierMap,
+        sourceMap,
+        onStart: null,
+        onMove: null,
+        onEnd: null
+    };
+
+    const update = event => {
+        const globalPixels = event?.get?.('globalPixels');
+        if (!Array.isArray(globalPixels) || globalPixels.length < 2) return;
+
+        const projection = sourceMap.options.get('projection');
+        const coordinates = projection.fromGlobalPixels(
+            globalPixels,
+            sourceMap.getZoom()
+        );
+        const pagePoint = sourceMap.converter.globalToPage(globalPixels);
+        const hostRect = host.getBoundingClientRect();
+        const size = 176;
+        const gap = 24;
+        const localX = pagePoint[0] - hostRect.left;
+        const localY = pagePoint[1] - hostRect.top;
+
+        magnifierMap.setCenter(coordinates, zoom, { duration: 0 });
+        const left = Math.max(8, Math.min(
+            host.clientWidth - size - 8,
+            localX - size / 2
+        ));
+        let top = localY - size - gap;
+        if (top < 8) top = localY + gap;
+        top = Math.max(8, Math.min(host.clientHeight - size - 8, top));
+
+        element.style.transform = `translate3d(${left}px, ${top}px, 0)`;
+    };
+
+    state.onStart = event => {
+        element.classList.add('is-visible');
+        update(event);
+    };
+    state.onMove = update;
+    state.onEnd = () => element.classList.remove('is-visible');
+    _parkingVertexMagnifier = state;
+
+    polygon.editor.events.add('vertexdragstart', state.onStart);
+    polygon.editor.events.add('vertexdrag', state.onMove);
+    polygon.editor.events.add('vertexdragend', state.onEnd);
+}
+
 // ===================== РИСОВАНИЕ ЗОНЫ =====================
 function startDrawingMode(skipPendingRecovery = false) {
     // Восстанавливаем незавершённую парковку
@@ -63,6 +169,7 @@ function startDrawingMode(skipPendingRecovery = false) {
         );
         map.geoObjects.add(drawingPolygon);
         // Включаем рисование
+        attachParkingVertexMagnifier(drawingPolygon, map);
         drawingPolygon.editor.startDrawing();
         isDrawingMode = true;
         // Меняем кнопку добавления
@@ -132,6 +239,7 @@ function startDrawingMode(skipPendingRecovery = false) {
 function finishDrawing() {
     console.log('finishDrawing() вызвана');
     if (!drawingPolygon) return;
+    hideParkingVertexMagnifier();
     drawingPolygon.editor.stopDrawing();
 const polygonCoordinates =
     drawingPolygon.geometry.getCoordinates();
@@ -181,6 +289,7 @@ function openParkingForm() {
     openAddPanelWithPolygon(_parkingFormCoords, _parkingFormSizeCheck);
 }
 function cancelDrawing() {
+    hideParkingVertexMagnifier();
     if (editingPolygon) {
         map.geoObjects.remove(editingPolygon);
         editingPolygon = null;
@@ -451,10 +560,12 @@ function openAddPanelWithPolygon(coordinates, sizeCheck, restoreData = null) {
             }
             if (_miniMapVerticesEditing) {
                 polygon.editor.stopEditing();
+                hideParkingVertexMagnifier();
                 _miniMapVerticesEditing = false;
                 editVerticesButton.textContent = 'Изменить вершины';
                 showToast('Редактирование контура завершено', 1800);
             } else {
+                attachParkingVertexMagnifier(polygon, _miniMapInstance);
                 polygon.editor.startEditing();
                 _miniMapVerticesEditing = true;
                 editVerticesButton.textContent = 'Завершить изменение';
@@ -702,6 +813,7 @@ function initMiniMap(coords) {
     const container = document.getElementById('miniMapContainer');
     if (!container) return;
     if (_miniMapInstance) {
+        hideParkingVertexMagnifier();
         try { _miniMapInstance.destroy(); } catch (error) {}
         _miniMapInstance = null;
     }
