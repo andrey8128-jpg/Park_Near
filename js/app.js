@@ -1182,8 +1182,14 @@ async function initAuth() {
     function setMapType(option) {
         if (!map) return;
         map.setType(option.dataset.type);
-        document.querySelectorAll('.layer-option').forEach(o => o.classList.remove('selected'));
-        option.classList.add('selected');
+        document.querySelectorAll('.layer-option').forEach(o => {
+            o.classList.toggle('selected', o === option);
+        });
+        try {
+            localStorage.setItem('parknear_map_type', option.dataset.type);
+        } catch (error) {
+            console.warn('Не удалось сохранить слой карты:', error);
+        }
         document.getElementById('layerMenu').classList.remove('active');
         updateMapTheme();
     }
