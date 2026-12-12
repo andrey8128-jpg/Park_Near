@@ -339,8 +339,12 @@ test('angled parking row stays parallel to the longest polygon edge', () => {
 test('angled parking rotation changes with parallelogram side inclination while dimensions stay fixed', () => {
     const makeZone = sideAngle => {
         const radians = sideAngle * Math.PI / 180;
-        const shift = 6 * Math.cos(radians);
-        const depth = 6 * Math.sin(radians);
+        // Делаем глубину зоны достаточной для места 5 × 2.5 м
+        // при максимальном проверяемом угле 65°. Сам наклон боковых
+        // сторон задаётся sideAngle и от длины боковой стороны не меняется.
+        const sideLength = 6.3;
+        const shift = sideLength * Math.cos(radians);
+        const depth = sideLength * Math.sin(radians);
         return toGeo([
             [0, 0],
             [42, 0],
