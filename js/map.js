@@ -1251,11 +1251,21 @@ function loadAllParkings(city = '', force = false, requireCachePersistence = fal
         clearAllMarkers();
         const entries = Object.entries(data || {});
         const viewportBounds = getParkingViewportBounds();
-        const visibleEntries = entries.filter(([, parking]) => {
-            const matchesCity = !selectedCity ||
-                normalizeCity(getParkingCity(parking)) === normalizeCity(selectedCity);
-            return matchesCity && isParkingInsideCurrentViewport(parking, viewportBounds);
+        const cityEntries = entries.filter(([, parking]) =>
+            !selectedCity ||
+            normalizeCity(getParkingCity(parking)) === normalizeCity(selectedCity)
+        );
+        const coordinateEntries = cityEntries.filter(([, parking]) => {
+            const lat = Number(parking?.lat ?? parking?.latitude);
+            const lng = Number(parking?.lng ?? parking?.longitude);
+            return Number.isFinite(lat) &&
+                Number.isFinite(lng) &&
+                Math.abs(lat) <= 90 &&
+                Math.abs(lng) <= 180;
         });
+        const visibleEntries = cityEntries.filter(([, parking]) =>
+            isParkingInsideCurrentViewport(parking, viewportBounds)
+        );
         if (selectedCity && visibleEntries.length === 0) {
            console.warn('Для выбранного города парковки не найдены:', {
         selectedCity,
@@ -1278,10 +1288,31 @@ let markerCount = 0;
         updateTotalFreeCircle();
         console.log('Отображение парковок:', {
             total: entries.length,
+            cityMatches: cityEntries.length,
+            validCoordinates: coordinateEntries.length,
             visible: visibleEntries.length,
             markers: markerCount,
-            city: selectedCity || 'все города'
+            city: selectedCity || 'все города',
+            viewportBounds
         });
+        if (entries.length > 0 && visibleEntries.length === 0) {
+            console.warn('ParkNear: все парковки отфильтрованы до создания маркеров:', {
+                selectedCity: selectedCity || null,
+                total: entries.length,
+                cityMatches: cityEntries.length,
+                validCoordinates: coordinateEntries.length,
+                outsideViewport: coordinateEntries.length - coordinateEntries.filter(
+                    ([, parking]) => isParkingInsideCurrentViewport(parking, viewportBounds)
+                ).length,
+                viewportBounds,
+                samples: entries.slice(0, 5).map(([id, parking]) => ({
+                    id,
+                    city: getParkingCity(parking),
+                    lat: parking?.lat ?? parking?.latitude,
+                    lng: parking?.lng ?? parking?.longitude
+                }))
+            });
+        }
         return true;
     }
 
