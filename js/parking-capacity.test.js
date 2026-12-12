@@ -102,7 +102,7 @@ test('invalid geometry returns zero', () => {
     assert.equal(calculateParkingSpots([[52, 13], [52, 13.1]], 'perpendicular'), 0);
 });
 
-test('angled parking keeps the same diagonal angle in a skewed parallelogram', () => {
+test('angled parking follows the skew of parallelogram side edges', () => {
     const halfShift = 6 * Math.cos(70 * Math.PI / 180);
     const depth = 6 * Math.sin(70 * Math.PI / 180);
     const zone = toGeo([
@@ -124,8 +124,8 @@ test('angled parking keeps the same diagonal angle in a skewed parallelogram', (
     }).reduce((best, edge) => edge.length > best.length ? edge : best);
 
     const angleToLongSide = Math.atan2(Math.abs(longEdge.dy), Math.abs(longEdge.dx));
-    assert.ok(Math.abs(angleToLongSide - 40 * Math.PI / 180) < 0.02,
-        'Stall long side must stay 40 degrees from the polygon long side');
+    assert.ok(Math.abs(angleToLongSide - 60 * Math.PI / 180) < 0.02,
+        'Stall long side must follow the 20-degree side-edge skew on top of the 40-degree base angle');
     assert.ok(Math.abs(longEdge.length - 5) < 0.05);
 });
 
@@ -334,4 +334,48 @@ test('angled parking row stays parallel to the longest polygon edge', () => {
         normalizedCross < 0.02,
         'Expected row direction parallel to longest edge, cross=' + normalizedCross
     );
+});
+
+test('angled parking rotation changes with parallelogram side inclination while dimensions stay fixed', () => {
+    const makeZone = sideAngle => {
+        const radians = sideAngle * Math.PI / 180;
+        // Делаем глубину зоны достаточной для места 5 × 2.5 м
+        // при максимальном проверяемом угле 65°. Сам наклон боковых
+        // сторон задаётся sideAngle и от длины боковой стороны не меняется.
+        const sideLength = 6.3;
+        const shift = sideLength * Math.cos(radians);
+        const depth = sideLength * Math.sin(radians);
+        return toGeo([
+            [0, 0],
+            [42, 0],
+            [42 - shift, depth],
+            [-shift, depth]
+        ]);
+    };
+    const getLongEdgeAngle = stalls => {
+        const points = stalls[0].map(([lat, lng]) => ({
+            x: (lng - BASE_LNG) * METERS_PER_LAT_DEGREE * Math.cos(BASE_LAT * Math.PI / 180),
+            y: (lat - BASE_LAT) * METERS_PER_LAT_DEGREE
+        }));
+        const edge = points.map((point, index) => {
+            const next = points[(index + 1) % points.length];
+            return { dx: next.x - point.x, dy: next.y - point.y, length: Math.hypot(next.x - point.x, next.y - point.y) };
+        }).reduce((best, item) => item.length > best.length ? item : best);
+        return {
+            angle: Math.atan2(Math.abs(edge.dy), Math.abs(edge.dx)) * 180 / Math.PI,
+            length: edge.length
+        };
+    };
+
+    const mild = generateParkingStalls(makeZone(80), 'angled');
+    const strong = generateParkingStalls(makeZone(65), 'angled');
+    const mildGeometry = getLongEdgeAngle(mild);
+    const strongGeometry = getLongEdgeAngle(strong);
+
+    assert.ok(Math.abs(mildGeometry.angle - 50) < 1.2,
+        `Expected 50-degree stall angle for 10-degree side skew, got ${mildGeometry.angle}`);
+    assert.ok(Math.abs(strongGeometry.angle - 65) < 1.2,
+        `Expected 65-degree stall angle for 25-degree side skew, got ${strongGeometry.angle}`);
+    assert.ok(Math.abs(mildGeometry.length - 5) < 0.05);
+    assert.ok(Math.abs(strongGeometry.length - 5) < 0.05);
 });
