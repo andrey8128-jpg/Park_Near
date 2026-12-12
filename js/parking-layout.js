@@ -489,9 +489,13 @@
             }
 
             if (!sideEdges.length) return configuredAngle;
+            // Знак наклона зависит от направления обхода контура и выбранной
+            // ориентации оси ряда. Для величины поворота используем модуль:
+            // зеркальный наклон боковых сторон должен давать одинаковую
+            // величину отклонения шаблонов от базового угла.
             const skewRadians = sideEdges.reduce((sum, angle) => sum + angle, 0) /
                 sideEdges.length;
-            const inferred = configuredAngle + skewRadians * 180 / Math.PI;
+            const inferred = configuredAngle + Math.abs(skewRadians) * 180 / Math.PI;
             return Math.max(
                 MIN_ANGLED_PARKING_ANGLE_DEGREES,
                 Math.min(MAX_ANGLED_PARKING_ANGLE_DEGREES, inferred)
