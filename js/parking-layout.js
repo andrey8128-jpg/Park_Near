@@ -453,13 +453,63 @@
             Math.abs(requestedAngle) <= MAX_ANGLED_PARKING_ANGLE_DEGREES
             ? requestedAngle
             : DEFAULT_ANGLED_PARKING_ANGLE_DEGREES;
-        // Для одного ряда возможны два зеркальных наклона. Проверяем оба,
-        // потому что контур может лучше вмещать один из них.
-        const angleCandidates = layoutType === 'angled'
-            ? [configuredAngle, -configuredAngle]
-            : [null];
+        // У диагональной парковки базовый угол сохраняется, но скошенность
+        // боковых рёбер параллелограмма добавляется к нему. Поэтому при
+        // изменении наклона боковой стороны места поворачиваются вместе с зоной.
+        // Размеры мест при этом остаются неизменными: 5 × 2.5 м.
+        const inferAngledParkingAngle = axis => {
+            const axisLength = Math.hypot(axis.dx, axis.dy);
+            if (axisLength <= 0.001) return configuredAngle;
+            const ux = axis.dx / axisLength;
+            const uy = axis.dy / axisLength;
+            const nx = -uy;
+            const ny = ux;
+            const sideEdges = [];
+
+            for (let i = 0; i < local.length; i++) {
+                const a = local[i];
+                const b = local[(i + 1) % local.length];
+                let dx = b.x - a.x;
+                let dy = b.y - a.y;
+                const length = Math.hypot(dx, dy);
+                if (length <= 0.001) continue;
+
+                let along = (dx * ux + dy * uy) / length;
+                let across = (dx * nx + dy * ny) / length;
+                if (across < 0) {
+                    along = -along;
+                    across = -across;
+                }
+
+                // Боковые стороны ближе к поперечной оси, длинные стороны
+                // ближе к оси ряда. Учитываем только первые.
+                if (across > Math.abs(along)) {
+                    sideEdges.push(Math.atan2(along, across));
+                }
+            }
+
+            if (!sideEdges.length) return configuredAngle;
+            const skewRadians = sideEdges.reduce((sum, angle) => sum + angle, 0) /
+                sideEdges.length;
+            const inferred = configuredAngle + skewRadians * 180 / Math.PI;
+            return Math.max(
+                MIN_ANGLED_PARKING_ANGLE_DEGREES,
+                Math.min(MAX_ANGLED_PARKING_ANGLE_DEGREES, inferred)
+            );
+        };
 
         for (const axis of candidates) {
+            // Явно переданный угол оставляем для совместимости и тестов.
+            // В обычном режиме угол автоматически следует за наклоном боковых рёбер.
+            const effectiveAngle = Number.isFinite(requestedAngle) &&
+                Math.abs(requestedAngle) >= MIN_ANGLED_PARKING_ANGLE_DEGREES &&
+                Math.abs(requestedAngle) <= MAX_ANGLED_PARKING_ANGLE_DEGREES
+                ? requestedAngle
+                : layoutType === 'angled' ? inferAngledParkingAngle(axis) : null;
+            const angleCandidates = layoutType === 'angled'
+                ? [effectiveAngle, -effectiveAngle]
+                : [null];
+
             for (const angleDegrees of angleCandidates) {
                 const stalls = generateParkingStallsForAxis(
                     coordinates,
