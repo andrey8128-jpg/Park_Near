@@ -52,9 +52,13 @@
             method: 'GET',
             cache: 'no-store'
         });
-        if (!response.ok) throw new Error(`HTTP ${response.status}`);
-
-        const result = await response.json();
+        const result = await response.json().catch(() => ({}));
+        if (!response.ok) {
+            const reason = typeof result.error === 'string' && result.error.trim()
+                ? result.error.trim()
+                : `HTTP ${response.status}`;
+            throw new Error(`HTTP ${response.status}: ${reason}`);
+        }
         if (!result.success || typeof result.token !== 'string' ||
             result.token.length > 2048 || !result.token.includes('.')) {
             throw new Error('Некорректный токен онлайн-посетителя');
