@@ -18,9 +18,9 @@ const {
 const {
     createVisitorToken,
     verifyVisitorToken,
-    isValidOnlineVisitorSecret
+    isValidOnlineVisitorSecret,
+    resolveOnlineVisitorSecret
 } = require('./online-presence');
-const { resolveOnlineVisitorSecret } = require('./online-presence-secret');
 // ============================================
 // ЗАПИСЬ ДНЯ ПОЛЕЗНОЙ АКТИВНОСТИ ПОЛЬЗОВАТЕЛЯ
 // ============================================
