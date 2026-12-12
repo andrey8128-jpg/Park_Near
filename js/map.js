@@ -1,4 +1,21 @@
 const ENABLE_PARKING_CLUSTERS = true;
+const PARKNEAR_MAP_TYPES = ['yandex#map', 'yandex#satellite', 'yandex#hybrid'];
+const DEFAULT_MAP_TYPE = 'yandex#hybrid';
+
+function getSavedMapType() {
+    try {
+        const savedType = localStorage.getItem('parknear_map_type');
+        return PARKNEAR_MAP_TYPES.includes(savedType) ? savedType : DEFAULT_MAP_TYPE;
+    } catch (error) {
+        return DEFAULT_MAP_TYPE;
+    }
+}
+
+function syncMapLayerSelection(type) {
+    document.querySelectorAll('.layer-option').forEach(option => {
+        option.classList.toggle('selected', option.dataset.type === type);
+    });
+}
 // Защита от повторных одновременных запросов парковок
 let parkingsLoadPromise = null;
 let viewportRefreshTimer = null;
@@ -211,9 +228,10 @@ map = new ymaps.Map("map", {
     zoom: 16,
     maxZoom: 19,
     controls: [],
-    type: 'yandex#map'
+    type: getSavedMapType()
 });
 console.log('✅ Карта инициализирована');
+syncMapLayerSelection(map.getType());
 
 /* ===== ВРЕМЕННАЯ ДИАГНОСТИКА IOS VIEWPORT ===== */
 function getParkNearSafeAreaProbe() {
@@ -646,8 +664,8 @@ if (addBtn) {
                 if (idx === -1) idx = 0;
                 const nextType = types[(idx + 1) % types.length];
                 map.setType(nextType);
-                document.querySelectorAll('.layer-option').forEach(function(o) { o.classList.remove('selected'); });
-                document.querySelector('.layer-option[data-type="' + nextType + '"]').classList.add('selected');
+                syncMapLayerSelection(nextType);
+                try { localStorage.setItem('parknear_map_type', nextType); } catch (error) { console.warn('Не удалось сохранить слой карты:', error); }
                 updateMapTheme();
             }
         });
@@ -664,8 +682,8 @@ if (addBtn) {
                 if (idx === -1) idx = 0;
                 const nextType = types[(idx + 1) % types.length];
                 map.setType(nextType);
-                document.querySelectorAll('.layer-option').forEach(function(o) { o.classList.remove('selected'); });
-                document.querySelector('.layer-option[data-type="' + nextType + '"]').classList.add('selected');
+                syncMapLayerSelection(nextType);
+                try { localStorage.setItem('parknear_map_type', nextType); } catch (error) { console.warn('Не удалось сохранить слой карты:', error); }
                 updateMapTheme();
             }
         });
