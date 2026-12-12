@@ -18,7 +18,8 @@ const {
 const {
     createVisitorToken,
     verifyVisitorToken,
-    isValidOnlineVisitorSecret
+    isValidOnlineVisitorSecret,
+    resolveOnlineVisitorSecret
 } = require('./online-presence');
 // ============================================
 // ЗАПИСЬ ДНЯ ПОЛЕЗНОЙ АКТИВНОСТИ ПОЛЬЗОВАТЕЛЯ
@@ -98,6 +99,12 @@ async function initializeDatabase() {
             hour_start TIMESTAMPTZ PRIMARY KEY,
             peak_count INTEGER NOT NULL DEFAULT 0 CHECK (peak_count >= 0),
             sampled_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+        )
+        `,
+        `
+        CREATE TABLE IF NOT EXISTS online_presence_settings (
+            id SMALLINT PRIMARY KEY CHECK (id = 1),
+            visitor_secret TEXT NOT NULL
         )
         `,
         `
@@ -574,7 +581,7 @@ async function initializeDatabase() {
 }
 const app = express();
 app.set('trust proxy', 1);
-const ONLINE_VISITOR_SECRET = process.env.ONLINE_VISITOR_SECRET || '';
+let ONLINE_VISITOR_SECRET = process.env.ONLINE_VISITOR_SECRET || '';
 const PORT = process.env.PORT || 3000;
 // ============================================
 // НАСТРОЙКИ WEB PUSH / VAPID
@@ -5653,6 +5660,11 @@ async function cleanupExpiredOnlineVisitors() {
 async function startServer() {
     try {
  await initializeDatabase();
+ ONLINE_VISITOR_SECRET = await resolveOnlineVisitorSecret(
+     pool,
+     ONLINE_VISITOR_SECRET
+ );
+ console.log('Ключ онлайн-счётчика готов');
 
 // Первоначальная очистка при запуске
 await cleanupExpiredRateLimits();

@@ -90,9 +90,37 @@ function verifyVisitorToken(token, secret, now = Date.now()) {
     }
 }
 
+async function resolveOnlineVisitorSecret(pool, configuredSecret) {
+    if (isValidOnlineVisitorSecret(configuredSecret)) {
+        return configuredSecret;
+    }
+
+    const generatedSecret = crypto.randomBytes(32).toString('hex');
+    await pool.query(
+        `INSERT INTO online_presence_settings (id, visitor_secret)
+         VALUES (1, $1)
+         ON CONFLICT (id) DO NOTHING`,
+        [generatedSecret]
+    );
+
+    const result = await pool.query(
+        `SELECT visitor_secret
+         FROM online_presence_settings
+         WHERE id = 1`
+    );
+    const persistedSecret = result.rows[0]?.visitor_secret;
+
+    if (!isValidOnlineVisitorSecret(persistedSecret)) {
+        throw new Error('Не удалось получить постоянный ключ онлайн-счётчика');
+    }
+
+    return persistedSecret;
+}
+
 module.exports = {
     VISITOR_TOKEN_TTL_SECONDS,
     createVisitorToken,
     verifyVisitorToken,
-    isValidOnlineVisitorSecret
+    isValidOnlineVisitorSecret,
+    resolveOnlineVisitorSecret
 };
