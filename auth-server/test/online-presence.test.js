@@ -62,3 +62,53 @@ test('visitor token rejects malformed input and weak secrets', () => {
     assert.equal(verifyVisitorToken('not-a-token', secret, now), null);
     assert.equal(verifyVisitorToken(createVisitorToken(secret, now), 'short', now), null);
 });
+
+test('resolves and persists a random key when environment secret is missing', async () => {
+    const { resolveOnlineVisitorSecret } = require('../online-presence');
+    let storedSecret;
+    const pool = {
+        query: async (sql, params = []) => {
+            if (sql.includes('INSERT INTO online_presence_settings')) {
+                storedSecret ||= params[0];
+                return { rowCount: 1, rows: [] };
+            }
+            if (sql.includes('SELECT visitor_secret')) {
+                return { rowCount: 1, rows: [{ visitor_secret: storedSecret }] };
+            }
+            throw new Error('Unexpected SQL query');
+        }
+    };
+
+    const secret = await resolveOnlineVisitorSecret(pool, '');
+
+    assert.equal(Buffer.byteLength(secret, 'utf8'), 64);
+    assert.match(secret, /^[0-9a-f]{64}$/);
+    assert.equal(secret, storedSecret);
+});
+
+test('reuses persisted key across backend restarts', async () => {
+    const { resolveOnlineVisitorSecret } = require('../online-presence');
+    const storedSecret = 'a'.repeat(64);
+    const pool = {
+        query: async sql => sql.includes('INSERT INTO online_presence_settings')
+            ? { rowCount: 0, rows: [] }
+            : { rowCount: 1, rows: [{ visitor_secret: storedSecret }] }
+    };
+
+    assert.equal(await resolveOnlineVisitorSecret(pool, undefined), storedSecret);
+});
+
+test('prefers a valid explicitly configured online secret', async () => {
+    const { resolveOnlineVisitorSecret } = require('../online-presence');
+    const configuredSecret = 'configured-secret-with-at-least-32-bytes';
+    const pool = {
+        query: async () => {
+            throw new Error('Database should not be queried');
+        }
+    };
+
+    assert.equal(
+        await resolveOnlineVisitorSecret(pool, configuredSecret),
+        configuredSecret
+    );
+});
