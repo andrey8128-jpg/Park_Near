@@ -387,6 +387,16 @@ const streakLabel = streak === 0
                         </span>
                         <span class="pn-profile-row-arrow">›</span>
                     </button>
+                    <button class="pn-profile-row" onclick="toggleProfileSection('parkingSessions')">
+                        <span class="pn-profile-row-icon">
+                            ${window.pnIcon('car', {size:20})}
+                        </span>
+                        <span class="pn-profile-row-content">
+                            <strong>История парковок</strong>
+                            <small>Ваши завершённые стоянки</small>
+                        </span>
+                        <span class="pn-profile-row-arrow">›</span>
+                    </button>
                     <button class="pn-profile-row" onclick="toggleProfileSection('favorites')">
                         <span class="pn-profile-row-icon">
                          ${window.pnIcon('heart', {size:20})}
@@ -440,6 +450,11 @@ const streakLabel = streak === 0
                 </div>
                 <div id="profileSectionHistoryContent" class="pn-profile-expand">
                     <div id="historyListContainer" class="pn-profile-loading">Загрузка...</div>
+                </div>
+                <div id="profileSectionParkingSessionsContent" class="pn-profile-expand">
+                    <div id="parkingSessionsHistoryContainer" class="pn-profile-loading">
+                        Откройте раздел, чтобы загрузить историю парковок
+                    </div>
                 </div>
                 <div id="profileSectionFavoritesContent" class="pn-profile-expand">
                     <div id="favoritesListContainer" class="pn-profile-loading">Загрузка...</div>
@@ -566,6 +581,10 @@ ${isGuest ? `
 `;
 renderSettingsInline();
 window._historyLoaded = false;
+window._parkingSessionsHistoryLoaded = false;
+window._parkingSessionsHistoryLoading = false;
+window._parkingSessionsHistoryCursor = null;
+window._parkingSessionsHistoryItems = [];
 window._favoritesLoaded = false;
    }).catch(error => {
     console.error('Ошибка загрузки профиля:', error);
@@ -594,6 +613,14 @@ function toggleProfileSection(section) {
     ) {
         loadUserParkingHistory();
         window._historyLoaded = true;
+    }
+    // Архив завершённых парковочных сессий.
+    if (
+        section === 'parkingSessions' &&
+        !isOpen &&
+        !window._parkingSessionsHistoryLoaded
+    ) {
+        loadParkingSessionsHistory(false);
     }
     // Избранное
     if (section === 'favorites' && !isOpen) {
@@ -672,6 +699,145 @@ async function loadUserParkingHistory() {
         container.innerHTML = '<div style="text-align:center;color:var(--red);">Не удалось загрузить историю. Проверьте подключение и попробуйте снова.</div>';
     }
 }
+// Загрузка архива завершённых парковочных сессий с серверной пагинацией.
+async function loadParkingSessionsHistory(loadMore = false) {
+    const container = document.getElementById('parkingSessionsHistoryContainer');
+    if (!container || window._parkingSessionsHistoryLoading) return;
+    if (!currentUser?.id) {
+        container.innerHTML = '<div class="pn-profile-loading">Войдите в аккаунт, чтобы посмотреть историю парковок</div>';
+        return;
+    }
+
+    if (!loadMore) {
+        window._parkingSessionsHistoryCursor = null;
+        window._parkingSessionsHistoryItems = [];
+        container.innerHTML = '<div class="pn-profile-loading">Загрузка истории парковок...</div>';
+    }
+
+    window._parkingSessionsHistoryLoading = true;
+    try {
+        const token = localStorage.getItem('parkNearSessionToken');
+        if (!token) throw new Error('Не найдена сессия пользователя');
+
+        const params = new URLSearchParams({ limit: '20' });
+        if (loadMore && window._parkingSessionsHistoryCursor) {
+            params.set('cursor', window._parkingSessionsHistoryCursor);
+        }
+        const response = await fetch(
+            `${window.PARKNEAR_API_URL}/api/parking-sessions/history?${params.toString()}`,
+            {
+                method: 'GET',
+                headers: { 'Authorization': `Bearer ${token}` },
+                cache: 'no-store'
+            }
+        );
+        const result = await response.json();
+        if (!response.ok || !result.success) {
+            throw new Error(result.error || 'Не удалось загрузить историю парковок');
+        }
+
+        const incoming = Array.isArray(result.sessions) ? result.sessions : [];
+        const existing = loadMore
+            ? window._parkingSessionsHistoryItems
+            : [];
+        window._parkingSessionsHistoryItems = [...existing, ...incoming];
+        window._parkingSessionsHistoryCursor = result.nextCursor || null;
+        window._parkingSessionsHistoryLoaded = true;
+
+        const itemsHtml = window._parkingSessionsHistoryItems
+            .map(renderParkingSessionHistoryEntry)
+            .join('');
+        const emptyHtml = incoming.length === 0 && existing.length === 0
+            ? '<div class="pn-profile-loading">Завершённых парковок пока нет</div>'
+            : '';
+        const moreHtml = result.hasMore && result.nextCursor
+            ? '<button type="button" id="loadMoreParkingSessionsBtn" class="pn-session-history-more">Загрузить ещё</button>'
+            : '';
+
+        container.innerHTML = emptyHtml || `<div class="pn-session-history-list">${itemsHtml}</div>${moreHtml}`;
+        const moreButton = document.getElementById('loadMoreParkingSessionsBtn');
+        if (moreButton) {
+            moreButton.addEventListener('click', () => {
+                loadParkingSessionsHistory(true);
+            }, { once: true });
+        }
+    } catch (error) {
+        console.error('Ошибка загрузки истории парковок:', error);
+        window._parkingSessionsHistoryLoaded = false;
+        const existing = window._parkingSessionsHistoryItems || [];
+        const existingHtml = existing
+            .map(renderParkingSessionHistoryEntry)
+            .join('');
+        container.innerHTML = `
+            ${existing.length ? `<div class="pn-session-history-list">${existingHtml}</div>` : ''}
+            <div class="pn-profile-loading pn-session-history-error">
+                Не удалось загрузить историю парковок.
+                <button type="button" id="retryParkingSessionsHistoryBtn">Повторить</button>
+            </div>
+        `;
+        document.getElementById('retryParkingSessionsHistoryBtn')
+            ?.addEventListener('click', () => {
+                loadParkingSessionsHistory(loadMore);
+            }, { once: true });
+    } finally {
+        window._parkingSessionsHistoryLoading = false;
+    }
+}
+
+function renderParkingSessionHistoryEntry(session) {
+    const timestamp = Number(session.endedAt || session.startedAt);
+    const date = new Date(timestamp);
+    const dateText = Number.isFinite(date.getTime())
+        ? date.toLocaleString('ru-RU', {
+            day: '2-digit',
+            month: 'long',
+            year: 'numeric',
+            hour: '2-digit',
+            minute: '2-digit'
+        })
+        : 'Дата неизвестна';
+
+    const durationSeconds = Number(session.durationSeconds);
+    let durationText = 'Длительность не определена';
+    if (Number.isFinite(durationSeconds) && durationSeconds >= 0) {
+        const totalMinutes = Math.floor(durationSeconds / 60);
+        const hours = Math.floor(totalMinutes / 60);
+        const minutes = totalMinutes % 60;
+        durationText = hours > 0
+            ? `${hours} ч ${minutes} мин`
+            : totalMinutes > 0
+                ? `${totalMinutes} мин`
+                : 'Меньше минуты';
+    }
+
+    const car = session.car || {};
+    const carName = [car.brand, car.model]
+        .filter(Boolean)
+        .map(escapeHtml)
+        .join(' ') || 'Автомобиль не указан';
+    const address = session.parkingAddress
+        ? `<div class="pn-session-history-address">${escapeHtml(session.parkingAddress)}</div>`
+        : '';
+
+    return `
+        <article class="pn-session-history-item">
+            <div class="pn-session-history-heading">
+                <div class="pn-session-history-name">${escapeHtml(session.parkingName || 'Парковка')}</div>
+                <span class="pn-session-history-status">Завершена</span>
+            </div>
+            ${address}
+            <div class="pn-session-history-meta">
+                <span>${dateText}</span>
+                <span>${durationText}</span>
+            </div>
+            <div class="pn-session-history-car">
+                ${window.pnIcon('car', {size:16})}
+                <span>${carName}</span>
+            </div>
+        </article>
+    `;
+}
+
 // Компактная запись личной истории
 function renderHistoryEntry(entry) {
     const date = new Date(Number(entry.timestamp));
