@@ -401,7 +401,7 @@ const streakLabel = streak === 0
                 <button
                        type="button"
                           class="pn-profile-row"
-                            onclick="resetOnboarding()"
+                            onclick="openParkNearTutorials()"
                            >
                        <span class="pn-profile-row-icon">
                        ${window.pnIcon('book', {size:20})}

@@ -1,4 +1,4 @@
-const CACHE_NAME = 'parknear-shell-v203';
+const CACHE_NAME = 'parknear-shell-v204';
 const BASE_PATH = new URL('.', self.location.href).pathname;
 const DEFAULT_ICON = `${BASE_PATH}assets/images/logo.png`;
 
@@ -36,7 +36,7 @@ const APP_FILES = [
     './js/my-addresses.js?v=20261214-2',
     './js/favorites.js?v=20261214-2',
     './js/settings.js?v=20261211-2',
-    './js/onboarding.js?v=20261205-5',
+    './js/onboarding.js?v=20261214-1',
 ];
 
 self.addEventListener('install', event => {
