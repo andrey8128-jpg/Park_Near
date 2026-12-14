@@ -155,7 +155,7 @@ content.innerHTML = `
         let center = existingAddress
             ? [Number(existingAddress.lat), Number(existingAddress.lng)]
             : [55.7558, 37.6173];
-        if (typeof map !== 'undefined' && map) {
+        if (!existingAddress && typeof map !== 'undefined' && map) {
             center = map.getCenter();
         }
         setTimeout(() => {
