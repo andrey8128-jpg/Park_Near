@@ -113,6 +113,10 @@ content.innerHTML = `
         document.getElementById('pnAddressPickerClose').onclick = closeAddressPicker;
         document.getElementById('pnAddressPickerCancel').onclick = closeAddressPicker;
         document.getElementById('pnAddressPickerSave').onclick = saveSelectedAddress;
+        document.getElementById('pnAddressManualToggle').onclick = () => {
+            const fields = document.getElementById('pnAddressManualFields');
+            setManualAddressVisibility(fields.hidden);
+        };
         await renderAddresses();
     };
     async function openAddressPicker(addressId = null) {
@@ -147,6 +151,14 @@ content.innerHTML = `
             ? [Number(existingAddress.lat), Number(existingAddress.lng)]
             : null;
         addressSelectionResolvedAddress = existingAddress?.address || '';
+        const manualCity = document.getElementById('pnAddressCity');
+        const manualStreet = document.getElementById('pnAddressStreet');
+        const manualBuilding = document.getElementById('pnAddressBuilding');
+        manualCity.value = existingAddress?.city || '';
+        manualStreet.value = existingAddress?.street || '';
+        manualBuilding.value = existingAddress?.building || '';
+        const hasManualAddress = Boolean(manualCity.value || manualStreet.value || manualBuilding.value);
+        setManualAddressVisibility(hasManualAddress);
         document.getElementById('pnAddressResolved').textContent =
             existingAddress?.address || 'Выберите точку на карте';
         document.getElementById('pnAddressCoords').textContent = existingAddress
@@ -188,6 +200,13 @@ content.innerHTML = `
         alert(error.message || 'Не удалось открыть карту.');
     }
 }
+function setManualAddressVisibility(visible) {
+    const fields = document.getElementById('pnAddressManualFields');
+    const toggle = document.getElementById('pnAddressManualToggle');
+    if (!fields || !toggle) return;
+    fields.hidden = !visible;
+    toggle.textContent = visible ? 'Скрыть ручной ввод адреса' : 'Указать адрес вручную';
+}
 function selectAddressPoint(coords) {
     if (!Array.isArray(coords) || coords.length < 2) return;
     const lat = Number(coords[0]);
@@ -227,7 +246,8 @@ function selectAddressPoint(coords) {
         .catch(error => {
             console.warn('Не удалось определить адрес по координатам:', error);
             if (requestNumber === addressGeocodeRequest) {
-                document.getElementById('pnAddressResolved').textContent = 'Адрес не определён. Сохраним координаты.';
+                document.getElementById('pnAddressResolved').textContent = 'Адрес не определён. Введите его вручную ниже.';
+                setManualAddressVisibility(true);
             }
         });
 }
@@ -241,6 +261,15 @@ async function saveSelectedAddress() {
         alert('Сначала выбери точку на карте.');
         return;
     }
+    const city = document.getElementById('pnAddressCity').value.trim();
+    const street = document.getElementById('pnAddressStreet').value.trim();
+    const building = document.getElementById('pnAddressBuilding').value.trim();
+    const hasManualAddress = Boolean(city || street || building);
+    if (hasManualAddress && (!city || !street || !building)) {
+        alert('Для ручного адреса заполните город, улицу и номер здания.');
+        return;
+    }
+    const manualAddress = hasManualAddress ? `${city}, ${street}, ${building}` : '';
     const button = document.getElementById('pnAddressPickerSave');
     button.disabled = true;
     button.textContent = 'Сохранение...';
@@ -255,7 +284,8 @@ async function saveSelectedAddress() {
             ...(addresses.find(item => String(item.id) === String(addressEditingId)) || {}),
             id: addressEditingId || `address_${Date.now()}`,
             name,
-            address: addressSelectionResolvedAddress || `Точка (${lat.toFixed(6)}, ${lng.toFixed(6)})`,
+            address: manualAddress || addressSelectionResolvedAddress || `Точка (${lat.toFixed(6)}, ${lng.toFixed(6)})`,
+            ...(hasManualAddress ? { city, street, building } : {}),
             lat,
             lng,
             createdAt: addresses.find(item => String(item.id) === String(addressEditingId))?.createdAt || new Date().toISOString()
@@ -285,6 +315,11 @@ function closeAddressPicker() {
     addressSelectionCoords = null;
     addressSelectionResolvedAddress = '';
     addressEditingId = null;
+    ['pnAddressCity', 'pnAddressStreet', 'pnAddressBuilding'].forEach(id => {
+        const input = document.getElementById(id);
+        if (input) input.value = '';
+    });
+    setManualAddressVisibility(false);
     addressGeocodeRequest++;
 }
     async function deleteAddress(id) {
