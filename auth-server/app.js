@@ -369,6 +369,35 @@ async function initializeDatabase() {
         )
         `,
         `
+        CREATE TABLE IF NOT EXISTS notification_jobs (
+            id TEXT PRIMARY KEY,
+            user_id TEXT NOT NULL
+                REFERENCES users(id) ON DELETE CASCADE,
+            session_id TEXT NOT NULL
+                REFERENCES parking_sessions(id) ON DELETE CASCADE,
+            type TEXT NOT NULL CHECK (type IN ('parking_reminder')),
+            event_key TEXT NOT NULL UNIQUE,
+            scheduled_at TIMESTAMPTZ NOT NULL,
+            status TEXT NOT NULL DEFAULT 'pending'
+                CHECK (status IN ('pending', 'processing', 'sent', 'cancelled', 'skipped', 'failed')),
+            attempts INTEGER NOT NULL DEFAULT 0 CHECK (attempts >= 0),
+            locked_at TIMESTAMPTZ,
+            sent_at TIMESTAMPTZ,
+            last_error TEXT,
+            created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+            updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+        )
+        `,
+        `
+        CREATE INDEX IF NOT EXISTS idx_notification_jobs_due
+        ON notification_jobs (scheduled_at, id)
+        WHERE status IN ('pending', 'processing')
+        `,
+        `
+        CREATE INDEX IF NOT EXISTS idx_notification_jobs_user
+        ON notification_jobs (user_id, status, scheduled_at DESC)
+        `,
+        `
         CREATE OR REPLACE FUNCTION parknear_json_coordinate(
             source JSONB, primary_key TEXT, secondary_key TEXT,
             min_value DOUBLE PRECISION, max_value DOUBLE PRECISION
@@ -688,7 +717,15 @@ async function isSafePushEndpoint(endpoint) {
 // ОТПРАВКА WEB PUSH ПОЛЬЗОВАТЕЛЮ
 // ============================================
 async function sendPushToUser(userId, payload) {
-    if (!isWebPushConfigured || !userId) return;
+    const delivery = {
+        sent: 0,
+        failed: 0,
+        removed: 0,
+        skipped: 0
+    };
+    if (!isWebPushConfigured || !userId) {
+        return { ...delivery, reason: 'web_push_not_configured' };
+    }
     try {
         const result = await pool.query(
             `SELECT id, data
@@ -698,16 +735,21 @@ async function sendPushToUser(userId, payload) {
         );
         for (const row of result.rows) {
             const subscription = row.data?.subscription;
-if (!subscription?.endpoint) continue;
-if (!await isSafePushEndpoint(subscription.endpoint)) {
-    console.error('Push отклонён: небезопасный endpoint');
-    continue;
-}
-try {
-    await webpush.sendNotification(
+            if (!subscription?.endpoint) {
+                delivery.skipped += 1;
+                continue;
+            }
+            if (!await isSafePushEndpoint(subscription.endpoint)) {
+                delivery.failed += 1;
+                console.error('Push отклонён: небезопасный endpoint');
+                continue;
+            }
+            try {
+                await webpush.sendNotification(
                     subscription,
                     JSON.stringify(payload)
                 );
+                delivery.sent += 1;
             } catch (error) {
                 if (error.statusCode === 404 || error.statusCode === 410) {
                     await pool.query(
@@ -715,7 +757,9 @@ try {
                          WHERE id = $1 AND user_id = $2`,
                         [row.id, userId]
                     );
+                    delivery.removed += 1;
                 } else {
+                    delivery.failed += 1;
                     console.error(
                         'Ошибка отправки Web Push:',
                         error.statusCode || error.message
@@ -724,9 +768,227 @@ try {
             }
         }
     } catch (error) {
+        delivery.failed += 1;
         console.error('Ошибка получения push-подписок:', error.message);
     }
+    return delivery;
 }
+const DEFAULT_NOTIFICATION_PREFERENCES = Object.freeze({
+    parkingReminders: false,
+    parkingReminderDelayMinutes: 120
+});
+const ALLOWED_PARKING_REMINDER_DELAYS = new Set([60, 120, 180, 240]);
+
+function normalizeNotificationPreferences(value) {
+    const source = value && typeof value === 'object' && !Array.isArray(value)
+        ? value
+        : {};
+    const delay = Number(source.parkingReminderDelayMinutes);
+    return {
+        parkingReminders: source.parkingReminders === true,
+        parkingReminderDelayMinutes: ALLOWED_PARKING_REMINDER_DELAYS.has(delay)
+            ? delay
+            : DEFAULT_NOTIFICATION_PREFERENCES.parkingReminderDelayMinutes
+    };
+}
+
+async function scheduleParkingReminder(
+    client,
+    { userId, sessionId, startedAt, delayMinutes }
+) {
+    const delay = ALLOWED_PARKING_REMINDER_DELAYS.has(Number(delayMinutes))
+        ? Number(delayMinutes)
+        : DEFAULT_NOTIFICATION_PREFERENCES.parkingReminderDelayMinutes;
+    const startedAtMs = Number(startedAt);
+    if (!Number.isFinite(startedAtMs) || startedAtMs <= 0) {
+        throw new Error('Некорректное время начала парковочной сессии');
+    }
+    const scheduledAt = new Date(
+        Math.max(Date.now(), startedAtMs + delay * 60 * 1000)
+    );
+    await client.query(
+        `INSERT INTO notification_jobs (
+            id, user_id, session_id, type, event_key, scheduled_at
+         )
+         VALUES ($1, $2, $3, 'parking_reminder', $4, $5)
+         ON CONFLICT (event_key) DO UPDATE SET
+            scheduled_at = EXCLUDED.scheduled_at,
+            status = 'pending',
+            attempts = 0,
+            locked_at = NULL,
+            last_error = NULL,
+            updated_at = NOW()
+         WHERE notification_jobs.status IN (
+            'pending', 'cancelled', 'skipped', 'failed'
+         )`,
+        [
+            crypto.randomUUID(),
+            String(userId),
+            String(sessionId),
+            `parking-reminder:${String(sessionId)}`,
+            scheduledAt
+        ]
+    );
+}
+
+async function processDueNotificationJobs(batchSize = 50) {
+    if (!isWebPushConfigured) return 0;
+    const safeBatchSize = Number.isInteger(batchSize)
+        ? Math.min(Math.max(batchSize, 1), 100)
+        : 50;
+    const client = await pool.connect();
+    let jobs = [];
+    try {
+        await client.query('BEGIN');
+        const claimed = await client.query(
+            `WITH due_jobs AS (
+                SELECT id
+                FROM notification_jobs
+                WHERE (
+                    status = 'pending'
+                    AND scheduled_at <= NOW()
+                ) OR (
+                    status = 'processing'
+                    AND locked_at < NOW() - INTERVAL '5 minutes'
+                )
+                ORDER BY scheduled_at ASC, id ASC
+                LIMIT $1
+                FOR UPDATE SKIP LOCKED
+            )
+            UPDATE notification_jobs AS jobs
+            SET status = 'processing',
+                attempts = jobs.attempts + 1,
+                locked_at = NOW(),
+                updated_at = NOW()
+            FROM due_jobs
+            WHERE jobs.id = due_jobs.id
+            RETURNING jobs.id, jobs.user_id, jobs.session_id,
+                      jobs.type, jobs.event_key, jobs.attempts`,
+            [safeBatchSize]
+        );
+        jobs = claimed.rows;
+        await client.query('COMMIT');
+    } catch (error) {
+        try { await client.query('ROLLBACK'); } catch (rollbackError) {
+            console.error('Ошибка отката захвата notification jobs:', rollbackError.message);
+        }
+        throw error;
+    } finally {
+        client.release();
+    }
+
+    for (const job of jobs) {
+        try {
+            const context = await pool.query(
+                `SELECT
+                    users.data AS user_data,
+                    sessions.data AS session_data
+                 FROM users
+                 LEFT JOIN parking_sessions AS sessions
+                   ON sessions.id = $2
+                  AND sessions.data->>'userId' = users.id
+                 WHERE users.id = $1`,
+                [job.user_id, job.session_id]
+            );
+            const row = context.rows[0];
+            const preferences = normalizeNotificationPreferences(
+                row?.user_data?.notificationPreferences
+            );
+            const sessionIsActive =
+                row?.session_data?.active === true ||
+                row?.session_data?.active === 'true';
+
+            if (
+                !row ||
+                !sessionIsActive ||
+                job.type !== 'parking_reminder' ||
+                !preferences.parkingReminders
+            ) {
+                await pool.query(
+                    `UPDATE notification_jobs
+                     SET status = 'cancelled',
+                         locked_at = NULL,
+                         updated_at = NOW()
+                     WHERE id = $1 AND status = 'processing'`,
+                    [job.id]
+                );
+                continue;
+            }
+
+            const parkingName = String(
+                row.session_data.parkingName || 'текущей парковке'
+            ).slice(0, 120);
+            const delivery = await sendPushToUser(job.user_id, {
+                title: 'ParkNear: напоминание о парковке',
+                body: `Вы уже ${preferences.parkingReminderDelayMinutes / 60} ч на парковке «${parkingName}». Не забудьте отметить отъезд, когда уедете.`,
+                tag: `parking-reminder-${job.session_id}`,
+                data: {
+                    parkingId: String(row.session_data.parkingId || ''),
+                    sessionId: String(job.session_id),
+                    type: 'parking_reminder'
+                }
+            });
+
+            if (delivery.sent > 0) {
+                await pool.query(
+                    `UPDATE notification_jobs
+                     SET status = 'sent',
+                         sent_at = NOW(),
+                         locked_at = NULL,
+                         last_error = NULL,
+                         updated_at = NOW()
+                     WHERE id = $1 AND status = 'processing'`,
+                    [job.id]
+                );
+            } else if (delivery.failed > 0 && job.attempts < 5) {
+                const retryMinutes = Math.min(60, 2 ** job.attempts);
+                await pool.query(
+                    `UPDATE notification_jobs
+                     SET status = 'pending',
+                         scheduled_at = NOW() + ($2::integer * INTERVAL '1 minute'),
+                         locked_at = NULL,
+                         last_error = $3,
+                         updated_at = NOW()
+                     WHERE id = $1 AND status = 'processing'`,
+                    [
+                        job.id,
+                        retryMinutes,
+                        String(delivery.reason || 'push_delivery_failed').slice(0, 250)
+                    ]
+                );
+            } else {
+                await pool.query(
+                    `UPDATE notification_jobs
+                     SET status = 'skipped',
+                         locked_at = NULL,
+                         last_error = $2,
+                         updated_at = NOW()
+                     WHERE id = $1 AND status = 'processing'`,
+                    [
+                        job.id,
+                        delivery.failed > 0
+                            ? 'push_delivery_failed'
+                            : 'no_active_push_subscription'
+                    ]
+                );
+            }
+        } catch (error) {
+            console.error('Ошибка обработки notification job:', job.id, error.message);
+            await pool.query(
+                `UPDATE notification_jobs
+                 SET status = CASE WHEN attempts >= 5 THEN 'failed' ELSE 'pending' END,
+                     scheduled_at = NOW() + INTERVAL '5 minutes',
+                     locked_at = NULL,
+                     last_error = $2,
+                     updated_at = NOW()
+                 WHERE id = $1 AND status = 'processing'`,
+                [job.id, String(error.message || 'notification_job_failed').slice(0, 250)]
+            );
+        }
+    }
+    return jobs.length;
+}
+
 // ============================================
 // НАСТРОЙКИ
 // ============================================
