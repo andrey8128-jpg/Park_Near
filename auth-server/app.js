@@ -4064,7 +4064,7 @@ app.get(
                    AND ps.data->>'active' = 'false'
                    ${cursorCondition}
                  ORDER BY ps.created_at DESC, ps.id DESC
-                 LIMIT ${params.length}`,
+                 LIMIT $${params.length}`,
                 params
             );
 
