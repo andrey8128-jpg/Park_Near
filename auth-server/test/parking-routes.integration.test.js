@@ -146,15 +146,24 @@ test('notification preferences default to opt-out and reject invalid values', as
 
 test('enabling parking reminders schedules the active session and disabling cancels it', async () => {
     const user = await createUser();
-    const parking = await createParking(user.id);
+    const parking = await createParking(user.id, {
+        lat: 40.7128,
+        lng: -74.0060,
+        coordinates: [
+            [40.7128, -74.0060],
+            [40.7128, -74.0055],
+            [40.7133, -74.0055],
+            [40.7133, -74.0060]
+        ]
+    });
 
     const startResponse = await request('/api/parking-sessions', {
         token: user.token,
         method: 'POST',
         body: {
             parkingId: parking.id,
-            latitude: 52.52,
-            longitude: 13.405,
+            latitude: 40.7128,
+            longitude: -74.0060,
             accuracy: 10
         }
     });
@@ -219,15 +228,24 @@ test('parking reminder is queued on session start when the user opted in', async
             parkingReminderDelayMinutes: 120
         }
     });
-    const parking = await createParking(user.id);
+    const parking = await createParking(user.id, {
+        lat: 40.7128,
+        lng: -74.0060,
+        coordinates: [
+            [40.7128, -74.0060],
+            [40.7128, -74.0055],
+            [40.7133, -74.0055],
+            [40.7133, -74.0060]
+        ]
+    });
 
     const startResponse = await request('/api/parking-sessions', {
         token: user.token,
         method: 'POST',
         body: {
             parkingId: parking.id,
-            latitude: 52.52,
-            longitude: 13.405,
+            latitude: 40.7128,
+            longitude: -74.0060,
             accuracy: 10
         }
     });
