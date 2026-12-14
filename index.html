@@ -45,7 +45,7 @@ try {
 <link rel="stylesheet" href="css/active-parking.css?v=20261205-5">
 <link rel="stylesheet" href="css/tab-bar.css?v=20261211-1">
 <link rel="stylesheet" href="css/favorites.css?v=20261211-1">
-<link rel="stylesheet" href="css/profile.css?v=20261209-2">
+<link rel="stylesheet" href="css/profile.css?v=20261214-3">
 </head>
 <body>
 <!-- Toast -->
@@ -207,6 +207,18 @@ try {
         <div class="pn-address-picker-info">
             <strong id="pnAddressResolved">Выберите точку на карте</strong>
             <small id="pnAddressCoords">Нажмите на нужное место</small>
+            <button type="button" id="pnAddressManualToggle" class="pn-address-manual-toggle">
+                Указать адрес вручную
+            </button>
+            <div id="pnAddressManualFields" class="pn-address-manual-fields" hidden>
+                <label for="pnAddressCity">Город</label>
+                <input id="pnAddressCity" type="text" maxlength="120" autocomplete="address-level2" placeholder="Например: Ульяновск">
+                <label for="pnAddressStreet">Улица</label>
+                <input id="pnAddressStreet" type="text" maxlength="160" autocomplete="address-line1" placeholder="Например: проспект Ливанова">
+                <label for="pnAddressBuilding">Номер здания</label>
+                <input id="pnAddressBuilding" type="text" maxlength="30" autocomplete="address-line2" placeholder="Например: 10">
+                <small class="pn-address-manual-hint">Укажите все три поля. Координаты метки на карте сохранятся отдельно.</small>
+            </div>
         </div>
         <div class="pn-address-picker-actions">
             <button type="button" id="pnAddressPickerCancel">Отмена</button>
@@ -1028,7 +1040,7 @@ try {
 <script src="js/active-parking.js?v=20261205-5"></script>
 <script src="js/parking-creator.js?v=20261211-6"></script>
 <script src="js/profile.js?v=20261209-1"></script>
-<script src="js/my-addresses.js?v=20261214-2"></script>
+<script src="js/my-addresses.js?v=20261214-3"></script>
 <script src="js/favorites.js?v=20261214-2"></script>
 <script src="js/settings.js?v=20261211-2"></script>
 <script src="js/onboarding.js?v=20261214-1"></script>
