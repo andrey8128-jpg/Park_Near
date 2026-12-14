@@ -106,6 +106,161 @@ test.after(async () => {
     await pool.end();
 });
 
+test('notification preferences default to opt-out and reject invalid values', async () => {
+    const user = await createUser();
+
+    const anonymous = await request('/api/users/me/notification-preferences');
+    assert.equal(anonymous.status, 401);
+
+    const defaultsResponse = await request('/api/users/me/notification-preferences', {
+        token: user.token
+    });
+    const defaults = await defaultsResponse.json();
+    assert.equal(defaultsResponse.status, 200);
+    assert.deepEqual(defaults.preferences, {
+        parkingReminders: false,
+        parkingReminderDelayMinutes: 120
+    });
+
+    const invalidBoolean = await request('/api/users/me/notification-preferences', {
+        token: user.token,
+        method: 'PATCH',
+        body: { parkingReminders: 'true' }
+    });
+    assert.equal(invalidBoolean.status, 400);
+
+    const invalidDelay = await request('/api/users/me/notification-preferences', {
+        token: user.token,
+        method: 'PATCH',
+        body: { parkingReminderDelayMinutes: 90 }
+    });
+    assert.equal(invalidDelay.status, 400);
+
+    const unknownField = await request('/api/users/me/notification-preferences', {
+        token: user.token,
+        method: 'PATCH',
+        body: { weeklySummary: true }
+    });
+    assert.equal(unknownField.status, 400);
+});
+
+test('enabling parking reminders schedules the active session and disabling cancels it', async () => {
+    const user = await createUser();
+    const parking = await createParking(user.id);
+
+    const startResponse = await request('/api/parking-sessions', {
+        token: user.token,
+        method: 'POST',
+        body: {
+            parkingId: parking.id,
+            latitude: 52.52,
+            longitude: 13.405,
+            accuracy: 10
+        }
+    });
+    const started = await startResponse.json();
+    assert.equal(startResponse.status, 200);
+
+    const enableResponse = await request('/api/users/me/notification-preferences', {
+        token: user.token,
+        method: 'PATCH',
+        body: {
+            parkingReminders: true,
+            parkingReminderDelayMinutes: 60
+        }
+    });
+    const enabled = await enableResponse.json();
+    assert.equal(enableResponse.status, 200);
+    assert.deepEqual(enabled.preferences, {
+        parkingReminders: true,
+        parkingReminderDelayMinutes: 60
+    });
+
+    const queued = await pool.query(
+        `SELECT user_id, session_id, type, event_key, scheduled_at, status
+         FROM notification_jobs
+         WHERE user_id = $1 AND session_id = $2`,
+        [user.id, started.session.id]
+    );
+    assert.equal(queued.rowCount, 1);
+    assert.equal(queued.rows[0].type, 'parking_reminder');
+    assert.equal(queued.rows[0].event_key, `parking-reminder:${started.session.id}`);
+    assert.equal(queued.rows[0].status, 'pending');
+    const scheduledAt = new Date(queued.rows[0].scheduled_at).getTime();
+    assert.ok(
+        scheduledAt >= started.session.startedAt + 60 * 60 * 1000 - 1000,
+        'Reminder must not be scheduled earlier than the configured delay'
+    );
+
+    const disableResponse = await request('/api/users/me/notification-preferences', {
+        token: user.token,
+        method: 'PATCH',
+        body: { parkingReminders: false }
+    });
+    assert.equal(disableResponse.status, 200);
+
+    const cancelled = await pool.query(
+        'SELECT status FROM notification_jobs WHERE session_id = $1',
+        [started.session.id]
+    );
+    assert.equal(cancelled.rows[0].status, 'cancelled');
+
+    const finishResponse = await request(
+        `/api/parking-sessions/active/${parking.id}`,
+        { token: user.token, method: 'DELETE' }
+    );
+    assert.equal(finishResponse.status, 200);
+});
+
+test('parking reminder is queued on session start when the user opted in', async () => {
+    const user = await createUser('user', {
+        notificationPreferences: {
+            parkingReminders: true,
+            parkingReminderDelayMinutes: 120
+        }
+    });
+    const parking = await createParking(user.id);
+
+    const startResponse = await request('/api/parking-sessions', {
+        token: user.token,
+        method: 'POST',
+        body: {
+            parkingId: parking.id,
+            latitude: 52.52,
+            longitude: 13.405,
+            accuracy: 10
+        }
+    });
+    const started = await startResponse.json();
+    assert.equal(startResponse.status, 200);
+
+    const queued = await pool.query(
+        `SELECT status, scheduled_at
+         FROM notification_jobs
+         WHERE user_id = $1 AND session_id = $2`,
+        [user.id, started.session.id]
+    );
+    assert.equal(queued.rowCount, 1);
+    assert.equal(queued.rows[0].status, 'pending');
+
+    const scheduledAt = new Date(queued.rows[0].scheduled_at).getTime();
+    assert.ok(
+        scheduledAt >= started.session.startedAt + 120 * 60 * 1000 - 1000
+    );
+
+    const finishResponse = await request(
+        `/api/parking-sessions/active/${parking.id}`,
+        { token: user.token, method: 'DELETE' }
+    );
+    assert.equal(finishResponse.status, 200);
+
+    const cancelled = await pool.query(
+        'SELECT status FROM notification_jobs WHERE session_id = $1',
+        [started.session.id]
+    );
+    assert.equal(cancelled.rows[0].status, 'cancelled');
+});
+
 test('parking session history requires authentication and validates pagination input', async () => {
     const anonymous = await request('/api/parking-sessions/history');
     assert.equal(anonymous.status, 401);
