@@ -989,6 +989,28 @@ async function processDueNotificationJobs(batchSize = 50) {
     return jobs.length;
 }
 
+async function cleanupOldNotificationJobs(batchSize = 1000) {
+    const safeBatchSize = Number.isInteger(batchSize)
+        ? Math.min(Math.max(batchSize, 1), 5000)
+        : 1000;
+    const result = await pool.query(
+        `WITH expired_jobs AS (
+            SELECT id
+            FROM notification_jobs
+            WHERE status IN ('sent', 'cancelled', 'skipped', 'failed')
+              AND updated_at < NOW() - INTERVAL '30 days'
+            ORDER BY updated_at ASC, id ASC
+            LIMIT $1
+        )
+        DELETE FROM notification_jobs AS jobs
+        USING expired_jobs
+        WHERE jobs.id = expired_jobs.id
+        RETURNING jobs.id`,
+        [safeBatchSize]
+    );
+    return result.rowCount;
+}
+
 // ============================================
 // НАСТРОЙКИ
 // ============================================
@@ -6342,6 +6364,7 @@ await cleanupExpiredProcessedOperations();
 await cleanupExpiredAuthSessions();
 await cleanupExpiredLoginTokens();
 await cleanupExpiredOnlineVisitors();
+await cleanupOldNotificationJobs();
 await processDueNotificationJobs().catch(error => {
     console.error('Ошибка первичной обработки уведомлений:', error.message);
 });
@@ -6414,6 +6437,13 @@ const notificationJobsTimer = setInterval(() => {
 }, 60 * 1000);
 notificationJobsTimer.unref();
 
+const notificationJobsCleanupTimer = setInterval(() => {
+    cleanupOldNotificationJobs().catch(error => {
+        console.error('Ошибка очистки очереди уведомлений:', error.message);
+    });
+}, 24 * 60 * 60 * 1000);
+notificationJobsCleanupTimer.unref();
+
 app.listen(PORT, '0.0.0.0', () => {
             console.log(
                 `Park Near API запущен на порту ${PORT}`
@@ -6442,5 +6472,6 @@ module.exports = {
     cleanupExpiredOnlineVisitors,
     cleanupExpiredRateLimits,
     processDueNotificationJobs,
+    cleanupOldNotificationJobs,
     pool
 };
