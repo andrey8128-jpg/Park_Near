@@ -3691,7 +3691,8 @@ function showPanel(type, keepFilter = false) {
         favorites: 'Избранное',
         search: 'Поиск',
         home: 'Главная',
-        mycar: 'Моя машина'
+        mycar: 'Моя машина',
+        tutorials: 'Обучение ParkNear'
     };
 
     document.getElementById('panelTitle').textContent =
@@ -3700,6 +3701,10 @@ function showPanel(type, keepFilter = false) {
     switch (type) {
         case 'profile':
             renderProfile(content);
+            break;
+
+        case 'tutorials':
+            if (typeof renderTutorialsPanel === 'function') renderTutorialsPanel(content);
             break;
 
         case 'favorites':
@@ -3728,7 +3733,8 @@ function showPanel(type, keepFilter = false) {
         search: 1,
         favorites: 2,
         profile: 3,
-        mycar: 1
+        mycar: 1,
+        tutorials: 3
     };
     const idx = tabIndex[type] !== undefined
         ? tabIndex[type]
