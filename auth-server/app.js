@@ -4079,8 +4079,6 @@ app.get(
                     if (value.trim() !== '' && Number.isFinite(numericValue)) {
                         return numericValue;
                     }
-                        return Number(value);
-                    }
                     const parsed = Date.parse(value);
                     return Number.isFinite(parsed) ? parsed : 0;
                 }
