@@ -4030,7 +4030,7 @@ app.get(
             if (cursor) {
                 params.push(cursor.createdAt, cursor.id);
                 cursorCondition = `
-                    AND (session.created_at, session.id)
+                    AND (ps.created_at, ps.id)
                         < ($2::timestamptz, $3::text)
                 `;
             }
@@ -4038,16 +4038,16 @@ app.get(
 
             const result = await pool.query(
                 `SELECT
-                    session.id,
-                    session.data,
-                    session.created_at,
+                    ps.id,
+                    ps.data,
+                    ps.created_at,
                     COALESCE(
-                        session.data->>'parkingName',
+                        ps.data->>'parkingName',
                         parking.data->>'name',
                         'Парковка'
                     ) AS parking_name,
                     COALESCE(
-                        session.data->>'parkingAddress',
+                        ps.data->>'parkingAddress',
                         parking.data->>'address',
                         CONCAT_WS(
                             ', ',
@@ -4057,13 +4057,13 @@ app.get(
                         ),
                         ''
                     ) AS parking_address
-                 FROM parking_sessions AS session
+                 FROM parking_sessions AS ps
                  LEFT JOIN parkings AS parking
-                   ON parking.id = session.data->>'parkingId'
-                 WHERE session.data->>'userId' = $1
-                   AND session.data->>'active' = 'false'
+                   ON parking.id = ps.data->>'parkingId'
+                 WHERE ps.data->>'userId' = $1
+                   AND ps.data->>'active' = 'false'
                    ${cursorCondition}
-                 ORDER BY session.created_at DESC, session.id DESC
+                 ORDER BY ps.created_at DESC, ps.id DESC
                  LIMIT ${params.length}`,
                 params
             );
