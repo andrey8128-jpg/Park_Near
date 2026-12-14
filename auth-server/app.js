@@ -2727,6 +2727,33 @@ if (
                 JSON.stringify(data)
             ]
         );
+
+        // Если пользователь подключил Push уже во время парковки,
+        // возвращаем ожидающее напоминание в очередь.
+        const activeSession = await pool.query(
+            `SELECT sessions.id, sessions.data, users.data AS user_data
+             FROM parking_sessions AS sessions
+             JOIN users ON users.id = sessions.data->>'userId'
+             WHERE sessions.data->>'userId' = $1
+               AND sessions.data->>'active' = 'true'
+             ORDER BY sessions.created_at DESC
+             LIMIT 1`,
+            [String(req.authUser.id)]
+        );
+        if (activeSession.rows.length) {
+            const active = activeSession.rows[0];
+            const preferences = normalizeNotificationPreferences(
+                active.user_data?.notificationPreferences
+            );
+            if (preferences.parkingReminders) {
+                await scheduleParkingReminder(pool, {
+                    userId: req.authUser.id,
+                    sessionId: active.id,
+                    startedAt: active.data?.startedAt,
+                    delayMinutes: preferences.parkingReminderDelayMinutes
+                });
+            }
+        }
         return res.json({
             success: true
         });
