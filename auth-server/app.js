@@ -3093,6 +3093,173 @@ app.patch('/api/users/me/profile', requireAuth, profileUpdateRateLimiter, async 
 });
 
 // ============================================
+// НАСТРОЙКИ PUSH-УВЕДОМЛЕНИЙ ПОЛЬЗОВАТЕЛЯ
+// ============================================
+app.get(
+    '/api/users/me/notification-preferences',
+    requireAuth,
+    requireRegisteredUser,
+    async (req, res) => {
+        try {
+            const result = await pool.query(
+                'SELECT data FROM users WHERE id = $1',
+                [String(req.authUser.id)]
+            );
+            if (!result.rows.length) {
+                return res.status(404).json({
+                    success: false,
+                    error: 'Пользователь не найден'
+                });
+            }
+            return res.json({
+                success: true,
+                preferences: normalizeNotificationPreferences(
+                    result.rows[0].data?.notificationPreferences
+                )
+            });
+        } catch (error) {
+            console.error('Ошибка получения настроек уведомлений:', error.message);
+            return res.status(500).json({
+                success: false,
+                error: 'Не удалось загрузить настройки уведомлений'
+            });
+        }
+    }
+);
+
+app.patch(
+    '/api/users/me/notification-preferences',
+    requireAuth,
+    requireRegisteredUser,
+    profileUpdateRateLimiter,
+    async (req, res) => {
+        let client;
+        try {
+            const body = req.body;
+            const allowedKeys = [
+                'parkingReminders',
+                'parkingReminderDelayMinutes'
+            ];
+            if (
+                !body ||
+                typeof body !== 'object' ||
+                Array.isArray(body) ||
+                Object.keys(body).length === 0 ||
+                Object.keys(body).some(key => !allowedKeys.includes(key))
+            ) {
+                return res.status(400).json({
+                    success: false,
+                    error: 'Некорректный формат настроек уведомлений'
+                });
+            }
+            if (
+                Object.prototype.hasOwnProperty.call(body, 'parkingReminders') &&
+                typeof body.parkingReminders !== 'boolean'
+            ) {
+                return res.status(400).json({
+                    success: false,
+                    error: 'Флаг напоминаний должен быть логическим значением'
+                });
+            }
+            if (
+                Object.prototype.hasOwnProperty.call(body, 'parkingReminderDelayMinutes') &&
+                !ALLOWED_PARKING_REMINDER_DELAYS.has(body.parkingReminderDelayMinutes)
+            ) {
+                return res.status(400).json({
+                    success: false,
+                    error: 'Интервал напоминания должен быть 60, 120, 180 или 240 минут'
+                });
+            }
+
+            client = await pool.connect();
+            await client.query('BEGIN');
+            const userResult = await client.query(
+                'SELECT data FROM users WHERE id = $1 FOR UPDATE',
+                [String(req.authUser.id)]
+            );
+            if (!userResult.rows.length) {
+                await client.query('ROLLBACK');
+                return res.status(404).json({
+                    success: false,
+                    error: 'Пользователь не найден'
+                });
+            }
+
+            const currentPreferences = normalizeNotificationPreferences(
+                userResult.rows[0].data?.notificationPreferences
+            );
+            const preferences = {
+                ...currentPreferences,
+                ...body
+            };
+            await client.query(
+                `UPDATE users
+                 SET data = jsonb_set(
+                     COALESCE(data, '{}'::jsonb),
+                     '{notificationPreferences}',
+                     $2::jsonb,
+                     true
+                 )
+                 WHERE id = $1`,
+                [String(req.authUser.id), JSON.stringify(preferences)]
+            );
+
+            if (!preferences.parkingReminders) {
+                await client.query(
+                    `UPDATE notification_jobs
+                     SET status = 'cancelled',
+                         locked_at = NULL,
+                         updated_at = NOW()
+                     WHERE user_id = $1
+                       AND type = 'parking_reminder'
+                       AND status IN ('pending', 'processing')`,
+                    [String(req.authUser.id)]
+                );
+            } else {
+                const activeSession = await client.query(
+                    `SELECT id, data
+                     FROM parking_sessions
+                     WHERE data->>'userId' = $1
+                       AND data->>'active' = 'true'
+                     ORDER BY created_at DESC
+                     LIMIT 1
+                     FOR UPDATE`,
+                    [String(req.authUser.id)]
+                );
+                if (activeSession.rows.length) {
+                    const session = activeSession.rows[0];
+                    await scheduleParkingReminder(client, {
+                        userId: req.authUser.id,
+                        sessionId: session.id,
+                        startedAt: session.data?.startedAt,
+                        delayMinutes: preferences.parkingReminderDelayMinutes
+                    });
+                }
+            }
+
+            await client.query('COMMIT');
+            return res.json({
+                success: true,
+                preferences
+            });
+        } catch (error) {
+            if (client) {
+                try { await client.query('ROLLBACK'); } catch (rollbackError) {
+                    console.error('Ошибка отката настроек уведомлений:', rollbackError.message);
+                }
+            }
+            console.error('Ошибка сохранения настроек уведомлений:', error.message);
+            return res.status(500).json({
+                success: false,
+                error: 'Не удалось сохранить настройки уведомлений'
+            });
+        } finally {
+            if (client) client.release();
+        }
+    }
+);
+
+// ============================================
 // ПОЛУЧЕНИЕ ИЗБРАННЫХ ПАРКОВОК
 // ============================================
 app.get('/api/users/me/favorites', requireAuth, requireRegisteredUser, async (req, res) => {
@@ -3858,6 +4025,17 @@ const sessionRow = await client.query(
      RETURNING id`,
     [sessionId, JSON.stringify(updatedSession)]
 );
+const notificationPreferences = normalizeNotificationPreferences(
+    userProfileResult.rows[0]?.data?.notificationPreferences
+);
+if (notificationPreferences.parkingReminders) {
+    await scheduleParkingReminder(client, {
+        userId,
+        sessionId,
+        startedAt,
+        delayMinutes: notificationPreferences.parkingReminderDelayMinutes
+    });
+}
 // ============================================
 // НАЧИСЛЕНИЕ XP ЗА ПАРКОВОЧНУЮ СЕССИЮ
 // +5 XP один раз за парковку в сутки
@@ -4072,6 +4250,16 @@ await client.query(
         sessionRow.id,
         JSON.stringify(updatedSession)
     ]
+);
+await client.query(
+    `UPDATE notification_jobs
+     SET status = 'cancelled',
+         locked_at = NULL,
+         updated_at = NOW()
+     WHERE session_id = $1
+       AND type = 'parking_reminder'
+       AND status IN ('pending', 'processing')`,
+    [sessionRow.id]
 );
 const occupancyAfter = await getParkingOccupancyBreakdown(
     client,
@@ -6127,6 +6315,9 @@ await cleanupExpiredProcessedOperations();
 await cleanupExpiredAuthSessions();
 await cleanupExpiredLoginTokens();
 await cleanupExpiredOnlineVisitors();
+await processDueNotificationJobs().catch(error => {
+    console.error('Ошибка первичной обработки уведомлений:', error.message);
+});
 
 // Очистка устаревших посетителей онлайн каждые 10 минут.
 const onlineVisitorsCleanupTimer = setInterval(() => {
@@ -6188,6 +6379,14 @@ const loginTokenCleanupTimer = setInterval(() => {
 }, 60 * 60 * 1000);
 loginTokenCleanupTimer.unref();
 
+// Проверяем очередь напоминаний каждую минуту. Захват задач защищён SKIP LOCKED.
+const notificationJobsTimer = setInterval(() => {
+    processDueNotificationJobs().catch(error => {
+        console.error('Ошибка обработки очереди уведомлений:', error.message);
+    });
+}, 60 * 1000);
+notificationJobsTimer.unref();
+
 app.listen(PORT, '0.0.0.0', () => {
             console.log(
                 `Park Near API запущен на порту ${PORT}`
@@ -6215,5 +6414,6 @@ module.exports = {
     cleanupExpiredLoginTokens,
     cleanupExpiredOnlineVisitors,
     cleanupExpiredRateLimits,
+    processDueNotificationJobs,
     pool
 };
