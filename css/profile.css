@@ -600,6 +600,52 @@
     color: var(--text-secondary);
     font-size: 12px;
 }
+.pn-address-manual-toggle {
+    align-self: flex-start;
+    min-height: 38px;
+    padding: 7px 10px;
+    border: 1px solid var(--border-color);
+    border-radius: 10px;
+    background: var(--bg-secondary);
+    color: var(--accent);
+    font: inherit;
+    font-size: 13px;
+    font-weight: 650;
+}
+.pn-address-manual-fields {
+    display: flex;
+    flex-direction: column;
+    gap: 7px;
+    padding-top: 8px;
+}
+.pn-address-manual-fields[hidden] {
+    display: none;
+}
+.pn-address-manual-fields label {
+    margin-top: 3px;
+    color: var(--text-primary);
+    font-size: 13px;
+    font-weight: 650;
+}
+.pn-address-manual-fields input {
+    width: 100%;
+    min-height: 44px;
+    box-sizing: border-box;
+    padding: 10px 12px;
+    border: 1px solid var(--border-color);
+    border-radius: 10px;
+    background: var(--bg-secondary);
+    color: var(--text-primary);
+    font: inherit;
+    font-size: 16px;
+}
+.pn-address-manual-fields input:focus {
+    outline: 2px solid var(--accent);
+    outline-offset: 1px;
+}
+.pn-address-manual-hint {
+    line-height: 1.4;
+}
 .pn-address-picker-actions {
     display: flex;
     gap: 10px;
