@@ -900,6 +900,45 @@ function hideAllParkingStallOverlays() {
         setParkingStallOverlaysVisible(placemark, false)
     );
 }
+
+// Перерисовка маркеров не должна сбрасывать выбранную пользователем парковку.
+// currentParkingId хранится в app.js и очищается только при закрытии карточки.
+function restoreActiveParkingPolygon() {
+    if (
+        !map ||
+        typeof currentParkingId === 'undefined' ||
+        currentParkingId === null
+    ) {
+        if (activePolygon) {
+            activePolygon.options.set('visible', false);
+        }
+        activePolygon = null;
+        return false;
+    }
+
+    const selectedPlacemark = mapMarkers[String(currentParkingId)];
+    const selectedPolygon = selectedPlacemark?.properties.get('polygon');
+
+    if (!selectedPolygon || !selectedPolygon.geometry) {
+        if (activePolygon) {
+            activePolygon.options.set('visible', false);
+        }
+        activePolygon = null;
+        return false;
+    }
+
+    if (activePolygon && activePolygon !== selectedPolygon) {
+        activePolygon.options.set('visible', false);
+    }
+
+    activePolygon = selectedPolygon;
+    selectedPolygon.options.set({
+        visible: true,
+        zIndex: 1000
+    });
+    return true;
+}
+
 function addMarkerToMap(id, data) {
     if (!map || !data || typeof ymaps === 'undefined') {
         return;
@@ -1008,12 +1047,11 @@ function addMarkerToMap(id, data) {
              iconColor: color
          }
     );
-    // Обработка нажатия на маркер.
+    // Обработка нажатия на маркер. Показываем только контур зоны,
+    // без автоматически сгенерированных шаблонов парковочных мест.
     placemark.events.add('click', function() {
         hideAllParkingStallOverlays();
         const selectedPolygon = placemark.properties.get('polygon');
-        ensureParkingStallOverlays(placemark);
-        setParkingStallOverlaysVisible(placemark, true);
         if (activePolygon && activePolygon !== selectedPolygon) {
             activePolygon.options.set('visible', false);
         }
@@ -1059,6 +1097,8 @@ function addMarkerToMap(id, data) {
     }
     // Сохраняем ссылку на маркер.
     mapMarkers[id] = placemark;
+    // Если добавляется выбранная парковка, возвращаем её контур на карту.
+    restoreActiveParkingPolygon();
     // Обновляем счётчик свободных мест.
     if (typeof updateTotalFreeCircle === 'function') {
         updateTotalFreeCircle();
@@ -1124,6 +1164,9 @@ function updateParkingMarker(id, data) {
     if (oldPolygon && (!hasValidPolygon || coordinatesChanged)) {
         map.geoObjects.remove(oldPolygon);
         placemark.properties.set('polygon', null);
+        if (activePolygon === oldPolygon) {
+            activePolygon = null;
+        }
     }
     if (coordinatesChanged || layoutChanged) {
         // Старые шаблоны сбрасываются. Новая геометрия будет построена
@@ -1162,6 +1205,9 @@ function updateParkingMarker(id, data) {
             });
         }
     }
+    // Обновление геометрии не должно скрывать контур выбранной парковки.
+    restoreActiveParkingPolygon();
+
     // Обновляем кэш парковок.
     if (
         typeof parkingDataCache !== 'undefined' &&
