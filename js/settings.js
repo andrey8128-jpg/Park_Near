@@ -28,6 +28,94 @@ async function requestUserProfile(method = 'GET', updates = null) {
     }
     return result.profile || {};
 }
+async function requestNotificationPreferences(method = 'GET', preferences = null) {
+    const token = localStorage.getItem('parkNearSessionToken');
+    if (!token) throw new Error('Сессия пользователя не найдена. Войдите заново.');
+
+    const options = {
+        method,
+        headers: {
+            'Authorization': `Bearer ${token}`,
+            'Accept': 'application/json'
+        },
+        cache: 'no-store'
+    };
+    if (preferences !== null) {
+        options.headers['Content-Type'] = 'application/json';
+        options.body = JSON.stringify(preferences);
+    }
+
+    const response = await fetch(
+        `${window.PARKNEAR_API_URL}/api/users/me/notification-preferences`,
+        options
+    );
+    const result = await response.json().catch(() => ({}));
+    if (!response.ok || !result.success) {
+        throw new Error(result.error || `Ошибка настроек уведомлений: HTTP ${response.status}`);
+    }
+    return result.preferences || {};
+}
+
+async function loadNotificationPreferencesInline() {
+    try {
+        const preferences = await requestNotificationPreferences();
+        const reminderToggle = document.getElementById('parkingReminderToggle');
+        const delaySelect = document.getElementById('parkingReminderDelay');
+        if (!reminderToggle || !delaySelect) return;
+        reminderToggle.checked = preferences.parkingReminders === true;
+        delaySelect.value = String(preferences.parkingReminderDelayMinutes || 120);
+    } catch (error) {
+        console.warn('Не удалось загрузить настройки напоминаний:', error);
+        const status = document.getElementById('notificationPreferencesStatus');
+        if (status) status.textContent = 'Не удалось загрузить настройки. Повторите попытку.';
+    }
+}
+
+async function saveNotificationPreferencesInline() {
+    const reminderToggle = document.getElementById('parkingReminderToggle');
+    const delaySelect = document.getElementById('parkingReminderDelay');
+    const saveButton = document.getElementById('saveNotificationPreferencesBtn');
+    const status = document.getElementById('notificationPreferencesStatus');
+    if (!reminderToggle || !delaySelect || !saveButton) return;
+
+    const parkingReminders = reminderToggle.checked;
+    const parkingReminderDelayMinutes = Number(delaySelect.value);
+    if (![60, 120, 180, 240].includes(parkingReminderDelayMinutes)) {
+        if (status) status.textContent = 'Выберите корректный интервал напоминания.';
+        return;
+    }
+
+    saveButton.disabled = true;
+    if (status) status.textContent = 'Сохраняем...';
+    try {
+        if (parkingReminders) {
+            if (typeof window.getPushNotificationState !== 'function') {
+                throw new Error('Модуль push-уведомлений ещё не загружен.');
+            }
+            const pushState = await window.getPushNotificationState();
+            if (!pushState.supported || !pushState.subscribed) {
+                throw new Error('Сначала включите общий переключатель уведомлений выше.');
+            }
+        }
+
+        const saved = await requestNotificationPreferences('PATCH', {
+            parkingReminders,
+            parkingReminderDelayMinutes
+        });
+        reminderToggle.checked = saved.parkingReminders === true;
+        delaySelect.value = String(saved.parkingReminderDelayMinutes || 120);
+        if (status) status.textContent = 'Настройки сохранены.';
+        if (typeof showToast === 'function') showToast('Настройки уведомлений сохранены');
+    } catch (error) {
+        console.error('Ошибка сохранения настроек напоминаний:', error);
+        if (status) status.textContent = error.message || 'Не удалось сохранить настройки.';
+    } finally {
+        if (saveButton.isConnected) saveButton.disabled = false;
+    }
+}
+
+window.saveNotificationPreferencesInline = saveNotificationPreferencesInline;
+
 function renderSettingsInline() {
     const container = document.getElementById('settingsContentInline');
     if (!container) return;
@@ -69,6 +157,33 @@ function renderSettingsInline() {
                     <span class="theme-slider"></span>
                 </label>
             </div>
+            <div class="pn-notification-preferences">
+                <label class="pn-notification-preference-row" for="parkingReminderToggle">
+                    <span>
+                        <strong>Напоминание о долгой парковке</strong>
+                        <small>Напомним отметить отъезд, если вы забыли</small>
+                    </span>
+                    <input type="checkbox" id="parkingReminderToggle">
+                </label>
+                <label class="pn-notification-delay-row" for="parkingReminderDelay">
+                    <span>Напомнить через</span>
+                    <select id="parkingReminderDelay">
+                        <option value="60">1 час</option>
+                        <option value="120" selected>2 часа</option>
+                        <option value="180">3 часа</option>
+                        <option value="240">4 часа</option>
+                    </select>
+                </label>
+                <button
+                    type="button"
+                    id="saveNotificationPreferencesBtn"
+                    class="pn-notification-save"
+                    onclick="saveNotificationPreferencesInline()"
+                >Сохранить настройки</button>
+                <p id="notificationPreferencesStatus" class="pn-notification-status">
+                    Для доставки напоминаний включите общий переключатель уведомлений.
+                </p>
+            </div>
         `;
         window.togglePushNotifications = async function() {
             const toggle = document.getElementById('pushToggle');
@@ -100,6 +215,7 @@ function renderSettingsInline() {
         html += `<div class="settings-row"><span style="color: var(--text-secondary);">Гостевой режим — настройки ограничены</span></div>`;
     }
     container.innerHTML = html;
+    if (!isGuest) loadNotificationPreferencesInline();
 
     const pushToggle = document.getElementById('pushToggle');
     if (pushToggle && typeof window.getPushNotificationState === 'function') {
