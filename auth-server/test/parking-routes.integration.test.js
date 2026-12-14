@@ -106,6 +106,144 @@ test.after(async () => {
     await pool.end();
 });
 
+test('parking session history requires authentication and validates pagination input', async () => {
+    const anonymous = await request('/api/parking-sessions/history');
+    assert.equal(anonymous.status, 401);
+
+    const user = await createUser();
+    const invalidLimit = await request('/api/parking-sessions/history?limit=51', {
+        token: user.token
+    });
+    assert.equal(invalidLimit.status, 400);
+
+    const invalidCursor = await request('/api/parking-sessions/history?cursor=not-a-valid-json-cursor', {
+        token: user.token
+    });
+    assert.equal(invalidCursor.status, 400);
+});
+
+test('parking session history paginates completed sessions and isolates each user', async () => {
+    const user = await createUser();
+    const anotherUser = await createUser();
+    const now = Date.now();
+
+    const insertSession = async (id, ownerId, minutesAgo, active = false) => {
+        const createdAt = new Date(now - minutesAgo * 60 * 1000);
+        const startedAt = createdAt.getTime() - 60 * 1000;
+        const endedAt = active ? null : createdAt.getTime();
+        await pool.query(
+            `INSERT INTO parking_sessions (id, data, created_at)
+             VALUES ($1, $2::jsonb, $3)`,
+            [
+                id,
+                JSON.stringify({
+                    userId: ownerId,
+                    parkingId: `parking-${id}`,
+                    parkingName: `Парковка ${id}`,
+                    parkingAddress: 'Тестовая улица, 10',
+                    active,
+                    startedAt,
+                    endedAt,
+                    car: { brand: 'Volvo', model: 'XC60', plate: 'A123AA' }
+                }),
+                createdAt
+            ]
+        );
+    };
+
+    await insertSession('history-oldest', user.id, 3);
+    await insertSession('history-middle', user.id, 2);
+    await insertSession('history-newest', user.id, 1);
+    await insertSession('history-active', user.id, 0, true);
+    await insertSession('history-other-user', anotherUser.id, 0.5);
+
+    const firstResponse = await request('/api/parking-sessions/history?limit=2', {
+        token: user.token
+    });
+    const firstPage = await firstResponse.json();
+
+    assert.equal(firstResponse.status, 200);
+    assert.equal(firstPage.success, true);
+    assert.deepEqual(
+        firstPage.sessions.map(session => session.id),
+        ['history-newest', 'history-middle']
+    );
+    assert.equal(firstPage.hasMore, true);
+    assert.equal(typeof firstPage.nextCursor, 'string');
+    assert.equal(firstPage.sessions[0].parkingName, 'Парковка history-newest');
+    assert.equal(firstPage.sessions[0].durationSeconds, 60);
+    assert.equal(firstPage.sessions[0].car.brand, 'Volvo');
+
+    const secondResponse = await request(
+        `/api/parking-sessions/history?limit=2&cursor=${encodeURIComponent(firstPage.nextCursor)}`,
+        { token: user.token }
+    );
+    const secondPage = await secondResponse.json();
+
+    assert.equal(secondResponse.status, 200);
+    assert.deepEqual(
+        secondPage.sessions.map(session => session.id),
+        ['history-oldest']
+    );
+    assert.equal(secondPage.hasMore, false);
+    assert.equal(secondPage.nextCursor, null);
+    assert.equal(
+        [...firstPage.sessions, ...secondPage.sessions]
+            .some(session => session.id === 'history-active' || session.id === 'history-other-user'),
+        false
+    );
+});
+
+test('parking session history keeps the parking snapshot after the parking is deleted', async () => {
+    const user = await createUser();
+    const parking = await createParking(user.id, {
+        name: 'Моя тестовая парковка',
+        city: 'Ульяновск',
+        street: 'Ленина',
+        houseNumber: '25'
+    });
+
+    const startResponse = await request('/api/parking-sessions', {
+        token: user.token,
+        method: 'POST',
+        body: {
+            parkingId: parking.id,
+            latitude: 52.52,
+            longitude: 13.405,
+            accuracy: 10
+        }
+    });
+    const started = await startResponse.json();
+
+    assert.equal(startResponse.status, 200);
+    assert.equal(started.session.parkingName, 'Моя тестовая парковка');
+    assert.equal(started.session.parkingAddress, 'Ульяновск, Ленина, 25');
+
+    const finishResponse = await request(
+        `/api/parking-sessions/active/${parking.id}`,
+        { token: user.token, method: 'DELETE' }
+    );
+    assert.equal(finishResponse.status, 200);
+
+    const deleteResponse = await request(`/api/parkings/${parking.id}`, {
+        token: user.token,
+        method: 'DELETE'
+    });
+    assert.equal(deleteResponse.status, 200);
+
+    const historyResponse = await request('/api/parking-sessions/history', {
+        token: user.token
+    });
+    const history = await historyResponse.json();
+
+    assert.equal(historyResponse.status, 200);
+    assert.equal(history.sessions.length, 1);
+    assert.equal(history.sessions[0].parkingId, parking.id);
+    assert.equal(history.sessions[0].parkingName, 'Моя тестовая парковка');
+    assert.equal(history.sessions[0].parkingAddress, 'Ульяновск, Ленина, 25');
+    assert.ok(history.sessions[0].endedAt >= history.sessions[0].startedAt);
+});
+
 test('database has a city index matching the normalized city filter', async () => {
     const result = await pool.query(
         "SELECT indexdef FROM pg_indexes WHERE schemaname = current_schema() AND indexname = 'idx_parkings_city_normalized'"
