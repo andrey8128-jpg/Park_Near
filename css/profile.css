@@ -2345,3 +2345,94 @@
         line-height: 1.3;
     }
 }
+
+
+/* =========================================
+   PARK NEAR DAILY: АРХИВ ПАРКОВОЧНЫХ СЕССИЙ
+   ========================================= */
+
+.pn-session-history-list {
+    display: flex;
+    flex-direction: column;
+}
+
+.pn-session-history-item {
+    display: flex;
+    flex-direction: column;
+    gap: 7px;
+    padding: 13px 0;
+    border-bottom: 1px solid var(--border-color);
+}
+
+.pn-session-history-heading {
+    display: flex;
+    align-items: flex-start;
+    justify-content: space-between;
+    gap: 10px;
+}
+
+.pn-session-history-name {
+    min-width: 0;
+    color: var(--text-primary);
+    font-size: 14px;
+    font-weight: 650;
+    overflow-wrap: anywhere;
+}
+
+.pn-session-history-status {
+    flex-shrink: 0;
+    color: var(--history-freed);
+    font-size: 11px;
+    font-weight: 650;
+}
+
+.pn-session-history-address {
+    color: var(--text-secondary);
+    font-size: 12px;
+    overflow-wrap: anywhere;
+}
+
+.pn-session-history-meta {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px 14px;
+    color: var(--text-secondary);
+    font-size: 12px;
+}
+
+.pn-session-history-car {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    min-width: 0;
+    color: var(--text-secondary);
+    font-size: 12px;
+}
+
+.pn-session-history-car svg {
+    flex-shrink: 0;
+}
+
+.pn-session-history-car span {
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+
+.pn-session-history-more,
+.pn-session-history-error button {
+    width: 100%;
+    min-height: 42px;
+    margin-top: 10px;
+    border: 1px solid var(--border-color);
+    border-radius: 10px;
+    background: transparent;
+    color: var(--accent);
+    font: inherit;
+    font-size: 13px;
+    font-weight: 600;
+    cursor: pointer;
+}
+
+.pn-session-history-error {
+    text-align: center;
+}
