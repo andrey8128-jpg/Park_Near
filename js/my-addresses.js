@@ -361,7 +361,7 @@ container.innerHTML = addresses.map(address => `
             </span>
 
             <span class="pn-address-nearby-distance">
-                300 м
+                100 м
             </span>
 
             <span class="pn-address-nearby-arrow">›</span>
