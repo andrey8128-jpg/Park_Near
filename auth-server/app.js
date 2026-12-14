@@ -397,6 +397,15 @@ async function initializeDatabase() {
         ON parking_sessions ((data->>'userId'))
         `,
         `
+        CREATE INDEX IF NOT EXISTS idx_parking_sessions_user_history
+        ON parking_sessions (
+            (data->>'userId'),
+            created_at DESC,
+            id DESC
+        )
+        WHERE data->>'active' = 'false'
+        `,
+        `
         CREATE INDEX IF NOT EXISTS idx_favorites_user
         ON favorites (user_id)
         `,
@@ -3568,6 +3577,13 @@ const sessionId = require('crypto').randomUUID();
 const updatedSession = {
     userId,
     parkingId,
+    parkingName: String(parking.name || 'Парковка').slice(0, 250),
+    parkingAddress: String(
+        parking.address ||
+        [parking.city, parking.street, parking.houseNumber]
+            .filter(Boolean)
+            .join(', ')
+    ).slice(0, 300),
     active: true,
     startedAt,
     lastActivityAt: startedAt,
@@ -3949,6 +3965,180 @@ app.get('/api/parkings/:id', parkingDetailsRateLimiter, async (req, res) => {
         });
     }
 });
+
+// История завершённых парковочных сессий текущего пользователя.
+app.get(
+    '/api/parking-sessions/history',
+    requireAuth,
+    userHistoryRateLimiter,
+    async (req, res) => {
+        try {
+            const rawLimit = req.query.limit === undefined
+                ? 20
+                : Number(req.query.limit);
+            if (!Number.isInteger(rawLimit) || rawLimit < 1 || rawLimit > 50) {
+                return res.status(400).json({
+                    success: false,
+                    error: 'Лимит должен быть целым числом от 1 до 50'
+                });
+            }
+
+            let cursor = null;
+            if (req.query.cursor !== undefined) {
+                const rawCursor = req.query.cursor;
+                if (
+                    typeof rawCursor !== 'string' ||
+                    rawCursor.length > 512 ||
+                    !/^[A-Za-z0-9_-]+$/.test(rawCursor)
+                ) {
+                    return res.status(400).json({
+                        success: false,
+                        error: 'Некорректный курсор истории парковок'
+                    });
+                }
+
+                try {
+                    const decoded = JSON.parse(
+                        Buffer.from(rawCursor, 'base64url').toString('utf8')
+                    );
+                    const cursorDate = new Date(decoded?.createdAt);
+                    if (
+                        !decoded ||
+                        typeof decoded.id !== 'string' ||
+                        !decoded.id.trim() ||
+                        decoded.id.length > 128 ||
+                        typeof decoded.createdAt !== 'string' ||
+                        !Number.isFinite(cursorDate.getTime())
+                    ) {
+                        throw new Error('Invalid cursor payload');
+                    }
+                    cursor = {
+                        createdAt: cursorDate.toISOString(),
+                        id: decoded.id
+                    };
+                } catch (error) {
+                    return res.status(400).json({
+                        success: false,
+                        error: 'Некорректный курсор истории парковок'
+                    });
+                }
+            }
+
+            const userId = String(req.authUser.id);
+            const params = [userId];
+            let cursorCondition = '';
+            if (cursor) {
+                params.push(cursor.createdAt, cursor.id);
+                cursorCondition = `
+                    AND (session.created_at, session.id)
+                        < ($2::timestamptz, $3::text)
+                `;
+            }
+            params.push(rawLimit + 1);
+
+            const result = await pool.query(
+                `SELECT
+                    session.id,
+                    session.data,
+                    session.created_at,
+                    COALESCE(
+                        session.data->>'parkingName',
+                        parking.data->>'name',
+                        'Парковка'
+                    ) AS parking_name,
+                    COALESCE(
+                        session.data->>'parkingAddress',
+                        parking.data->>'address',
+                        CONCAT_WS(
+                            ', ',
+                            NULLIF(parking.data->>'city', ''),
+                            NULLIF(parking.data->>'street', ''),
+                            NULLIF(parking.data->>'houseNumber', '')
+                        ),
+                        ''
+                    ) AS parking_address
+                 FROM parking_sessions AS session
+                 LEFT JOIN parkings AS parking
+                   ON parking.id = session.data->>'parkingId'
+                 WHERE session.data->>'userId' = $1
+                   AND session.data->>'active' = 'false'
+                   ${cursorCondition}
+                 ORDER BY session.created_at DESC, session.id DESC
+                 LIMIT ${params.length}`,
+                params
+            );
+
+            const hasMore = result.rows.length > rawLimit;
+            const pageRows = result.rows.slice(0, rawLimit);
+            const toTimestampMs = value => {
+                if (typeof value === 'number' && Number.isFinite(value)) {
+                    return value;
+                }
+                if (typeof value === 'string') {
+                    if (/^-?[0-9]+(\\.[0-9]+)?$/.test(value)) {
+                        return Number(value);
+                    }
+                    const parsed = Date.parse(value);
+                    return Number.isFinite(parsed) ? parsed : 0;
+                }
+                return 0;
+            };
+
+            const sessions = pageRows.map(row => {
+                const data = row.data || {};
+                const startedAt = toTimestampMs(data.startedAt);
+                const endedAt = toTimestampMs(data.endedAt);
+                const durationSeconds = (
+                    startedAt > 0 &&
+                    endedAt >= startedAt
+                )
+                    ? Math.floor((endedAt - startedAt) / 1000)
+                    : null;
+                const car = data.car && typeof data.car === 'object'
+                    ? data.car
+                    : {};
+
+                return {
+                    id: String(row.id),
+                    parkingId: String(data.parkingId || ''),
+                    parkingName: String(row.parking_name || 'Парковка'),
+                    parkingAddress: String(row.parking_address || ''),
+                    startedAt: startedAt || null,
+                    endedAt: endedAt || null,
+                    durationSeconds,
+                    createdAt: new Date(row.created_at).toISOString(),
+                    car: {
+                        brand: String(car.brand || ''),
+                        model: String(car.model || ''),
+                        color: String(car.color || ''),
+                        plate: String(car.plate || '')
+                    }
+                };
+            });
+
+            const lastRow = pageRows[pageRows.length - 1];
+            const nextCursor = hasMore && lastRow
+                ? Buffer.from(JSON.stringify({
+                    createdAt: new Date(lastRow.created_at).toISOString(),
+                    id: String(lastRow.id)
+                }), 'utf8').toString('base64url')
+                : null;
+
+            return res.json({
+                success: true,
+                sessions,
+                hasMore,
+                nextCursor
+            });
+        } catch (error) {
+            console.error('Ошибка получения истории парковочных сессий:', error);
+            return res.status(500).json({
+                success: false,
+                error: 'Не удалось загрузить историю парковок'
+            });
+        }
+    }
+);
 
 // История действий текущего пользователя
 app.get(
