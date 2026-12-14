@@ -797,7 +797,10 @@ function renderParkingSessionHistoryEntry(session) {
         })
         : 'Дата неизвестна';
 
-    const durationSeconds = Number(session.durationSeconds);
+    const durationSeconds = session.durationSeconds === null ||
+        session.durationSeconds === undefined
+        ? NaN
+        : Number(session.durationSeconds);
     let durationText = 'Длительность не определена';
     if (Number.isFinite(durationSeconds) && durationSeconds >= 0) {
         const totalMinutes = Math.floor(durationSeconds / 60);
