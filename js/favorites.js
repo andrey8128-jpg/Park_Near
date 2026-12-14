@@ -580,7 +580,6 @@ function renderFavorites(content) {
 
             <div class="pn-fav-search"><span>⌕</span><input id="pnFavSearch" type="search" placeholder="Поиск парковки..." autocomplete="off"><button id="pnFavClearSearch" type="button">×</button></div>
             <div class="pn-fav-filters">
-                <button class="pn-fav-filter active" data-sort="recent">Недавние</button>
                 <button class="pn-fav-filter" data-sort="free">Свободные</button>
                 <button class="pn-fav-filter" data-sort="distance">Ближайшие</button>
             </div>
@@ -691,7 +690,6 @@ function renderList() {
                             ${Number.isFinite(dist) ? `<span>${formatDistance(dist)}</span>` : ''}
                         </div>
                     </div>
-                    <span class="pn-fav-card-arrow">›</span>
                 </button>
                 <button class="pn-fav-remove"
                     data-remove-id="${escapeHtml(String(id))}"
