@@ -959,13 +959,14 @@ async function processDueNotificationJobs(batchSize = 50) {
             } else {
                 await pool.query(
                     `UPDATE notification_jobs
-                     SET status = 'skipped',
+                     SET status = CASE WHEN $2::boolean THEN 'failed' ELSE 'skipped' END,
                          locked_at = NULL,
-                         last_error = $2,
+                         last_error = $3,
                          updated_at = NOW()
                      WHERE id = $1 AND status = 'processing'`,
                     [
                         job.id,
+                        delivery.failed > 0,
                         delivery.failed > 0
                             ? 'push_delivery_failed'
                             : 'no_active_push_subscription'
