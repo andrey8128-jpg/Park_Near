@@ -4075,7 +4075,10 @@ app.get(
                     return value;
                 }
                 if (typeof value === 'string') {
-                    if (/^-?[0-9]+(\\.[0-9]+)?$/.test(value)) {
+                    const numericValue = Number(value);
+                    if (value.trim() !== '' && Number.isFinite(numericValue)) {
+                        return numericValue;
+                    }
                         return Number(value);
                     }
                     const parsed = Date.parse(value);
