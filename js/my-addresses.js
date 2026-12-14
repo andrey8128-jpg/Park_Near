@@ -6,6 +6,7 @@ let addressSelectionMarker = null;
 let addressSelectionCoords = null;
 let addressSelectionResolvedAddress = '';
 let addressGeocodeRequest = 0;
+let addressEditingId = null;
     async function request(path, options = {}) {
         const response = await fetch(`${API()}${path}`, {
             ...options,
@@ -68,7 +69,7 @@ let addressGeocodeRequest = 0;
             const lng = Number(parking.lng ?? parking.longitude ?? parking.coords?.[1]);
             if (!Number.isFinite(lat) || !Number.isFinite(lng)) return null;
             const distance = distanceMeters(address.lat, address.lng, lat, lng);
-            if (distance > 300) return null;
+            if (distance > 100) return null;
             return { ...parking, distance };
         }).filter(Boolean).sort((a, b) => a.distance - b.distance);
     }
@@ -114,13 +115,20 @@ content.innerHTML = `
         document.getElementById('pnAddressPickerSave').onclick = saveSelectedAddress;
         await renderAddresses();
     };
-    async function openAddressPicker() {
+    async function openAddressPicker(addressId = null) {
     try {
         const addresses = await getAddresses();
-        if (addresses.length >= 3) {
+        const existingAddress = addressId
+            ? addresses.find(item => String(item.id) === String(addressId))
+            : null;
+        if (addressId && !existingAddress) {
+            throw new Error('Сохранённый адрес не найден.');
+        }
+        if (!existingAddress && addresses.length >= 3) {
             alert('Можно сохранить не более 3 адресов.');
             return;
         }
+        addressEditingId = existingAddress ? String(existingAddress.id) : null;
         if (!window.ymaps) {
             throw new Error('Яндекс.Карты не загружены.');
         }
@@ -133,13 +141,20 @@ content.innerHTML = `
         }
         overlay.classList.add('active');
         overlay.setAttribute('aria-hidden', 'false');
-        nameInput.value = '';
+        nameInput.value = existingAddress?.name || '';
         saveButton.disabled = true;
-        addressSelectionCoords = null;
-        addressSelectionResolvedAddress = '';
-        document.getElementById('pnAddressResolved').textContent = 'Выберите точку на карте';
-        document.getElementById('pnAddressCoords').textContent = 'Нажмите на нужное место';
-        let center = [55.7558, 37.6173];
+        addressSelectionCoords = existingAddress
+            ? [Number(existingAddress.lat), Number(existingAddress.lng)]
+            : null;
+        addressSelectionResolvedAddress = existingAddress?.address || '';
+        document.getElementById('pnAddressResolved').textContent =
+            existingAddress?.address || 'Выберите точку на карте';
+        document.getElementById('pnAddressCoords').textContent = existingAddress
+            ? `${Number(existingAddress.lat).toFixed(6)}, ${Number(existingAddress.lng).toFixed(6)}`
+            : 'Нажмите на нужное место';
+        let center = existingAddress
+            ? [Number(existingAddress.lat), Number(existingAddress.lng)]
+            : [55.7558, 37.6173];
         if (typeof map !== 'undefined' && map) {
             center = map.getCenter();
         }
@@ -162,6 +177,9 @@ content.innerHTML = `
             if (addressSelectionMarker) {
                 addressSelectionMap.geoObjects.remove(addressSelectionMarker);
                 addressSelectionMarker = null;
+            }
+            if (existingAddress) {
+                selectAddressPoint(center);
             }
             addressSelectionMap.container.fitToViewport();
         }, 150);
@@ -228,20 +246,25 @@ async function saveSelectedAddress() {
     button.textContent = 'Сохранение...';
     try {
         const addresses = await getAddresses();
-        if (addresses.length >= 3) {
+        if (!addressEditingId && addresses.length >= 3) {
             alert('Можно сохранить не более 3 адресов.');
             return;
         }
         const [lat, lng] = addressSelectionCoords;
         const address = {
-            id: `address_${Date.now()}`,
+            ...(addresses.find(item => String(item.id) === String(addressEditingId)) || {}),
+            id: addressEditingId || `address_${Date.now()}`,
             name,
             address: addressSelectionResolvedAddress || `Точка (${lat.toFixed(6)}, ${lng.toFixed(6)})`,
             lat,
             lng,
-            createdAt: new Date().toISOString()
+            createdAt: addresses.find(item => String(item.id) === String(addressEditingId))?.createdAt || new Date().toISOString()
         };
-        await saveAddresses([...addresses, address]);
+        const nextAddresses = addressEditingId
+            ? addresses.map(item => String(item.id) === String(addressEditingId) ? address : item)
+            : [...addresses, address];
+        await saveAddresses(nextAddresses);
+        addressEditingId = null;
         closeAddressPicker();
         await renderAddresses();
         alert('Адрес успешно сохранён!');
@@ -261,6 +284,7 @@ function closeAddressPicker() {
     }
     addressSelectionCoords = null;
     addressSelectionResolvedAddress = '';
+    addressEditingId = null;
     addressGeocodeRequest++;
 }
     async function deleteAddress(id) {
@@ -306,6 +330,14 @@ container.innerHTML = addresses.map(address => `
             <button
                 type="button"
                 class="pn-address-delete"
+                data-edit="${escape(address.id)}"
+                aria-label="Изменить адрес">
+                ${window.pnIcon('edit', {size: 19})}
+            </button>
+
+            <button
+                type="button"
+                class="pn-address-delete"
                 data-delete="${escape(address.id)}"
                 aria-label="Удалить адрес">
                 ${window.pnIcon('trash', {size: 21})}
@@ -342,6 +374,9 @@ container.innerHTML = addresses.map(address => `
 
     </section>
 `).join('');
+            container.querySelectorAll('[data-edit]').forEach(button => {
+                button.addEventListener('click', () => openAddressPicker(button.dataset.edit));
+            });
             container.querySelectorAll('[data-delete]').forEach(button => {
                 button.addEventListener('click', () => deleteAddress(button.dataset.delete));
             });
@@ -360,7 +395,7 @@ container.innerHTML = addresses.map(address => `
         try {
             const parkings = await getNearbyParkings(address);
             if (!parkings.length) {
-                container.innerHTML = '<p>В радиусе 300 метров парковок не найдено.</p>';
+                container.innerHTML = '<p>В радиусе 100 метров парковок не найдено.</p>';
                 return;
             }
             container.innerHTML = parkings.map(parking => {
