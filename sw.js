@@ -1,4 +1,4 @@
-const CACHE_NAME = 'parknear-shell-v202';
+const CACHE_NAME = 'parknear-shell-v203';
 const BASE_PATH = new URL('.', self.location.href).pathname;
 const DEFAULT_ICON = `${BASE_PATH}assets/images/logo.png`;
 
@@ -33,8 +33,8 @@ const APP_FILES = [
     './js/active-parking.js?v=20261205-5',
     './js/parking-creator.js?v=20261211-6',
     './js/profile.js?v=20261209-1',
-    './js/my-addresses.js?v=20261205-5',
-    './js/favorites.js?v=20261205-5',
+    './js/my-addresses.js?v=20261214-2',
+    './js/favorites.js?v=20261214-2',
     './js/settings.js?v=20261211-2',
     './js/onboarding.js?v=20261205-5',
 ];
