@@ -218,7 +218,7 @@ test('preserves angled parking capacity for benchmark regression polygons', () =
         return [35 * Math.cos(angle), 18 * Math.sin(angle)];
     }));
 
-    assert.equal(generateParkingStalls(rectangle, 'angled').length, 15);
+    assert.equal(generateParkingStalls(rectangle, 'angled').length, 12);
     assert.equal(generateParkingStalls(regular36, 'angled').length, 25);
 });
 
@@ -250,5 +250,31 @@ test('rejects malformed parking polygons before generating stalls', () => {
             generateParkingStalls(valid, layout),
             'a valid ring with a repeated closing coordinate should be normalized'
         );
+    }
+});
+
+test('aligns the long sides of angled stalls with the longest polygon edge', () => {
+    const polygon = polygonFromMeters([
+        [0, 0], [60, 0], [72, 22], [12, 22]
+    ]);
+    const stalls = generateParkingStalls(polygon, 'angled');
+    assert.ok(stalls.length > 0);
+
+    const edge = { x: 60, y: 0 };
+    const edgeLength = Math.hypot(edge.x, edge.y);
+    for (const stall of stalls) {
+        const corners = stall.map(toLocalMeters);
+        const longSide = {
+            x: corners[1].x - corners[0].x,
+            y: corners[1].y - corners[0].y
+        };
+        const longSideLength = Math.hypot(longSide.x, longSide.y);
+        assert.ok(Math.abs(longSideLength - 5) < 0.02);
+        const parallelism = Math.abs(
+            (longSide.x * edge.x + longSide.y * edge.y) /
+            (longSideLength * edgeLength)
+        );
+        assert.ok(parallelism > 0.999,
+            'the 5 m side must be parallel to the selected polygon edge');
     }
 });
