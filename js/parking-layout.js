@@ -370,25 +370,30 @@
         const searchBestRow = (initialBest, rowMin, rowMax, alongMin, alongMax) => {
             const coarseStep = 0.5;
             const fineStep = 0.1;
+            const maxRefinementSeeds = 8;
             let best = initialBest;
-            let bestRowStart = null;
-            let bestAlongStart = null;
+            const coarseCandidates = [];
 
+            // Проверяем все coarse-позиции без раннего отсечения, чтобы
+            // корректно ранжировать независимые области допустимой геометрии.
             for (let rowStart = rowMin; rowStart <= rowMax + 0.001; rowStart += coarseStep) {
                 for (let alongStart = alongMin; alongStart <= alongMax + 0.001; alongStart += coarseStep) {
-                    const candidate = buildRow(rowStart, alongStart, best.length);
-                    if (candidate.length > best.length) {
-                        best = candidate;
-                        bestRowStart = rowStart;
-                        bestAlongStart = alongStart;
+                    const candidate = buildRow(rowStart, alongStart);
+                    if (candidate.length > best.length) best = candidate;
+                    if (candidate.length) {
+                        coarseCandidates.push({ rowStart, alongStart, count: candidate.length });
                     }
                 }
             }
 
-            // При отсутствии результата грубый шаг мог перескочить через
-            // узкую область допустимых координат. В этом случае сохраняем
-            // прежний исчерпывающий поиск с точностью 10 см.
-            if (!best.length) {
+            // Уточняем несколько лучших стартовых позиций, а не только одну:
+            // грубая сетка может попасть в локальный, но не глобальный максимум.
+            coarseCandidates.sort((a, b) => b.count - a.count);
+            const seeds = coarseCandidates.slice(0, maxRefinementSeeds);
+
+            // Если coarse-сетка не нашла допустимых мест, сохраняем полный точный
+            // проход: узкая область не должна исчезнуть из-за крупного шага.
+            if (!seeds.length) {
                 for (let rowStart = rowMin; rowStart <= rowMax + 0.001; rowStart += fineStep) {
                     for (let alongStart = alongMin; alongStart <= alongMax + 0.001; alongStart += fineStep) {
                         const candidate = buildRow(rowStart, alongStart, best.length);
@@ -398,13 +403,11 @@
                 return best;
             }
 
-            // Уточняем положение найденного максимума, не меняя размеры мест
-            // и сохраняя исходную точную проверку stallFits для каждого места.
-            if (bestRowStart !== null) {
-                const refineRowMin = Math.max(rowMin, bestRowStart - coarseStep);
-                const refineRowMax = Math.min(rowMax, bestRowStart + coarseStep);
-                const refineAlongMin = Math.max(alongMin, bestAlongStart - coarseStep);
-                const refineAlongMax = Math.min(alongMax, bestAlongStart + coarseStep);
+            for (const seed of seeds) {
+                const refineRowMin = Math.max(rowMin, seed.rowStart - coarseStep);
+                const refineRowMax = Math.min(rowMax, seed.rowStart + coarseStep);
+                const refineAlongMin = Math.max(alongMin, seed.alongStart - coarseStep);
+                const refineAlongMax = Math.min(alongMax, seed.alongStart + coarseStep);
                 for (let rowStart = refineRowMin; rowStart <= refineRowMax + 0.001; rowStart += fineStep) {
                     for (let alongStart = refineAlongMin; alongStart <= refineAlongMax + 0.001; alongStart += fineStep) {
                         const candidate = buildRow(rowStart, alongStart, best.length);
