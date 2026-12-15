@@ -6,7 +6,6 @@
     const STALL_DEPTH = 5;
     const AISLE_WIDTH = 5.5;
     const DEFAULT_ANGLED_PARKING_ANGLE_DEGREES = 40;
-    const MIN_ANGLED_PARKING_ANGLE_DEGREES = 15;
     const MAX_ANGLED_PARKING_ANGLE_DEGREES = 75;
 
     function pointInPolygon(point, polygon) {
@@ -574,10 +573,6 @@
 
         let best = [];
         const requestedAngle = Number(options?.angleDegrees);
-        const configuredAngle = Number.isFinite(requestedAngle) &&
-            Math.abs(requestedAngle) <= MAX_ANGLED_PARKING_ANGLE_DEGREES
-            ? requestedAngle
-            : DEFAULT_ANGLED_PARKING_ANGLE_DEGREES;
         // Для автоматической раскладки длинная сторона каждого места должна
         // быть параллельна выбранному длинному ребру контура. Дополнительный
         // угол 40° здесь не применяется: он нарушал бы это геометрическое
@@ -586,10 +581,13 @@
         const inferAngledParkingAngle = () => 0;
 
         for (const axis of candidates) {
-            // Явно переданный угол оставляем для совместимости и тестов.
-            // В обычном режиме угол автоматически следует за наклоном боковых рёбер.
-            const effectiveAngle = Number.isFinite(requestedAngle) &&
-                Math.abs(requestedAngle) <= MAX_ANGLED_PARKING_ANGLE_DEGREES
+            // Явно переданный допустимый угол оставляем для совместимости.
+            // Без него длинная сторона места совпадает с выбранным ребром.
+            const requestedAngleIsValid = Number.isFinite(requestedAngle) &&
+                (Math.abs(requestedAngle) < 0.001 ||
+                    (Math.abs(requestedAngle) >= 15 &&
+                        Math.abs(requestedAngle) <= MAX_ANGLED_PARKING_ANGLE_DEGREES));
+            const effectiveAngle = requestedAngleIsValid
                 ? requestedAngle
                 : layoutType === 'angled' ? inferAngledParkingAngle(axis) : null;
             const angleCandidates = layoutType === 'angled'
