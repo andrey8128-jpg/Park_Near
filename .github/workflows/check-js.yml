@@ -70,6 +70,9 @@ jobs:
       - name: Run parking layout tests
         run: node --test js/parking-layout.test.js
 
+      - name: Benchmark parking layout performance
+        run: node js/parking-layout.benchmark.js
+
       - name: Check Service Worker
         run: node --check sw.js
 
