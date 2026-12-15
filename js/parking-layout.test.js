@@ -182,6 +182,7 @@ for (const fixture of stressFixtures) {
         for (const layout of ['street', 'angled', 'perpendicular']) {
             test(`keeps ${layout} stalls valid for ${fixture.name} (${winding} winding)`, () => {
                 const stalls = generateParkingStalls(coordinates, layout);
+                assert.ok(stalls.length > 0, 'fixture should produce at least one valid stall');
                 assertStallsStayInside(stalls, coordinates);
                 assert.deepEqual(
                     generateParkingStalls(coordinates, layout),
