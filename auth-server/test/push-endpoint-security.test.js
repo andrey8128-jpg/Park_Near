@@ -14,14 +14,14 @@ test('accepts HTTPS endpoint and returns resolved public addresses', async () =>
         async (hostname, options) => {
             assert.equal(hostname, 'push.example.test');
             assert.deepEqual(options, { all: true, verbatim: true });
-            return [{ address: '203.0.114.10', family: 4 }];
+            return [{ address: '8.8.8.8', family: 4 }];
         }
     );
 
     assert.ok(resolved);
     assert.equal(resolved.hostname, 'push.example.test');
     assert.deepEqual(resolved.addresses, [
-        { address: '203.0.114.10', family: 4 }
+        { address: '8.8.8.8', family: 4 }
     ]);
 });
 
@@ -74,7 +74,7 @@ test('rejects a hostname if any DNS answer is non-public', async () => {
     const resolved = await resolveSafePushEndpoint(
         'https://push.example.test/send',
         async () => [
-            { address: '203.0.114.10', family: 4 },
+            { address: '8.8.8.8', family: 4 },
             { address: '127.0.0.1', family: 4 }
         ]
     );
@@ -93,14 +93,23 @@ test('rejects empty and malformed DNS results', async () => {
     ), null);
 });
 
-test('pinned agent returns the validated address without resolving DNS again', async () => {
+test('pinned agent keeps the validated IP if DNS changes after validation', async () => {
+    let dnsLookups = 0;
+    let dnsRebound = false;
     const resolved = await resolveSafePushEndpoint(
         'https://push.example.test/send',
-        async () => [{ address: '203.0.114.10', family: 4 }]
+        async () => {
+            dnsLookups += 1;
+            return [{
+                address: dnsRebound ? '127.0.0.1' : '8.8.8.8',
+                family: 4
+            }];
+        }
     );
     const agent = createPinnedHttpsAgent(resolved);
 
     try {
+        dnsRebound = true;
         const lookup = agent.options.lookup;
         const result = await new Promise((resolve, reject) => {
             lookup('push.example.test', {}, (error, address, family) => {
@@ -109,7 +118,8 @@ test('pinned agent returns the validated address without resolving DNS again', a
             });
         });
 
-        assert.deepEqual(result, { address: '203.0.114.10', family: 4 });
+        assert.deepEqual(result, { address: '8.8.8.8', family: 4 });
+        assert.equal(dnsLookups, 1, 'HTTPS connection must not perform a second DNS lookup');
     } finally {
         agent.destroy();
     }
@@ -118,7 +128,7 @@ test('pinned agent returns the validated address without resolving DNS again', a
 test('pinned agent rejects a different hostname and unsupported address family', async () => {
     const resolved = await resolveSafePushEndpoint(
         'https://push.example.test/send',
-        async () => [{ address: '203.0.114.10', family: 4 }]
+        async () => [{ address: '8.8.8.8', family: 4 }]
     );
     const agent = createPinnedHttpsAgent(resolved);
 
