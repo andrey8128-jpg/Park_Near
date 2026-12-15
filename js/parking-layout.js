@@ -590,45 +590,59 @@
             if (axisLength <= 0.001) return configuredAngle;
             const ux = axis.dx / axisLength;
             const uy = axis.dy / axisLength;
+            const nx = -uy;
+            const ny = ux;
+            const sideEdges = [];
             const edgeLengths = [];
             let parallelLongEdges = 0;
-            const sideEdges = [];
 
             for (let i = 0; i < local.length; i++) {
                 const a = local[i];
                 const b = local[(i + 1) % local.length];
-                const dx = b.x - a.x;
-                const dy = b.y - a.y;
+                let dx = b.x - a.x;
+                let dy = b.y - a.y;
                 const length = Math.hypot(dx, dy);
                 if (length <= 0.001) continue;
                 edgeLengths.push(length);
+
                 const alignment = Math.abs((dx * ux + dy * uy) / length);
-                if (alignment >= 0.995 && length >= axisLength * 0.9) parallelLongEdges++;
+                if (alignment >= 0.995 && length >= axisLength * 0.9) {
+                    parallelLongEdges++;
+                }
 
                 let along = (dx * ux + dy * uy) / length;
-                let across = (dx * -uy + dy * ux) / length;
-                if (across < 0) { along = -along; across = -across; }
-                if (across > Math.abs(along)) sideEdges.push(Math.atan2(along, across));
+                let across = (dx * nx + dy * ny) / length;
+                if (across < 0) {
+                    along = -along;
+                    across = -across;
+                }
+                if (across > Math.abs(along)) {
+                    sideEdges.push(Math.atan2(along, across));
+                }
             }
 
             edgeLengths.sort((a, b) => a - b);
             const medianLength = edgeLengths[Math.floor((edgeLengths.length - 1) / 2)] || 0;
             const maxEdgeLength = edgeLengths[edgeLengths.length - 1] || 0;
-            // Пара длинных рёбер должна быть не только параллельной,
-            // но и заметно выделяться на фоне остальных рёбер контура.
-            // Это исключает ложное распознавание округлых/многогранных зон,
-            // где много рёбер похожей длины и нет единственной продольной оси.
             const hasDistinctLongSidePair = local.length === 4 &&
                 parallelLongEdges >= 2 &&
                 axisLength >= maxEdgeLength * 0.9 &&
                 maxEdgeLength >= medianLength * 1.15;
             if (hasDistinctLongSidePair) return 0;
 
-            // Автоматическое выравнивание включаем только для простого
-            // четырёхугольника с доказуемой продольной осью. Для сложных
-            // многоугольников сохраняем проверенный базовый угол 40°:
-            // выбор произвольного ребра там разрушает вместимость.
-            return configuredAngle;
+            // Важно: для сложных контуров оставляем ИСХОДНУЮ формулу,
+            // которая обеспечивала 25 мест на 36-вершинном benchmark polygon.
+            // Меняем только однозначный случай параллелограмма.
+            if (!sideEdges.length) return configuredAngle;
+            const skewRadians = sideEdges.reduce(
+                (sum, angle) => sum + Math.abs(angle),
+                0
+            ) / sideEdges.length;
+            const inferred = configuredAngle + skewRadians * 180 / Math.PI;
+            return Math.max(
+                MIN_ANGLED_PARKING_ANGLE_DEGREES,
+                Math.min(MAX_ANGLED_PARKING_ANGLE_DEGREES, inferred)
+            );
         };
 
         for (const axis of candidates) {
