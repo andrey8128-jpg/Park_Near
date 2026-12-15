@@ -700,8 +700,6 @@
             const maxEnd = longestAtEnd(endEdges.max);
             if (!minEnd || !maxEnd) return legacyAngle();
 
-            const minLength = Math.hypot(minEnd.dx, minEnd.dy);
-            const maxLength = Math.hypot(maxEnd.dx, maxEnd.dy);
             // У скошенной трапеции торцы закономерно не параллельны.
             // Вместо отказа от автоматического угла усредняем их направления
             // с учётом длины каждого торца.
@@ -757,7 +755,8 @@
             // диагональных углов. Это резерв для асимметричных и клиновидных
             // зон, где по двум торцам нельзя надёжно восстановить один угол.
             if (layoutType === 'angled' && !requestedAngleIsValid && axisBest.length === 0) {
-                const fallbackAngles = [15, 25, 35, 45, 55, 65, 75, 85, 90];
+                const fallbackAngles = [15, 25, 35, 45, 55, 65, 75, 85, 90]
+                    .map(angle => angle * (Math.sign(effectiveAngle) || 1));
                 for (const angleDegrees of fallbackAngles) {
                     if (Math.abs(angleDegrees - effectiveAngle) < 0.001) continue;
                     const stalls = generateParkingStallsForAxis(
