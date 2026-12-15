@@ -6,6 +6,7 @@
     const STALL_DEPTH = 5;
     const AISLE_WIDTH = 5.5;
     const DEFAULT_ANGLED_PARKING_ANGLE_DEGREES = 40;
+    const MIN_ANGLED_PARKING_ANGLE_DEGREES = 15;
     const MAX_ANGLED_PARKING_ANGLE_DEGREES = 75;
 
     function pointInPolygon(point, polygon) {
@@ -573,6 +574,11 @@
 
         let best = [];
         const requestedAngle = Number(options?.angleDegrees);
+        const configuredAngle = Number.isFinite(requestedAngle) &&
+            Math.abs(requestedAngle) >= MIN_ANGLED_PARKING_ANGLE_DEGREES &&
+            Math.abs(requestedAngle) <= MAX_ANGLED_PARKING_ANGLE_DEGREES
+            ? requestedAngle
+            : DEFAULT_ANGLED_PARKING_ANGLE_DEGREES;
         // Выравниваем длинную сторону места по ребру только тогда, когда
         // контур действительно задаёт продольную ось: у выбранного направления
         // есть параллельная противоположная сторона, а обе заметно длиннее
@@ -581,11 +587,12 @@
         // резко ухудшает вместимость и не имеет геометрического приоритета.
         const inferAngledParkingAngle = axis => {
             const axisLength = Math.hypot(axis.dx, axis.dy);
-            if (axisLength <= 0.001) return DEFAULT_ANGLED_PARKING_ANGLE_DEGREES;
+            if (axisLength <= 0.001) return configuredAngle;
             const ux = axis.dx / axisLength;
             const uy = axis.dy / axisLength;
             const edgeLengths = [];
             let parallelLongEdges = 0;
+            const sideEdges = [];
 
             for (let i = 0; i < local.length; i++) {
                 const a = local[i];
@@ -596,18 +603,26 @@
                 if (length <= 0.001) continue;
                 edgeLengths.push(length);
                 const alignment = Math.abs((dx * ux + dy * uy) / length);
-                if (alignment >= 0.995 && length >= axisLength * 0.9) {
-                    parallelLongEdges++;
-                }
+                if (alignment >= 0.995 && length >= axisLength * 0.9) parallelLongEdges++;
+
+                let along = (dx * ux + dy * uy) / length;
+                let across = (dx * -uy + dy * ux) / length;
+                if (across < 0) { along = -along; across = -across; }
+                if (across > Math.abs(along)) sideEdges.push(Math.atan2(along, across));
             }
 
             edgeLengths.sort((a, b) => a - b);
             const medianLength = edgeLengths[Math.floor((edgeLengths.length - 1) / 2)] || 0;
-            const hasDistinctLongSidePair = parallelLongEdges >= 2 &&
-                axisLength >= medianLength * 1.15;
-            return hasDistinctLongSidePair
-                ? 0
-                : DEFAULT_ANGLED_PARKING_ANGLE_DEGREES;
+            if (parallelLongEdges >= 2 && axisLength >= medianLength * 1.15) return 0;
+
+            // Для сложных контуров без доминирующей пары сторон сохраняем
+            // прежний расчёт угла: это защищает проверенную вместимость.
+            if (!sideEdges.length) return configuredAngle;
+            const skewRadians = sideEdges.reduce((sum, angle) => sum + Math.abs(angle), 0) /
+                sideEdges.length;
+            return Math.max(MIN_ANGLED_PARKING_ANGLE_DEGREES,
+                Math.min(MAX_ANGLED_PARKING_ANGLE_DEGREES,
+                    configuredAngle + skewRadians * 180 / Math.PI));
         };
 
         for (const axis of candidates) {
