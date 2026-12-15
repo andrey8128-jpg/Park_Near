@@ -235,7 +235,9 @@
             x: along * ux + across * vx,
             y: along * uy + across * vy
         });
-        const buildRow = (rowStart, startAlong) => {
+        const angledCos = layoutType === 'angled' ? Math.cos(angleOffset) : 1;
+        const angledSin = layoutType === 'angled' ? Math.sin(angleOffset) : 0;
+        const buildRow = (rowStart, startAlong, bestCount = -1) => {
             const result = [];
             const maxCenterAlong = layoutType === 'angled'
                 ? maxAlong + angledAlongHalfExtent
@@ -246,7 +248,7 @@
                     // Продольная ось места отклонена от оси ряда на angleOffset.
                     // Длина 5 м идёт по вектору (cos θ, sin θ), ширина 2.5 м
                     // по перпендикулярному вектору (-sin θ, cos θ).
-                    const ca = Math.cos(angleOffset), sa = Math.sin(angleOffset);
+                    const ca = angledCos, sa = angledSin;
                     const centerAlong = along;
                     const centerAcross = rowStart + depth / 2;
                     const halfLength = STALL_DEPTH / 2;
@@ -270,6 +272,16 @@
                     ].map(([a, b]) => toWorld(a, b));
                 }
                 if (stallFits(corners, polygon)) result.push(corners.map(toGeo));
+
+                // Поиск сравнивает только число мест. Если даже все оставшиеся
+                // позиции будут допустимы, кандидат уже не сможет превзойти best.
+                // Прерываем только такие заведомо проигрышные строки.
+                if (bestCount >= 0) {
+                    const remaining = Math.max(0,
+                        Math.floor((maxCenterAlong - along - pitch + 0.001) / pitch) + 1
+                    );
+                    if (result.length + remaining <= bestCount) break;
+                }
             }
             return result;
         };
@@ -286,7 +298,7 @@
                 for (let alongStart = minAlong;
                     alongStart < Math.min(maxAlong, minAlong + pitch) + 0.001;
                     alongStart += step) {
-                    const candidate = buildRow(rowStart, alongStart);
+                    const candidate = buildRow(rowStart, alongStart, best.length);
                     if (candidate.length > best.length) best = candidate;
                 }
             }
@@ -311,7 +323,7 @@
                 for (let alongStart = firstCenter;
                     alongStart < firstCenter + pitch;
                     alongStart += step) {
-                    const candidate = buildRow(rowStart, alongStart);
+                    const candidate = buildRow(rowStart, alongStart, best.length);
                     if (candidate.length > best.length) best = candidate;
                 }
             }
@@ -338,7 +350,7 @@
                 for (let alongStart = minAlong;
                     alongStart < Math.min(maxAlong, minAlong + pitch) + 0.001;
                     alongStart += step) {
-                    const candidate = buildRow(rowStart, alongStart);
+                    const candidate = buildRow(rowStart, alongStart, best.length);
                     if (candidate.length > best.length) best = candidate;
                 }
             }
