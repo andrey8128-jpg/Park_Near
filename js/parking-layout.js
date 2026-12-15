@@ -573,12 +573,42 @@
 
         let best = [];
         const requestedAngle = Number(options?.angleDegrees);
-        // Для автоматической раскладки длинная сторона каждого места должна
-        // быть параллельна выбранному длинному ребру контура. Дополнительный
-        // угол 40° здесь не применяется: он нарушал бы это геометрическое
-        // требование. Явный angleDegrees остаётся доступен для специальных
-        // сценариев и тестов.
-        const inferAngledParkingAngle = () => 0;
+        // Выравниваем длинную сторону места по ребру только тогда, когда
+        // контур действительно задаёт продольную ось: у выбранного направления
+        // есть параллельная противоположная сторона, а обе заметно длиннее
+        // типичного ребра. У окружностей/многоугольников без выраженной пары
+        // сторон сохраняем стандартный угол 40°, иначе произвольное ребро
+        // резко ухудшает вместимость и не имеет геометрического приоритета.
+        const inferAngledParkingAngle = axis => {
+            const axisLength = Math.hypot(axis.dx, axis.dy);
+            if (axisLength <= 0.001) return DEFAULT_ANGLED_PARKING_ANGLE_DEGREES;
+            const ux = axis.dx / axisLength;
+            const uy = axis.dy / axisLength;
+            const edgeLengths = [];
+            let parallelLongEdges = 0;
+
+            for (let i = 0; i < local.length; i++) {
+                const a = local[i];
+                const b = local[(i + 1) % local.length];
+                const dx = b.x - a.x;
+                const dy = b.y - a.y;
+                const length = Math.hypot(dx, dy);
+                if (length <= 0.001) continue;
+                edgeLengths.push(length);
+                const alignment = Math.abs((dx * ux + dy * uy) / length);
+                if (alignment >= 0.995 && length >= axisLength * 0.9) {
+                    parallelLongEdges++;
+                }
+            }
+
+            edgeLengths.sort((a, b) => a - b);
+            const medianLength = edgeLengths[Math.floor(edgeLengths.length / 2)] || 0;
+            const hasDistinctLongSidePair = parallelLongEdges >= 2 &&
+                axisLength >= medianLength * 1.15;
+            return hasDistinctLongSidePair
+                ? 0
+                : DEFAULT_ANGLED_PARKING_ANGLE_DEGREES;
+        };
 
         for (const axis of candidates) {
             // Явно переданный допустимый угол оставляем для совместимости.
