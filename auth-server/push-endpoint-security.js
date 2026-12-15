@@ -5,6 +5,8 @@ const net = require('node:net');
 const https = require('node:https');
 
 const blockedAddresses = new net.BlockList();
+const globalIpv6Addresses = new net.BlockList();
+globalIpv6Addresses.addSubnet('2000::', 3, 'ipv6');
 
 [
     ['0.0.0.0', 8],
@@ -32,7 +34,10 @@ const blockedAddresses = new net.BlockList();
     ['64:ff9b::', 96],
     ['64:ff9b:1::', 48],
     ['100::', 64],
+    ['2001::', 23],
     ['2001:db8::', 32],
+    ['2002::', 16],
+    ['3fff::', 20],
     ['fc00::', 7],
     ['fe80::', 10],
     ['ff00::', 8]
@@ -46,6 +51,10 @@ function normalizeHostname(hostname) {
 
 function isPublicAddress(address, family) {
     if ((family !== 4 && family !== 6) || net.isIP(address) !== family) {
+        return false;
+    }
+
+    if (family === 6 && !globalIpv6Addresses.check(address, 'ipv6')) {
         return false;
     }
 
