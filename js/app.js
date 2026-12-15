@@ -111,6 +111,7 @@ syncSystemChromeTheme();
         return value && value.length <= 128 ? value.trim() : null;
     })();
     let pushParkingOpenPromise = null;
+    let appInitializationComplete = false;
 
     async function openPendingPushParking() {
         if (!pendingPushParkingId) return false;
@@ -121,7 +122,7 @@ syncSystemChromeTheme();
             const deadline = Date.now() + 20000;
 
             // Сначала ждём карту: без неё focusMap не сможет открыть карточку.
-            while (!map && Date.now() < deadline) {
+            while ((!appInitializationComplete || !map) && Date.now() < deadline) {
                 await new Promise(resolve => setTimeout(resolve, 200));
             }
             if (!map) {
@@ -4744,6 +4745,7 @@ if (currentUser) {
     if (map && cityCoords) {
         map.setCenter([cityCoords.lat, cityCoords.lng], 12, { duration: 300 });
     }
+    appInitializationComplete = true;
 }
 function closeAuthScreen() {
     const overlay = document.getElementById('authOverlay');
