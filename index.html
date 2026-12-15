@@ -1089,6 +1089,13 @@ async function startParkNear() {
             });
         }
 
+        // Обрабатываем deep link после запуска приложения и начала загрузки данных.
+        if (typeof window.handlePendingPushParking === 'function') {
+            window.handlePendingPushParking().catch(error => {
+                console.warn('Не удалось открыть парковку из уведомления:', error);
+            });
+        }
+
         // Даём браузеру отрисовать интерфейс перед скрытием заставки.
         await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
 
