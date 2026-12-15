@@ -108,7 +108,7 @@ test('angled parking long sides follow the inclination of the short polygon side
     const zone = toGeo([
         [0, 0],
         [42, 0],
-        [42 - halfShift, depth],
+        [42 + halfShift, depth],
         [halfShift, depth]
     ]);
     const stalls = generateParkingStalls(zone, 'angled');
