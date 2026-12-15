@@ -621,6 +621,35 @@
             const uy = axis.dy / axisLength;
             const nx = -uy;
             const ny = ux;
+            const legacyAngle = () => {
+                const sideEdges = [];
+                for (let i = 0; i < orientationRing.length; i++) {
+                    const a = orientationRing[i];
+                    const b = orientationRing[(i + 1) % orientationRing.length];
+                    const dx = b.x - a.x;
+                    const dy = b.y - a.y;
+                    const length = Math.hypot(dx, dy);
+                    if (length <= 0.001) continue;
+                    let along = (dx * ux + dy * uy) / length;
+                    let across = (dx * nx + dy * ny) / length;
+                    if (across < 0) {
+                        along = -along;
+                        across = -across;
+                    }
+                    if (across > Math.abs(along)) {
+                        sideEdges.push(Math.atan2(along, across));
+                    }
+                }
+                if (!sideEdges.length) return configuredAngle;
+                const skewRadians = sideEdges.reduce(
+                    (sum, angle) => sum + Math.abs(angle), 0
+                ) / sideEdges.length;
+                return Math.max(
+                    MIN_ANGLED_PARKING_ANGLE_DEGREES,
+                    Math.min(MAX_ANGLED_PARKING_ANGLE_DEGREES,
+                        configuredAngle + skewRadians * 180 / Math.PI)
+                );
+            };
             const projected = orientationRing.map(point => ({
                 along: point.x * ux + point.y * uy,
                 across: point.x * nx + point.y * ny
@@ -634,7 +663,7 @@
 
             // На круглых/почти квадратных контурах нет однозначных коротких
             // торцов. Для них сохраняем прежний проверенный режим 40°.
-            if (alongExtent < acrossExtent * 2.1) return configuredAngle;
+            if (alongExtent < acrossExtent * 2.1) return legacyAngle();
 
             const endEdges = { min: [], max: [] };
             for (let i = 0; i < orientationRing.length; i++) {
@@ -663,7 +692,7 @@
             const longestAtEnd = edges => edges.sort((a, b) => b.length - a.length)[0];
             const minEnd = longestAtEnd(endEdges.min);
             const maxEnd = longestAtEnd(endEdges.max);
-            if (!minEnd || !maxEnd) return configuredAngle;
+            if (!minEnd || !maxEnd) return legacyAngle();
 
             const minLength = Math.hypot(minEnd.dx, minEnd.dy);
             const maxLength = Math.hypot(maxEnd.dx, maxEnd.dy);
@@ -671,7 +700,7 @@
                 (minEnd.dx * maxEnd.dx + minEnd.dy * maxEnd.dy) /
                 (minLength * maxLength)
             );
-            if (parallelism < 0.97) return configuredAngle;
+            if (parallelism < 0.97) return legacyAngle();
 
             const relativeAngles = [minEnd, maxEnd].map(edge => {
                 let angle = Math.atan2(edge.dy, edge.dx) - Math.atan2(uy, ux);
