@@ -621,11 +621,6 @@
             const uy = axis.dy / axisLength;
             const nx = -uy;
             const ny = ux;
-            const center = orientationRing.reduce((sum, point) => ({
-                x: sum.x + point.x / orientationRing.length,
-                y: sum.y + point.y / orientationRing.length
-            }), { x: 0, y: 0 });
-
             const projected = orientationRing.map(point => ({
                 along: point.x * ux + point.y * uy,
                 across: point.x * nx + point.y * ny
@@ -676,7 +671,7 @@
                 (minEnd.dx * maxEnd.dx + minEnd.dy * maxEnd.dy) /
                 (minLength * maxLength)
             );
-            if (parallelism < 0.9) return configuredAngle;
+            if (parallelism < 0.97) return configuredAngle;
 
             const relativeAngles = [minEnd, maxEnd].map(edge => {
                 let angle = Math.atan2(edge.dy, edge.dx) - Math.atan2(uy, ux);
@@ -708,8 +703,11 @@
             const effectiveAngle = requestedAngleIsValid
                 ? requestedAngle
                 : layoutType === 'angled' ? inferAngledParkingAngle(axis) : null;
+            // Автоматический угол имеет знак, заданный короткой стороной.
+            // Не пробуем зеркальный вариант: он уже не будет параллелен торцу.
+            // Для явно заданного пользователем угла сохраняем прежний перебор.
             const angleCandidates = layoutType === 'angled'
-                ? [effectiveAngle, -effectiveAngle]
+                ? (requestedAngleIsValid ? [effectiveAngle, -effectiveAngle] : [effectiveAngle])
                 : [null];
 
             for (const angleDegrees of angleCandidates) {
