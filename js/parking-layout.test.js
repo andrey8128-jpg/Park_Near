@@ -135,6 +135,7 @@ for (const fixture of geometryFixtures) {
             );
 
             if (layout !== 'street') {
+                const expectedLongSide = layout === 'angled' ? 4.5 : 5;
                 for (const stall of stalls) {
                     const corners = stall.map(toLocalMeters);
                     const sideLengths = corners.map((point, index) =>
@@ -142,8 +143,8 @@ for (const fixture of geometryFixtures) {
                     ).sort((a, b) => a - b);
                     assert.ok(Math.abs(sideLengths[0] - 2.5) < 0.02);
                     assert.ok(Math.abs(sideLengths[1] - 2.5) < 0.02);
-                    assert.ok(Math.abs(sideLengths[2] - 5) < 0.02);
-                    assert.ok(Math.abs(sideLengths[3] - 5) < 0.02);
+                    assert.ok(Math.abs(sideLengths[2] - expectedLongSide) < 0.02);
+                    assert.ok(Math.abs(sideLengths[3] - expectedLongSide) < 0.02);
                 }
             }
         });
@@ -191,6 +192,7 @@ for (const fixture of stressFixtures) {
                 );
 
                 if (layout !== 'street') {
+                    const expectedLongSide = layout === 'angled' ? 4.5 : 5;
                     for (const stall of stalls) {
                         const corners = stall.map(toLocalMeters);
                         const sideLengths = corners.map((point, index) =>
@@ -244,8 +246,8 @@ test('aligns angled stall long sides with short polygon sides at different tilts
                 y: corners[1].y - corners[0].y
             };
             const longSideLength = Math.hypot(longSide.x, longSide.y);
-            assert.ok(Math.abs(longSideLength - 5) < 0.02,
-                fixture.name + ': long side must remain 5 m');
+            assert.ok(Math.abs(longSideLength - 4.5) < 0.02,
+                fixture.name + ': long side must remain 4.5 m');
             const parallelism = Math.abs(
                 (longSide.x * edge[0] + longSide.y * edge[1]) /
                 (longSideLength * edgeLength)
@@ -317,12 +319,12 @@ test('aligns the long sides of angled stalls with the short polygon edge', () =>
             y: corners[1].y - corners[0].y
         };
         const longSideLength = Math.hypot(longSide.x, longSide.y);
-        assert.ok(Math.abs(longSideLength - 5) < 0.02);
+        assert.ok(Math.abs(longSideLength - 4.5) < 0.02);
         const parallelism = Math.abs(
             (longSide.x * edge.x + longSide.y * edge.y) /
             (longSideLength * edgeLength)
         );
         assert.ok(parallelism > 0.999,
-            'the 5 m side must be parallel to the short polygon edge');
+            'the 4.5 m side must be parallel to the short polygon edge');
     }
 });
