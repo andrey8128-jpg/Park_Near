@@ -4,6 +4,7 @@
     const METERS_PER_DEGREE = 111320;
     const STALL_WIDTH = 2.5;
     const STALL_DEPTH = 5;
+    const ANGLED_STALL_LENGTH = 4.5;
     const AISLE_WIDTH = 5.5;
     const DEFAULT_ANGLED_PARKING_ANGLE_DEGREES = 40;
     const MIN_ANGLED_PARKING_ANGLE_DEGREES = 15;
@@ -280,16 +281,16 @@
                 // выбранного ребра полигона. Соседние места стыкуются торцами:
                 // шаг равен длине места, а поперечная глубина равна его ширине.
                 if (sinAngle < 0.001) {
-                    pitch = STALL_DEPTH;
+                    pitch = ANGLED_STALL_LENGTH;
                     depth = STALL_WIDTH;
-                    angledAlongHalfExtent = STALL_DEPTH / 2;
+                    angledAlongHalfExtent = ANGLED_STALL_LENGTH / 2;
                 } else {
                     // Для ненулевого угла соседние места стыкуются боковыми
                     // сторонами, не пересекаясь.
                     pitch = STALL_WIDTH / sinAngle;
-                    depth = STALL_DEPTH * sinAngle + STALL_WIDTH * cosAngle;
+                    depth = ANGLED_STALL_LENGTH * sinAngle + STALL_WIDTH * cosAngle;
                     angledAlongHalfExtent = (
-                        STALL_DEPTH * cosAngle + STALL_WIDTH * sinAngle
+                        ANGLED_STALL_LENGTH * cosAngle + STALL_WIDTH * sinAngle
                     ) / 2;
                 }
                 aisleDepth = 0;
@@ -327,12 +328,12 @@
                 let corners;
                 if (layoutType === 'angled') {
                     // Продольная ось места отклонена от оси ряда на angleOffset.
-                    // Длина 5 м идёт по вектору (cos θ, sin θ), ширина 2.5 м
+                    // Длина 4,5 м идёт по вектору (cos θ, sin θ), ширина 2,5 м
                     // по перпендикулярному вектору (-sin θ, cos θ).
                     const ca = angledCos, sa = angledSin;
                     const centerAlong = along;
                     const centerAcross = rowStart + depth / 2;
-                    const halfLength = STALL_DEPTH / 2;
+                    const halfLength = ANGLED_STALL_LENGTH / 2;
                     const halfWidth = STALL_WIDTH / 2;
                     const localCorners = [
                         [-halfLength, -halfWidth],
