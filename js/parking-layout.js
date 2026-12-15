@@ -738,27 +738,39 @@
             // Автоматический угол имеет знак, заданный короткой стороной.
             // Не пробуем зеркальный вариант: он уже не будет параллелен торцу.
             // Для явно заданного пользователем угла сохраняем прежний перебор.
-            let angleCandidates = layoutType === 'angled'
+            const primaryAngles = layoutType === 'angled'
                 ? (requestedAngleIsValid ? [effectiveAngle, -effectiveAngle] : [effectiveAngle])
                 : [null];
 
-            // Если расчётный угол не дал ни одного места, пробуем несколько
-            // диагональных углов. Это резерв для асимметричных и клиновидных
-            // зон, где по двум торцам нельзя надёжно восстановить один угол.
-            if (layoutType === 'angled' && !requestedAngleIsValid) {
-                const fallbackAngles = [15, 25, 35, 45, 55, 65, 75, 85, 90];
-                angleCandidates = [...new Set([effectiveAngle, ...fallbackAngles])];
-            }
-
-            for (const angleDegrees of angleCandidates) {
+            let axisBest = [];
+            for (const angleDegrees of primaryAngles) {
                 const stalls = generateParkingStallsForAxis(
                     coordinates,
                     layoutType,
                     axis,
                     angleDegrees === null ? options : { ...options, angleDegrees }
                 );
-                if (stalls.length > best.length) best = stalls;
+                if (stalls.length > axisBest.length) axisBest = stalls;
             }
+
+            // Если расчётный угол не дал ни одного места, пробуем несколько
+            // диагональных углов. Это резерв для асимметричных и клиновидных
+            // зон, где по двум торцам нельзя надёжно восстановить один угол.
+            if (layoutType === 'angled' && !requestedAngleIsValid && axisBest.length === 0) {
+                const fallbackAngles = [15, 25, 35, 45, 55, 65, 75, 85, 90];
+                for (const angleDegrees of fallbackAngles) {
+                    if (Math.abs(angleDegrees - effectiveAngle) < 0.001) continue;
+                    const stalls = generateParkingStallsForAxis(
+                        coordinates,
+                        layoutType,
+                        axis,
+                        { ...options, angleDegrees }
+                    );
+                    if (stalls.length > axisBest.length) axisBest = stalls;
+                }
+            }
+
+            if (axisBest.length > best.length) best = axisBest;
         }
         return best;
     }
