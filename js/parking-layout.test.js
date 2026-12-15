@@ -206,3 +206,35 @@ for (const fixture of stressFixtures) {
         }
     }
 }
+
+
+test('rejects malformed parking polygons before generating stalls', () => {
+    const valid = polygonFromMeters([
+        [0, 0], [30, 0], [30, 18], [0, 18]
+    ]);
+    const bowTie = polygonFromMeters([
+        [0, 0], [30, 18], [0, 18], [30, 0]
+    ]);
+    const zeroArea = polygonFromMeters([
+        [0, 0], [10, 0], [20, 0]
+    ]);
+    const repeatedAdjacent = polygonFromMeters([
+        [0, 0], [30, 0], [30, 0], [0, 18]
+    ]);
+    const outOfRange = [[91, 0], [91, 0.001], [91.001, 0]];
+
+    for (const layout of ['street', 'angled', 'perpendicular']) {
+        assert.ok(generateParkingStalls(bowTie, layout).length === 0,
+            'self-intersecting ring must be rejected');
+        assert.deepEqual(generateParkingStalls(zeroArea, layout), []);
+        assert.deepEqual(generateParkingStalls(repeatedAdjacent, layout), []);
+        assert.deepEqual(generateParkingStalls(outOfRange, layout), []);
+
+        const closedRing = [...valid, [...valid[0]]];
+        assert.deepEqual(
+            generateParkingStalls(closedRing, layout),
+            generateParkingStalls(valid, layout),
+            'a valid ring with a repeated closing coordinate should be normalized'
+        );
+    }
+});
