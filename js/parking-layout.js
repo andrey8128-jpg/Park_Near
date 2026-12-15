@@ -364,23 +364,65 @@
             return result;
         };
 
+        // Двухэтапный поиск: сначала редкая сетка, затем точное уточнение
+        // вокруг лучшего кандидата. Если грубая сетка не нашла ни одного места,
+        // выполняем полный точный поиск, чтобы не потерять узкие допустимые зоны.
+        const searchBestRow = (initialBest, rowMin, rowMax, alongMin, alongMax) => {
+            const coarseStep = 0.5;
+            const fineStep = 0.1;
+            let best = initialBest;
+            let bestRowStart = null;
+            let bestAlongStart = null;
+
+            for (let rowStart = rowMin; rowStart <= rowMax + 0.001; rowStart += coarseStep) {
+                for (let alongStart = alongMin; alongStart <= alongMax + 0.001; alongStart += coarseStep) {
+                    const candidate = buildRow(rowStart, alongStart, best.length);
+                    if (candidate.length > best.length) {
+                        best = candidate;
+                        bestRowStart = rowStart;
+                        bestAlongStart = alongStart;
+                    }
+                }
+            }
+
+            // При отсутствии результата грубый шаг мог перескочить через
+            // узкую область допустимых координат. В этом случае сохраняем
+            // прежний исчерпывающий поиск с точностью 10 см.
+            if (!best.length) {
+                for (let rowStart = rowMin; rowStart <= rowMax + 0.001; rowStart += fineStep) {
+                    for (let alongStart = alongMin; alongStart <= alongMax + 0.001; alongStart += fineStep) {
+                        const candidate = buildRow(rowStart, alongStart, best.length);
+                        if (candidate.length > best.length) best = candidate;
+                    }
+                }
+                return best;
+            }
+
+            // Уточняем положение найденного максимума, не меняя размеры мест
+            // и сохраняя исходную точную проверку stallFits для каждого места.
+            if (bestRowStart !== null) {
+                const refineRowMin = Math.max(rowMin, bestRowStart - coarseStep);
+                const refineRowMax = Math.min(rowMax, bestRowStart + coarseStep);
+                const refineAlongMin = Math.max(alongMin, bestAlongStart - coarseStep);
+                const refineAlongMax = Math.min(alongMax, bestAlongStart + coarseStep);
+                for (let rowStart = refineRowMin; rowStart <= refineRowMax + 0.001; rowStart += fineStep) {
+                    for (let alongStart = refineAlongMin; alongStart <= refineAlongMax + 0.001; alongStart += fineStep) {
+                        const candidate = buildRow(rowStart, alongStart, best.length);
+                        if (candidate.length > best.length) best = candidate;
+                    }
+                }
+            }
+            return best;
+        };
+
         // Для параллельной парковки ищем положение единственного ряда
         // и фазу продольной сетки. Старт строго от minAcross/minAlong теряет
         // места на наклонных и трапециевидных контурах, хотя с небольшим
         // сдвигом оба прямоугольника целиком помещаются внутри зоны.
         if (layoutType === 'street') {
-            let best = [];
-            const step = 0.1;
             const maxRowStart = maxAcross - depth;
-            for (let rowStart = minAcross; rowStart <= maxRowStart + 0.001; rowStart += step) {
-                for (let alongStart = minAlong;
-                    alongStart < Math.min(maxAlong, minAlong + pitch) + 0.001;
-                    alongStart += step) {
-                    const candidate = buildRow(rowStart, alongStart, best.length);
-                    if (candidate.length > best.length) best = candidate;
-                }
-            }
-            return best;
+            const maxAlongStart = Math.min(maxAlong, minAlong + pitch);
+            return searchBestRow([], minAcross, maxRowStart, minAlong, maxAlongStart);
         }
 
         // Для диагональной схемы фиксированное начало ряда часто теряет все
@@ -388,24 +430,9 @@
         // границы. Перебираем небольшие сдвиги ряда и продольной сетки, оставляя
         // строгую проверку попадания каждого места внутрь исходного полигона.
         if (layoutType === 'angled') {
-            let best = [];
-            // Для диагональной парковки более мелкий шаг нужен не для
-            // уменьшения автомобиля, а для поиска фазы сетки внутри контура.
-            // Это особенно важно у длинных наклонных трапеций.
-            const step = 0.1;
             const maxRowStart = maxAcross - depth;
             const firstCenter = minAlong - angledAlongHalfExtent;
-            for (let rowStart = minAcross; rowStart <= maxRowStart + 0.001; rowStart += step) {
-                // Перебираем фазу сетки на одном шаге ряда, а центры мест
-                // затем автоматически продолжаются с pitch до конца зоны.
-                for (let alongStart = firstCenter;
-                    alongStart < firstCenter + pitch;
-                    alongStart += step) {
-                    const candidate = buildRow(rowStart, alongStart, best.length);
-                    if (candidate.length > best.length) best = candidate;
-                }
-            }
-            return best;
+            return searchBestRow([], minAcross, maxRowStart, firstCenter, firstCenter + pitch);
         }
 
         const stalls = [];
@@ -419,20 +446,9 @@
         // за полигон. Сравниваем с исходной раскладкой, чтобы не потерять
         // уже найденные два ряда.
         if (layoutType === 'perpendicular') {
-            let best = stalls;
-            const step = 0.1;
             const maxRowStart = maxAcross - depth;
-            for (let rowStart = minAcross;
-                rowStart <= maxRowStart + 0.001;
-                rowStart += step) {
-                for (let alongStart = minAlong;
-                    alongStart < Math.min(maxAlong, minAlong + pitch) + 0.001;
-                    alongStart += step) {
-                    const candidate = buildRow(rowStart, alongStart, best.length);
-                    if (candidate.length > best.length) best = candidate;
-                }
-            }
-            return best;
+            const maxAlongStart = Math.min(maxAlong, minAlong + pitch);
+            return searchBestRow(stalls, minAcross, maxRowStart, minAlong, maxAlongStart);
         }
 
         return stalls;
