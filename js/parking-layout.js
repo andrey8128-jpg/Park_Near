@@ -45,28 +45,30 @@
     // Углы внутри недостаточны для вогнутых зон: граница полигона
     // может пересекать внутренность парковочного места.
     function stallFits(corners, polygon) {
-        if (!corners.every(point => pointInPolygon(point, polygon))) return false;
+        // Keep the hot path allocation-free: this function is called for
+        // every candidate stall across every sampled row position and axis.
+        for (let i = 0; i < corners.length; i++) {
+            if (!pointInPolygon(corners[i], polygon)) return false;
+        }
 
-        // Most polygon edges are far from an individual stall. Reject those
-        // by axis-aligned bounds before running segment and point-in-quad tests.
-        const stallBounds = corners.reduce((bounds, point) => ({
-            minX: Math.min(bounds.minX, point.x),
-            maxX: Math.max(bounds.maxX, point.x),
-            minY: Math.min(bounds.minY, point.y),
-            maxY: Math.max(bounds.maxY, point.y)
-        }), {
-            minX: Infinity, maxX: -Infinity,
-            minY: Infinity, maxY: -Infinity
-        });
+        let minX = Infinity, maxX = -Infinity;
+        let minY = Infinity, maxY = -Infinity;
+        for (let i = 0; i < corners.length; i++) {
+            const point = corners[i];
+            if (point.x < minX) minX = point.x;
+            if (point.x > maxX) maxX = point.x;
+            if (point.y < minY) minY = point.y;
+            if (point.y > maxY) maxY = point.y;
+        }
 
         for (let i = 0; i < polygon.length; i++) {
             const a = polygon[i];
             const b = polygon[(i + 1) % polygon.length];
             if (
-                Math.max(a.x, b.x) < stallBounds.minX - 0.02 ||
-                Math.min(a.x, b.x) > stallBounds.maxX + 0.02 ||
-                Math.max(a.y, b.y) < stallBounds.minY - 0.02 ||
-                Math.min(a.y, b.y) > stallBounds.maxY + 0.02
+                Math.max(a.x, b.x) < minX - 0.02 ||
+                Math.min(a.x, b.x) > maxX + 0.02 ||
+                Math.max(a.y, b.y) < minY - 0.02 ||
+                Math.min(a.y, b.y) > maxY + 0.02
             ) {
                 continue;
             }
@@ -75,15 +77,20 @@
                     a, b, corners[j], corners[(j + 1) % corners.length]
                 )) return false;
             }
-            // Вершина границы зоны внутри места также означает пересечение.
-            const signs = corners.map((point, index) => {
-                const next = corners[(index + 1) % corners.length];
-                return orientation(point, next, a);
-            });
-            const hasPositive = signs.some(value => value > 0.02);
-            const hasNegative = signs.some(value => value < -0.02);
-            if (!(hasPositive && hasNegative) &&
-                signs.every(value => Math.abs(value) > 0.02)) {
+
+            // A polygon vertex inside the stall also means an intersection.
+            let hasPositive = false;
+            let hasNegative = false;
+            let allAwayFromBoundary = true;
+            for (let j = 0; j < corners.length; j++) {
+                const point = corners[j];
+                const next = corners[(j + 1) % corners.length];
+                const value = orientation(point, next, a);
+                if (value > 0.02) hasPositive = true;
+                if (value < -0.02) hasNegative = true;
+                if (Math.abs(value) <= 0.02) allAwayFromBoundary = false;
+            }
+            if (!(hasPositive && hasNegative) && allAwayFromBoundary) {
                 return false;
             }
         }
