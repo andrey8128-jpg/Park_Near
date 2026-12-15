@@ -389,7 +389,18 @@
             // Уточняем несколько лучших стартовых позиций, а не только одну:
             // грубая сетка может попасть в локальный, но не глобальный максимум.
             coarseCandidates.sort((a, b) => b.count - a.count);
-            const seeds = coarseCandidates.slice(0, maxRefinementSeeds);
+            const seeds = [];
+            for (const candidate of coarseCandidates) {
+                // Не тратим уточнение на соседние точки одной и той же области.
+                // Разносим seed минимум на ширину окна уточнения по обеим осям.
+                const overlapsExistingSeed = seeds.some(seed =>
+                    Math.abs(seed.rowStart - candidate.rowStart) < coarseStep * 2 - 0.001 &&
+                    Math.abs(seed.alongStart - candidate.alongStart) < coarseStep * 2 - 0.001
+                );
+                if (overlapsExistingSeed) continue;
+                seeds.push(candidate);
+                if (seeds.length >= maxRefinementSeeds) break;
+            }
 
             // Если coarse-сетка не нашла допустимых мест, сохраняем полный точный
             // проход: узкая область не должна исчезнуть из-за крупного шага.
