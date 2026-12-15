@@ -172,6 +172,12 @@ const stressFixtures = [
             [0, 0], [32, 0], [32, 18], [16.1, 18],
             [16, 18.02], [0, 18]
         ])
+    },
+    {
+        name: 'asymmetric tapered diagonal zone',
+        coordinates: polygonFromMeters([
+            [0, 0], [60, 0], [78, 18], [18, 30]
+        ])
     }
 ];
 
