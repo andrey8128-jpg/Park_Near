@@ -7,7 +7,7 @@
     const AISLE_WIDTH = 5.5;
     const DEFAULT_ANGLED_PARKING_ANGLE_DEGREES = 40;
     const MIN_ANGLED_PARKING_ANGLE_DEGREES = 15;
-    const MAX_ANGLED_PARKING_ANGLE_DEGREES = 89.9;
+    const MAX_ANGLED_PARKING_ANGLE_DEGREES = 90;
 
     function pointInPolygon(point, polygon) {
         let inside = false;
