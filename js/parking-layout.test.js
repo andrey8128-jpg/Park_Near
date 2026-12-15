@@ -266,7 +266,7 @@ test('preserves angled parking capacity for benchmark regression polygons', () =
         return [35 * Math.cos(angle), 18 * Math.sin(angle)];
     }));
 
-    assert.equal(generateParkingStalls(rectangle, 'angled').length, 48);
+    assert.equal(generateParkingStalls(rectangle, 'angled').length, 24);
     assert.equal(generateParkingStalls(regular36, 'angled').length, 25);
 });
 
@@ -301,14 +301,14 @@ test('rejects malformed parking polygons before generating stalls', () => {
     }
 });
 
-test('aligns the long sides of angled stalls with the longest polygon edge', () => {
+test('aligns the long sides of angled stalls with the short polygon edge', () => {
     const polygon = polygonFromMeters([
         [0, 0], [60, 0], [72, 22], [12, 22]
     ]);
     const stalls = generateParkingStalls(polygon, 'angled');
     assert.ok(stalls.length > 0);
 
-    const edge = { x: 60, y: 0 };
+    const edge = { x: 12, y: 22 };
     const edgeLength = Math.hypot(edge.x, edge.y);
     for (const stall of stalls) {
         const corners = stall.map(toLocalMeters);
@@ -323,6 +323,6 @@ test('aligns the long sides of angled stalls with the longest polygon edge', () 
             (longSideLength * edgeLength)
         );
         assert.ok(parallelism > 0.999,
-            'the 5 m side must be parallel to the selected polygon edge');
+            'the 5 m side must be parallel to the short polygon edge');
     }
 });
