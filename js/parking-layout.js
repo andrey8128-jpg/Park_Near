@@ -679,10 +679,11 @@
                 const length = Math.hypot(dx, dy);
                 if (length < alongExtent * 0.12) continue;
 
-                const along = (dx * ux + dy * uy) / length;
-                const across = (dx * nx + dy * ny) / length;
-                // Allow small projection error for exact 45-degree edges.
-                if (Math.abs(across) + 0.01 < Math.abs(along)) continue;
+                // Короткий торец может быть почти параллелен оси ряда:
+                // угол диагональной парковки не обязан быть больше 45°.
+                // Отбираем торцы по длине относительно продольного габарита,
+                // а не по соотношению проекций вдоль/поперёк.
+                if (length > alongExtent * 0.6) continue;
 
                 const midpointAlong = ((a.x + b.x) * 0.5) * ux +
                     ((a.y + b.y) * 0.5) * uy;
