@@ -7,6 +7,8 @@ const https = require('node:https');
 const blockedAddresses = new net.BlockList();
 const globalIpv6Addresses = new net.BlockList();
 globalIpv6Addresses.addSubnet('2000::', 3, 'ipv6');
+const ipv4MappedIpv6Addresses = new net.BlockList();
+ipv4MappedIpv6Addresses.addSubnet('::ffff:0:0', 96, 'ipv6');
 
 [
     ['0.0.0.0', 8],
@@ -30,7 +32,6 @@ globalIpv6Addresses.addSubnet('2000::', 3, 'ipv6');
 [
     ['::', 128],
     ['::1', 128],
-    ['::ffff:0:0', 96],
     ['64:ff9b::', 96],
     ['64:ff9b:1::', 48],
     ['100::', 64],
@@ -54,8 +55,11 @@ function isPublicAddress(address, family) {
         return false;
     }
 
-    if (family === 6 && !globalIpv6Addresses.check(address, 'ipv6')) {
-        return false;
+    if (family === 6) {
+        if (
+            !globalIpv6Addresses.check(address, 'ipv6') ||
+            ipv4MappedIpv6Addresses.check(address, 'ipv6')
+        ) return false;
     }
 
     return !blockedAddresses.check(
