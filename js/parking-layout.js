@@ -561,9 +561,13 @@
                 longestEdgeLength = Math.max(longestEdgeLength, length);
             }
 
-            const edgeTolerance = Math.max(0.05, longestEdgeLength * 0.001);
+            // В вытянутых трапециях противоположные длинные стороны могут
+            // иметь разную длину. Берём все выраженные продольные рёбра,
+            // а не только самое длинное: иначе ось зоны определяется одной
+            // случайной стороной и часть реальных контуров остаётся без мест.
+            const minimumLongEdgeLength = longestEdgeLength * 0.6;
             for (const edge of edges) {
-                if (longestEdgeLength - edge.length > edgeTolerance) continue;
+                if (edge.length < minimumLongEdgeLength) continue;
                 addAxis(edge.dx, edge.dy);
                 addAxis(-edge.dx, -edge.dy);
             }
@@ -698,12 +702,9 @@
 
             const minLength = Math.hypot(minEnd.dx, minEnd.dy);
             const maxLength = Math.hypot(maxEnd.dx, maxEnd.dy);
-            const parallelism = Math.abs(
-                (minEnd.dx * maxEnd.dx + minEnd.dy * maxEnd.dy) /
-                (minLength * maxLength)
-            );
-            if (parallelism < 0.97) return legacyAngle();
-
+            // У скошенной трапеции торцы закономерно не параллельны.
+            // Вместо отказа от автоматического угла усредняем их направления
+            // с учётом длины каждого торца.
             const relativeAngles = [minEnd, maxEnd].map(edge => {
                 let angle = Math.atan2(edge.dy, edge.dx) - Math.atan2(uy, ux);
                 while (angle > Math.PI / 2) angle -= Math.PI;
@@ -737,9 +738,17 @@
             // Автоматический угол имеет знак, заданный короткой стороной.
             // Не пробуем зеркальный вариант: он уже не будет параллелен торцу.
             // Для явно заданного пользователем угла сохраняем прежний перебор.
-            const angleCandidates = layoutType === 'angled'
+            let angleCandidates = layoutType === 'angled'
                 ? (requestedAngleIsValid ? [effectiveAngle, -effectiveAngle] : [effectiveAngle])
                 : [null];
+
+            // Если расчётный угол не дал ни одного места, пробуем несколько
+            // диагональных углов. Это резерв для асимметричных и клиновидных
+            // зон, где по двум торцам нельзя надёжно восстановить один угол.
+            if (layoutType === 'angled' && !requestedAngleIsValid) {
+                const fallbackAngles = [15, 25, 35, 45, 55, 65, 75, 85, 90];
+                angleCandidates = [...new Set([effectiveAngle, ...fallbackAngles])];
+            }
 
             for (const angleDegrees of angleCandidates) {
                 const stalls = generateParkingStallsForAxis(
