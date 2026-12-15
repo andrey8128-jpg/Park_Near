@@ -676,7 +676,8 @@
 
                 const along = (dx * ux + dy * uy) / length;
                 const across = (dx * nx + dy * ny) / length;
-                if (Math.abs(across) < Math.abs(along)) continue;
+                // Allow small projection error for exact 45-degree edges.
+                if (Math.abs(across) + 0.01 < Math.abs(along)) continue;
 
                 const midpointAlong = ((a.x + b.x) * 0.5) * ux +
                     ((a.y + b.y) * 0.5) * uy;
