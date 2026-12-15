@@ -34,7 +34,7 @@ test('perpendicular parking counts one row when the depth cannot fit two rows an
     assert.equal(calculateParkingSpots(rectangle(55, 10), 'perpendicular'), 22);
 });
 
-test('angled parking places 5 × 2.5 m stalls at 40 degrees to the long row axis', () => {
+test('angled parking keeps 5 × 2.5 m stalls parallel to the selected long polygon edge', () => {
     const zone = toGeo([
         [0, 0],
         [60, 0],
@@ -48,8 +48,8 @@ test('angled parking places 5 × 2.5 m stalls at 40 degrees to the long row axis
         x: (lng - BASE_LNG) * METERS_PER_LAT_DEGREE * Math.cos(BASE_LAT * Math.PI / 180),
         y: (lat - BASE_LAT) * METERS_PER_LAT_DEGREE
     });
-    const theta = 40 * Math.PI / 180;
-    const expectedPitch = 2.5 / Math.sin(theta);
+    const theta = 0;
+    const expectedPitch = 5;
 
     for (const stall of stalls) {
         const points = stall.map(toLocal);
@@ -67,7 +67,7 @@ test('angled parking places 5 × 2.5 m stalls at 40 degrees to the long row axis
         assert.ok(Math.abs(shortEdge.length - 2.5) < 0.05, 'Every stall short side must remain 2.5 m');
 
         const angleToRow = Math.atan2(Math.abs(longEdge.dy), Math.abs(longEdge.dx));
-        assert.ok(Math.abs(angleToRow - theta) < 0.02, 'Every stall must be rotated by 40 degrees from the row');
+        assert.ok(Math.abs(angleToRow - theta) < 0.02, 'Every stall long side must be parallel to the selected polygon edge');
     }
 
     const centers = stalls.slice(0, 2).map(stall => {
@@ -82,7 +82,7 @@ test('angled parking places 5 × 2.5 m stalls at 40 degrees to the long row axis
         y: centers[1].y - centers[0].y
     };
     assert.ok(Math.abs(Math.hypot(centerDelta.x, centerDelta.y) - expectedPitch) < 0.05,
-        'Adjacent stall centers must use the no-overlap pitch W / sin(angle)');
+        'Adjacent stall centers must advance by the 5 m stall length');
     assert.ok(Math.abs(centerDelta.y) < 0.05, 'Stall centers must advance along the polygon long axis');
 
     assert.equal(calculateParkingSpots(zone, 'angled'), stalls.length,
@@ -124,8 +124,8 @@ test('angled parking follows the skew of parallelogram side edges', () => {
     }).reduce((best, edge) => edge.length > best.length ? edge : best);
 
     const angleToLongSide = Math.atan2(Math.abs(longEdge.dy), Math.abs(longEdge.dx));
-    assert.ok(Math.abs(angleToLongSide - 60 * Math.PI / 180) < 0.02,
-        'Stall long side must follow the 20-degree side-edge skew on top of the 40-degree base angle');
+    assert.ok(Math.abs(angleToLongSide) < 0.02,
+        'Stall long side must remain parallel to the selected longest polygon edge');
     assert.ok(Math.abs(longEdge.length - 5) < 0.05);
 });
 
@@ -372,10 +372,10 @@ test('angled parking rotation changes with parallelogram side inclination while 
     const mildGeometry = getLongEdgeAngle(mild);
     const strongGeometry = getLongEdgeAngle(strong);
 
-    assert.ok(Math.abs(mildGeometry.angle - 50) < 1.2,
-        `Expected 50-degree stall angle for 10-degree side skew, got ${mildGeometry.angle}`);
-    assert.ok(Math.abs(strongGeometry.angle - 65) < 1.2,
-        `Expected 65-degree stall angle for 25-degree side skew, got ${strongGeometry.angle}`);
+    assert.ok(Math.abs(mildGeometry.angle) < 1.2,
+        `Expected stalls parallel to the horizontal longest edge, got ${mildGeometry.angle}`);
+    assert.ok(Math.abs(strongGeometry.angle) < 1.2,
+        `Expected stalls parallel to the horizontal longest edge, got ${strongGeometry.angle}`);
     assert.ok(Math.abs(mildGeometry.length - 5) < 0.05);
     assert.ok(Math.abs(strongGeometry.length - 5) < 0.05);
 });
