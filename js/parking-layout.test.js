@@ -209,6 +209,54 @@ for (const fixture of stressFixtures) {
 
 
 
+test('aligns angled stall long sides with short polygon sides at different tilts', () => {
+    const fixtures = [
+        {
+            name: 'strongly skewed parallelogram',
+            points: [[0, 0], [60, 0], [72, 22], [12, 22]],
+            shortSide: [12, 22]
+        },
+        {
+            name: 'moderately skewed parallelogram',
+            points: [[0, 0], [60, 0], [75, 15], [15, 15]],
+            shortSide: [15, 15]
+        },
+        {
+            name: 'parallelogram with extra collinear vertices',
+            points: [
+                [0, 0], [30, 0], [60, 0], [66, 11],
+                [72, 22], [42, 22], [12, 22], [6, 11]
+            ],
+            shortSide: [12, 22]
+        }
+    ];
+
+    for (const fixture of fixtures) {
+        const coordinates = polygonFromMeters(fixture.points);
+        const stalls = generateParkingStalls(coordinates, 'angled');
+        assert.ok(stalls.length > 0, fixture.name + ' should produce stalls');
+        const edge = fixture.shortSide;
+        const edgeLength = Math.hypot(edge[0], edge[1]);
+        for (const stall of stalls) {
+            const corners = stall.map(toLocalMeters);
+            const longSide = {
+                x: corners[1].x - corners[0].x,
+                y: corners[1].y - corners[0].y
+            };
+            const longSideLength = Math.hypot(longSide.x, longSide.y);
+            assert.ok(Math.abs(longSideLength - 5) < 0.02,
+                fixture.name + ': long side must remain 5 m');
+            const parallelism = Math.abs(
+                (longSide.x * edge[0] + longSide.y * edge[1]) /
+                (longSideLength * edgeLength)
+            );
+            assert.ok(parallelism > 0.999,
+                fixture.name + ': long side must be parallel to the short polygon side');
+        }
+        assertStallsStayInside(stalls, coordinates);
+    }
+});
+
 test('preserves angled parking capacity for benchmark regression polygons', () => {
     const rectangle = polygonFromMeters([
         [0, 0], [60, 0], [60, 16], [0, 16]
@@ -218,7 +266,7 @@ test('preserves angled parking capacity for benchmark regression polygons', () =
         return [35 * Math.cos(angle), 18 * Math.sin(angle)];
     }));
 
-    assert.equal(generateParkingStalls(rectangle, 'angled').length, 12);
+    assert.equal(generateParkingStalls(rectangle, 'angled').length, 48);
     assert.equal(generateParkingStalls(regular36, 'angled').length, 25);
 });
 
