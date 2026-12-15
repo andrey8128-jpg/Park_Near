@@ -34,7 +34,7 @@ test('perpendicular parking counts one row when the depth cannot fit two rows an
     assert.equal(calculateParkingSpots(rectangle(55, 10), 'perpendicular'), 22);
 });
 
-test('angled parking aligns 5 × 2.5 m stall long sides with the polygon short edge', () => {
+test('angled parking aligns 4.5 × 2.5 m stall long sides with the polygon short edge', () => {
     const zone = toGeo([
         [0, 0],
         [60, 0],
@@ -63,7 +63,7 @@ test('angled parking aligns 5 × 2.5 m stall long sides with the polygon short e
         });
         const longEdge = edges.reduce((best, edge) => edge.length > best.length ? edge : best);
         const shortEdge = edges.reduce((best, edge) => edge.length < best.length ? edge : best);
-        assert.ok(Math.abs(longEdge.length - 5) < 0.05, 'Every stall long side must remain 5 m');
+        assert.ok(Math.abs(longEdge.length - 4.5) < 0.05, 'Every stall long side must remain 4.5 m');
         assert.ok(Math.abs(shortEdge.length - 2.5) < 0.05, 'Every stall short side must remain 2.5 m');
 
         const angleToRow = Math.atan2(Math.abs(longEdge.dy), Math.abs(longEdge.dx));
@@ -126,7 +126,7 @@ test('angled parking long sides follow the inclination of the short polygon side
     const angleToLongSide = Math.atan2(Math.abs(longEdge.dy), Math.abs(longEdge.dx));
     assert.ok(Math.abs(angleToLongSide - 70 * Math.PI / 180) < 0.02,
         'Stall long side must be parallel to the short polygon side');
-    assert.ok(Math.abs(longEdge.length - 5) < 0.05);
+    assert.ok(Math.abs(longEdge.length - 4.5) < 0.05);
 });
 
 test('angled parking supports rotated rectangular zones and reports rendered stall count', () => {
@@ -339,7 +339,7 @@ test('angled parking row stays parallel to the longest polygon edge', () => {
 test('angled stall long-side orientation follows different short-side inclinations while dimensions stay fixed', () => {
     const makeZone = sideAngle => {
         const radians = sideAngle * Math.PI / 180;
-        // Делаем глубину зоны достаточной для места 5 × 2.5 м
+        // Делаем глубину зоны достаточной для места 4,5 × 2,5 м
         // при наклоне короткой стороны 65–80°. Наклон короткой стороны
         // задаётся sideAngle и должен напрямую задавать угол длинной стороны места.
         const sideLength = 6.3;
@@ -376,6 +376,6 @@ test('angled stall long-side orientation follows different short-side inclinatio
         `Expected 80-degree stall orientation from the short side, got ${mildGeometry.angle}`);
     assert.ok(Math.abs(strongGeometry.angle - 65) < 1.2,
         `Expected 65-degree stall orientation from the short side, got ${strongGeometry.angle}`);
-    assert.ok(Math.abs(mildGeometry.length - 5) < 0.05);
-    assert.ok(Math.abs(strongGeometry.length - 5) < 0.05);
+    assert.ok(Math.abs(mildGeometry.length - 4.5) < 0.05);
+    assert.ok(Math.abs(strongGeometry.length - 4.5) < 0.05);
 });

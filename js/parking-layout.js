@@ -4,6 +4,7 @@
     const METERS_PER_DEGREE = 111320;
     const STALL_WIDTH = 2.5;
     const STALL_DEPTH = 5;
+    const ANGLED_STALL_LENGTH = 4.5;
     const AISLE_WIDTH = 5.5;
     const DEFAULT_ANGLED_PARKING_ANGLE_DEGREES = 40;
     const MIN_ANGLED_PARKING_ANGLE_DEGREES = 15;
@@ -280,16 +281,16 @@
                 // выбранного ребра полигона. Соседние места стыкуются торцами:
                 // шаг равен длине места, а поперечная глубина равна его ширине.
                 if (sinAngle < 0.001) {
-                    pitch = STALL_DEPTH;
+                    pitch = ANGLED_STALL_LENGTH;
                     depth = STALL_WIDTH;
-                    angledAlongHalfExtent = STALL_DEPTH / 2;
+                    angledAlongHalfExtent = ANGLED_STALL_LENGTH / 2;
                 } else {
                     // Для ненулевого угла соседние места стыкуются боковыми
                     // сторонами, не пересекаясь.
                     pitch = STALL_WIDTH / sinAngle;
-                    depth = STALL_DEPTH * sinAngle + STALL_WIDTH * cosAngle;
+                    depth = ANGLED_STALL_LENGTH * sinAngle + STALL_WIDTH * cosAngle;
                     angledAlongHalfExtent = (
-                        STALL_DEPTH * cosAngle + STALL_WIDTH * sinAngle
+                        ANGLED_STALL_LENGTH * cosAngle + STALL_WIDTH * sinAngle
                     ) / 2;
                 }
                 aisleDepth = 0;
@@ -327,12 +328,12 @@
                 let corners;
                 if (layoutType === 'angled') {
                     // Продольная ось места отклонена от оси ряда на angleOffset.
-                    // Длина 5 м идёт по вектору (cos θ, sin θ), ширина 2.5 м
+                    // Длина 4,5 м идёт по вектору (cos θ, sin θ), ширина 2,5 м
                     // по перпендикулярному вектору (-sin θ, cos θ).
                     const ca = angledCos, sa = angledSin;
                     const centerAlong = along;
                     const centerAcross = rowStart + depth / 2;
-                    const halfLength = STALL_DEPTH / 2;
+                    const halfLength = ANGLED_STALL_LENGTH / 2;
                     const halfWidth = STALL_WIDTH / 2;
                     const localCorners = [
                         [-halfLength, -halfWidth],
@@ -560,9 +561,13 @@
                 longestEdgeLength = Math.max(longestEdgeLength, length);
             }
 
-            const edgeTolerance = Math.max(0.05, longestEdgeLength * 0.001);
+            // В вытянутых трапециях противоположные длинные стороны могут
+            // иметь разную длину. Берём все выраженные продольные рёбра,
+            // а не только самое длинное: иначе ось зоны определяется одной
+            // случайной стороной и часть реальных контуров остаётся без мест.
+            const minimumLongEdgeLength = longestEdgeLength * 0.6;
             for (const edge of edges) {
-                if (longestEdgeLength - edge.length > edgeTolerance) continue;
+                if (edge.length < minimumLongEdgeLength) continue;
                 addAxis(edge.dx, edge.dy);
                 addAxis(-edge.dx, -edge.dy);
             }
@@ -674,10 +679,11 @@
                 const length = Math.hypot(dx, dy);
                 if (length < alongExtent * 0.12) continue;
 
-                const along = (dx * ux + dy * uy) / length;
-                const across = (dx * nx + dy * ny) / length;
-                // Allow small projection error for exact 45-degree edges.
-                if (Math.abs(across) + 0.01 < Math.abs(along)) continue;
+                // Короткий торец может быть почти параллелен оси ряда:
+                // угол диагональной парковки не обязан быть больше 45°.
+                // Отбираем торцы по длине относительно продольного габарита,
+                // а не по соотношению проекций вдоль/поперёк.
+                if (length > alongExtent * 0.6) continue;
 
                 const midpointAlong = ((a.x + b.x) * 0.5) * ux +
                     ((a.y + b.y) * 0.5) * uy;
@@ -695,14 +701,9 @@
             const maxEnd = longestAtEnd(endEdges.max);
             if (!minEnd || !maxEnd) return legacyAngle();
 
-            const minLength = Math.hypot(minEnd.dx, minEnd.dy);
-            const maxLength = Math.hypot(maxEnd.dx, maxEnd.dy);
-            const parallelism = Math.abs(
-                (minEnd.dx * maxEnd.dx + minEnd.dy * maxEnd.dy) /
-                (minLength * maxLength)
-            );
-            if (parallelism < 0.97) return legacyAngle();
-
+            // У скошенной трапеции торцы закономерно не параллельны.
+            // Вместо отказа от автоматического угла усредняем их направления
+            // с учётом длины каждого торца.
             const relativeAngles = [minEnd, maxEnd].map(edge => {
                 let angle = Math.atan2(edge.dy, edge.dx) - Math.atan2(uy, ux);
                 while (angle > Math.PI / 2) angle -= Math.PI;
@@ -736,19 +737,40 @@
             // Автоматический угол имеет знак, заданный короткой стороной.
             // Не пробуем зеркальный вариант: он уже не будет параллелен торцу.
             // Для явно заданного пользователем угла сохраняем прежний перебор.
-            const angleCandidates = layoutType === 'angled'
+            const primaryAngles = layoutType === 'angled'
                 ? (requestedAngleIsValid ? [effectiveAngle, -effectiveAngle] : [effectiveAngle])
                 : [null];
 
-            for (const angleDegrees of angleCandidates) {
+            let axisBest = [];
+            for (const angleDegrees of primaryAngles) {
                 const stalls = generateParkingStallsForAxis(
                     coordinates,
                     layoutType,
                     axis,
                     angleDegrees === null ? options : { ...options, angleDegrees }
                 );
-                if (stalls.length > best.length) best = stalls;
+                if (stalls.length > axisBest.length) axisBest = stalls;
             }
+
+            // Если расчётный угол не дал ни одного места, пробуем несколько
+            // диагональных углов. Это резерв для асимметричных и клиновидных
+            // зон, где по двум торцам нельзя надёжно восстановить один угол.
+            if (layoutType === 'angled' && !requestedAngleIsValid && axisBest.length === 0) {
+                const fallbackAngles = [15, 25, 35, 45, 55, 65, 75, 85, 90]
+                    .map(angle => angle * (Math.sign(effectiveAngle) || 1));
+                for (const angleDegrees of fallbackAngles) {
+                    if (Math.abs(angleDegrees - effectiveAngle) < 0.001) continue;
+                    const stalls = generateParkingStallsForAxis(
+                        coordinates,
+                        layoutType,
+                        axis,
+                        { ...options, angleDegrees }
+                    );
+                    if (stalls.length > axisBest.length) axisBest = stalls;
+                }
+            }
+
+            if (axisBest.length > best.length) best = axisBest;
         }
         return best;
     }

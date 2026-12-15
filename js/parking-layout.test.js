@@ -135,6 +135,7 @@ for (const fixture of geometryFixtures) {
             );
 
             if (layout !== 'street') {
+                const expectedLongSide = layout === 'angled' ? 4.5 : 5;
                 for (const stall of stalls) {
                     const corners = stall.map(toLocalMeters);
                     const sideLengths = corners.map((point, index) =>
@@ -142,8 +143,8 @@ for (const fixture of geometryFixtures) {
                     ).sort((a, b) => a - b);
                     assert.ok(Math.abs(sideLengths[0] - 2.5) < 0.02);
                     assert.ok(Math.abs(sideLengths[1] - 2.5) < 0.02);
-                    assert.ok(Math.abs(sideLengths[2] - 5) < 0.02);
-                    assert.ok(Math.abs(sideLengths[3] - 5) < 0.02);
+                    assert.ok(Math.abs(sideLengths[2] - expectedLongSide) < 0.02);
+                    assert.ok(Math.abs(sideLengths[3] - expectedLongSide) < 0.02);
                 }
             }
         });
@@ -171,6 +172,12 @@ const stressFixtures = [
             [0, 0], [32, 0], [32, 18], [16.1, 18],
             [16, 18.02], [0, 18]
         ])
+    },
+    {
+        name: 'asymmetric tapered diagonal zone',
+        coordinates: polygonFromMeters([
+            [0, 0], [60, 0], [78, 18], [18, 30]
+        ])
     }
 ];
 
@@ -191,6 +198,7 @@ for (const fixture of stressFixtures) {
                 );
 
                 if (layout !== 'street') {
+                    const expectedLongSide = layout === 'angled' ? 4.5 : 5;
                     for (const stall of stalls) {
                         const corners = stall.map(toLocalMeters);
                         const sideLengths = corners.map((point, index) =>
@@ -198,8 +206,8 @@ for (const fixture of stressFixtures) {
                         ).sort((a, b) => a - b);
                         assert.ok(Math.abs(sideLengths[0] - 2.5) < 0.02);
                         assert.ok(Math.abs(sideLengths[1] - 2.5) < 0.02);
-                        assert.ok(Math.abs(sideLengths[2] - 5) < 0.02);
-                        assert.ok(Math.abs(sideLengths[3] - 5) < 0.02);
+                        assert.ok(Math.abs(sideLengths[2] - expectedLongSide) < 0.02);
+                        assert.ok(Math.abs(sideLengths[3] - expectedLongSide) < 0.02);
                     }
                 }
             });
@@ -244,8 +252,8 @@ test('aligns angled stall long sides with short polygon sides at different tilts
                 y: corners[1].y - corners[0].y
             };
             const longSideLength = Math.hypot(longSide.x, longSide.y);
-            assert.ok(Math.abs(longSideLength - 5) < 0.02,
-                fixture.name + ': long side must remain 5 m');
+            assert.ok(Math.abs(longSideLength - 4.5) < 0.02,
+                fixture.name + ': long side must remain 4.5 m');
             const parallelism = Math.abs(
                 (longSide.x * edge[0] + longSide.y * edge[1]) /
                 (longSideLength * edgeLength)
@@ -268,6 +276,39 @@ test('preserves angled parking capacity for benchmark regression polygons', () =
 
     assert.equal(generateParkingStalls(rectangle, 'angled').length, 24);
     assert.equal(generateParkingStalls(regular36, 'angled').length, 25);
+});
+
+test('angled stalls keep row direction separate from vehicle direction in a rotated zone', () => {
+    const rowAngle = 35 * Math.PI / 180;
+    const vehicleAngle = 56.31 * Math.PI / 180;
+    const row = [60 * Math.cos(rowAngle), 60 * Math.sin(rowAngle)];
+    const short = [14.4 * Math.cos(vehicleAngle), 14.4 * Math.sin(vehicleAngle)];
+    const coordinates = polygonFromMeters([
+        [0, 0],
+        row,
+        [row[0] + short[0], row[1] + short[1]],
+        short
+    ]);
+
+    const stalls = generateParkingStalls(coordinates, 'angled');
+    assert.ok(stalls.length >= 2, 'rotated diagonal zone should produce multiple stalls');
+    assertStallsStayInside(stalls, coordinates);
+
+    const corners = stalls[0].map(toLocalMeters);
+    const longSide = {
+        x: corners[1].x - corners[0].x,
+        y: corners[1].y - corners[0].y
+    };
+    const longSideLength = Math.hypot(longSide.x, longSide.y);
+    const actualVehicleAngle = Math.atan2(longSide.y, longSide.x) * 180 / Math.PI;
+    const normalizedAngle = ((actualVehicleAngle % 180) + 180) % 180;
+
+    assert.ok(Math.abs(longSideLength - 4.5) < 0.02,
+        'vehicle direction must retain the 4.5 m stall length');
+    assert.ok(Math.abs(normalizedAngle - 56.31) < 0.5,
+        'stall long side must follow the short polygon edge, not the road axis');
+    assert.ok(Math.abs(normalizedAngle - 35) > 10,
+        'stall direction must remain distinct from the parking row direction');
 });
 
 test('rejects malformed parking polygons before generating stalls', () => {
@@ -317,12 +358,12 @@ test('aligns the long sides of angled stalls with the short polygon edge', () =>
             y: corners[1].y - corners[0].y
         };
         const longSideLength = Math.hypot(longSide.x, longSide.y);
-        assert.ok(Math.abs(longSideLength - 5) < 0.02);
+        assert.ok(Math.abs(longSideLength - 4.5) < 0.02);
         const parallelism = Math.abs(
             (longSide.x * edge.x + longSide.y * edge.y) /
             (longSideLength * edgeLength)
         );
         assert.ok(parallelism > 0.999,
-            'the 5 m side must be parallel to the short polygon edge');
+            'the 4.5 m side must be parallel to the short polygon edge');
     }
 });
