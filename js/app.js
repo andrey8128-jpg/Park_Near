@@ -103,6 +103,99 @@ syncSystemChromeTheme();
     let userLocationForSearch = null;
     let pendingAddressData = null;
     let newParkingCoords = null;
+
+    // Парковка из push-уведомления или deep link должна пережить
+    // асинхронную авторизацию и инициализацию карты.
+    let pendingPushParkingId = (() => {
+        const value = new URLSearchParams(window.location.search).get('parking');
+        return value && value.length <= 128 ? value.trim() : null;
+    })();
+    let pushParkingOpenPromise = null;
+
+    async function openPendingPushParking() {
+        if (!pendingPushParkingId) return false;
+        if (pushParkingOpenPromise) return pushParkingOpenPromise;
+
+        const parkingId = pendingPushParkingId;
+        pushParkingOpenPromise = (async () => {
+            const deadline = Date.now() + 20000;
+
+            // Сначала ждём карту: без неё focusMap не сможет открыть карточку.
+            while (!map && Date.now() < deadline) {
+                await new Promise(resolve => setTimeout(resolve, 200));
+            }
+            if (!map) {
+                console.warn('Не удалось открыть парковку из уведомления: карта не готова');
+                return false;
+            }
+
+            // Если парковки ещё нет в локальном кэше, загружаем полный snapshot,
+            // чтобы ссылка работала и для парковки из другого города.
+            if (!parkingDataCache[parkingId]) {
+                if (typeof window.loadAllParkings !== 'function') {
+                    console.warn('Не удалось открыть парковку из уведомления: загрузчик не готов');
+                    return false;
+                }
+                try {
+                    await window.loadAllParkings('', true, true);
+                } catch (error) {
+                    console.warn('Не удалось загрузить парковку из уведомления:', error);
+                    return false;
+                }
+            }
+
+            const parking = parkingDataCache[parkingId];
+            if (!parking) {
+                if (typeof showToast === 'function') {
+                    showToast('Эта парковка больше не найдена.');
+                }
+                return false;
+            }
+
+            const lat = Number(parking.lat ?? parking.latitude);
+            const lng = Number(parking.lng ?? parking.longitude);
+            if (
+                !Number.isFinite(lat) ||
+                !Number.isFinite(lng) ||
+                Math.abs(lat) > 90 ||
+                Math.abs(lng) > 180
+            ) {
+                console.warn('У парковки из уведомления некорректные координаты:', parkingId);
+                return false;
+            }
+
+            pendingPushParkingId = null;
+            focusMap(lat, lng, parkingId);
+
+            // Удаляем только параметр парковки, не затрагивая OAuth и прочие параметры.
+            const url = new URL(window.location.href);
+            url.searchParams.delete('parking');
+            window.history.replaceState(
+                window.history.state,
+                document.title,
+                url.pathname + url.search + url.hash
+            );
+            return true;
+        })().finally(() => {
+            pushParkingOpenPromise = null;
+        });
+
+        return pushParkingOpenPromise;
+    }
+
+    if ('serviceWorker' in navigator) {
+        navigator.serviceWorker.addEventListener('message', event => {
+            const message = event.data;
+            if (!message || message.action !== 'focusParking') return;
+            const parkingId = String(message.parkingId || '').trim();
+            if (!parkingId || parkingId.length > 128) return;
+
+            pendingPushParkingId = parkingId;
+            openPendingPushParking().catch(error => {
+                console.error('Ошибка открытия парковки из push-уведомления:', error);
+            });
+        });
+    }
 // ===================== ВОССТАНОВЛЕНИЕ ГОРОДА =====================
 const savedCity = localStorage.getItem('selectedCity');
 const savedMapPrefs = localStorage.getItem('parknear_map_city');
