@@ -149,3 +149,59 @@ for (const fixture of geometryFixtures) {
         });
     }
 }
+
+
+const stressFixtures = [
+    {
+        name: 'U-shaped zone with a narrow passage',
+        coordinates: polygonFromMeters([
+            [0, 0], [34, 0], [34, 28], [24, 28],
+            [24, 9], [10, 9], [10, 28], [0, 28]
+        ])
+    },
+    {
+        name: 'acute tapered zone',
+        coordinates: polygonFromMeters([
+            [0, 0], [38, 0], [22, 18], [14, 18]
+        ])
+    },
+    {
+        name: 'zone with a short nearly-collinear edge',
+        coordinates: polygonFromMeters([
+            [0, 0], [32, 0], [32, 18], [16.1, 18],
+            [16, 18.02], [0, 18]
+        ])
+    }
+];
+
+for (const fixture of stressFixtures) {
+    for (const [winding, coordinates] of [
+        ['forward', fixture.coordinates],
+        ['reversed', [...fixture.coordinates].reverse()]
+    ]) {
+        for (const layout of ['street', 'angled', 'perpendicular']) {
+            test(`keeps ${layout} stalls valid for ${fixture.name} (${winding} winding)`, () => {
+                const stalls = generateParkingStalls(coordinates, layout);
+                assertStallsStayInside(stalls, coordinates);
+                assert.deepEqual(
+                    generateParkingStalls(coordinates, layout),
+                    stalls,
+                    'same geometry must produce deterministic stall coordinates'
+                );
+
+                if (layout !== 'street') {
+                    for (const stall of stalls) {
+                        const corners = stall.map(toLocalMeters);
+                        const sideLengths = corners.map((point, index) =>
+                            distance(point, corners[(index + 1) % 4])
+                        ).sort((a, b) => a - b);
+                        assert.ok(Math.abs(sideLengths[0] - 2.5) < 0.02);
+                        assert.ok(Math.abs(sideLengths[1] - 2.5) < 0.02);
+                        assert.ok(Math.abs(sideLengths[2] - 5) < 0.02);
+                        assert.ok(Math.abs(sideLengths[3] - 5) < 0.02);
+                    }
+                }
+            });
+        }
+    }
+}
