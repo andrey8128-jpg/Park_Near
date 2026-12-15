@@ -200,8 +200,8 @@ for (const fixture of stressFixtures) {
                         ).sort((a, b) => a - b);
                         assert.ok(Math.abs(sideLengths[0] - 2.5) < 0.02);
                         assert.ok(Math.abs(sideLengths[1] - 2.5) < 0.02);
-                        assert.ok(Math.abs(sideLengths[2] - 5) < 0.02);
-                        assert.ok(Math.abs(sideLengths[3] - 5) < 0.02);
+                        assert.ok(Math.abs(sideLengths[2] - expectedLongSide) < 0.02);
+                        assert.ok(Math.abs(sideLengths[3] - expectedLongSide) < 0.02);
                     }
                 }
             });
