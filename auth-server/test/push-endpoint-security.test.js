@@ -54,6 +54,18 @@ test('rejects private, loopback and link-local IPv4 destinations', async () => {
     }
 });
 
+test('accepts a globally routable IPv6 push address', async () => {
+    const resolved = await resolveSafePushEndpoint(
+        'https://push.example.test/send',
+        async () => [{ address: '2606:4700:4700::1111', family: 6 }]
+    );
+
+    assert.ok(resolved);
+    assert.deepEqual(resolved.addresses, [
+        { address: '2606:4700:4700::1111', family: 6 }
+    ]);
+});
+
 test('rejects private and special IPv6 destinations', async () => {
     for (const address of [
         '::1',
