@@ -278,6 +278,39 @@ test('preserves angled parking capacity for benchmark regression polygons', () =
     assert.equal(generateParkingStalls(regular36, 'angled').length, 25);
 });
 
+test('angled stalls keep row direction separate from vehicle direction in a rotated zone', () => {
+    const rowAngle = 35 * Math.PI / 180;
+    const vehicleAngle = 56.31 * Math.PI / 180;
+    const row = [60 * Math.cos(rowAngle), 60 * Math.sin(rowAngle)];
+    const short = [14.4 * Math.cos(vehicleAngle), 14.4 * Math.sin(vehicleAngle)];
+    const coordinates = polygonFromMeters([
+        [0, 0],
+        row,
+        [row[0] + short[0], row[1] + short[1]],
+        short
+    ]);
+
+    const stalls = generateParkingStalls(coordinates, 'angled');
+    assert.ok(stalls.length >= 2, 'rotated diagonal zone should produce multiple stalls');
+    assertStallsStayInside(stalls, coordinates);
+
+    const corners = stalls[0].map(toLocalMeters);
+    const longSide = {
+        x: corners[1].x - corners[0].x,
+        y: corners[1].y - corners[0].y
+    };
+    const longSideLength = Math.hypot(longSide.x, longSide.y);
+    const actualVehicleAngle = Math.atan2(longSide.y, longSide.x) * 180 / Math.PI;
+    const normalizedAngle = ((actualVehicleAngle % 180) + 180) % 180;
+
+    assert.ok(Math.abs(longSideLength - 4.5) < 0.02,
+        'vehicle direction must retain the 4.5 m stall length');
+    assert.ok(Math.abs(normalizedAngle - 56.31) < 0.5,
+        'stall long side must follow the short polygon edge, not the road axis');
+    assert.ok(Math.abs(normalizedAngle - 35) > 10,
+        'stall direction must remain distinct from the parking row direction');
+});
+
 test('rejects malformed parking polygons before generating stalls', () => {
     const valid = polygonFromMeters([
         [0, 0], [30, 0], [30, 18], [0, 18]
