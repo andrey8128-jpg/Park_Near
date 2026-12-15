@@ -602,7 +602,7 @@
             }
 
             edgeLengths.sort((a, b) => a - b);
-            const medianLength = edgeLengths[Math.floor(edgeLengths.length / 2)] || 0;
+            const medianLength = edgeLengths[Math.floor((edgeLengths.length - 1) / 2)] || 0;
             const hasDistinctLongSidePair = parallelLongEdges >= 2 &&
                 axisLength >= medianLength * 1.15;
             return hasDistinctLongSidePair
