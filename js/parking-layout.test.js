@@ -208,6 +208,20 @@ for (const fixture of stressFixtures) {
 }
 
 
+
+test('preserves angled parking capacity for benchmark regression polygons', () => {
+    const rectangle = polygonFromMeters([
+        [0, 0], [60, 0], [60, 16], [0, 16]
+    ]);
+    const regular36 = polygonFromMeters(Array.from({ length: 36 }, (_, index) => {
+        const angle = 2 * Math.PI * index / 36;
+        return [35 * Math.cos(angle), 18 * Math.sin(angle)];
+    }));
+
+    assert.equal(generateParkingStalls(rectangle, 'angled').length, 15);
+    assert.equal(generateParkingStalls(regular36, 'angled').length, 25);
+});
+
 test('rejects malformed parking polygons before generating stalls', () => {
     const valid = polygonFromMeters([
         [0, 0], [30, 0], [30, 18], [0, 18]

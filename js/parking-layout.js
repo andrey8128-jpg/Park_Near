@@ -370,7 +370,7 @@
         const searchBestRow = (initialBest, rowMin, rowMax, alongMin, alongMax) => {
             const coarseStep = 0.5;
             const fineStep = 0.1;
-            const maxRefinementSeeds = 8;
+            const maxRefinementSeeds = 32;
             let best = initialBest;
             const coarseCandidates = [];
 
