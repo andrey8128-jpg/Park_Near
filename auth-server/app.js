@@ -1,15 +1,13 @@
 const express = require('express');
 const cors = require('cors');
 const crypto = require('crypto');
+const dns = require('dns').promises;
+const net = require('net');
 require('dotenv').config({
     path: require('path').resolve(__dirname, '../.env')
 });
 const pool = require('./db');
 const webpush = require('web-push');
-const {
-    resolveSafePushEndpoint,
-    createPinnedHttpsAgent
-} = require('./push-endpoint-security');
 const {
     validateParkingCoordinates,
     validateParkingPutBody,
@@ -645,6 +643,77 @@ if (isWebPushConfigured) {
     console.warn('Web Push не настроен: проверь VAPID-переменные окружения');
 }
 // ============================================
+// SSRF: ПРОВЕРКА PUSH-ENDPOINT
+// ============================================
+const blockedPushAddresses = new net.BlockList();
+
+[
+    ['0.0.0.0', 8],
+    ['10.0.0.0', 8],
+    ['100.64.0.0', 10],
+    ['127.0.0.0', 8],
+    ['169.254.0.0', 16],
+    ['172.16.0.0', 12],
+    ['192.0.0.0', 24],
+    ['192.0.2.0', 24],
+    ['192.168.0.0', 16],
+    ['198.18.0.0', 15],
+    ['198.51.100.0', 24],
+    ['203.0.113.0', 24],
+    ['224.0.0.0', 4],
+    ['240.0.0.0', 4]
+].forEach(([address, prefix]) => {
+    blockedPushAddresses.addSubnet(address, prefix, 'ipv4');
+});
+
+[
+    ['::', 128],
+    ['::1', 128],
+    ['::ffff:0:0', 96],
+    ['fc00::', 7],
+    ['fe80::', 10],
+    ['ff00::', 8],
+    ['2001:db8::', 32]
+].forEach(([address, prefix]) => {
+    blockedPushAddresses.addSubnet(address, prefix, 'ipv6');
+});
+
+async function isSafePushEndpoint(endpoint) {
+    try {
+        const url = new URL(endpoint);
+        if (
+            url.protocol !== 'https:' ||
+            url.port && url.port !== '443' ||
+            url.username ||
+            url.password ||
+            !url.hostname
+        ) return false;
+        const hostname = url.hostname.replace(/^\[|\]$/g, '');
+        if (
+            hostname === 'localhost' ||
+            hostname.endsWith('.localhost') ||
+            hostname.endsWith('.local') ||
+            hostname.endsWith('.internal')
+        ) return false;
+        const addresses = net.isIP(hostname)
+            ? [{ address: hostname, family: net.isIP(hostname) }]
+            : await dns.lookup(hostname, {
+                all: true,
+                verbatim: true
+            });
+        if (!addresses.length) return false;
+        return addresses.every(({ address, family }) =>
+            (family === 4 || family === 6) &&
+            !blockedPushAddresses.check(
+                address,
+                family === 4 ? 'ipv4' : 'ipv6'
+            )
+        );
+    } catch (error) {
+        return false;
+    }
+}
+// ============================================
 // ОТПРАВКА WEB PUSH ПОЛЬЗОВАТЕЛЮ
 // ============================================
 async function sendPushToUser(userId, payload) {
@@ -670,23 +739,15 @@ async function sendPushToUser(userId, payload) {
                 delivery.skipped += 1;
                 continue;
             }
-            const safeEndpoint = await resolveSafePushEndpoint(
-                subscription.endpoint
-            );
-            if (!safeEndpoint) {
+            if (!await isSafePushEndpoint(subscription.endpoint)) {
                 delivery.failed += 1;
                 console.error('Push отклонён: небезопасный endpoint');
                 continue;
             }
-            const agent = createPinnedHttpsAgent(safeEndpoint);
             try {
                 await webpush.sendNotification(
                     subscription,
-                    JSON.stringify(payload),
-                    {
-                        agent,
-                        timeout: 10000
-                    }
+                    JSON.stringify(payload)
                 );
                 delivery.sent += 1;
             } catch (error) {
@@ -704,9 +765,6 @@ async function sendPushToUser(userId, payload) {
                         error.statusCode || error.message
                     );
                 }
-            } finally {
-                // Agent одноразовый: не переиспользуем DNS-привязку для других endpoint.
-                agent.destroy();
             }
         }
     } catch (error) {
