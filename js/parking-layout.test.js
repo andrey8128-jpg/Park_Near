@@ -24,3 +24,128 @@ test('returns no stalls for invalid or too-small zones', () => {
     assert.deepEqual(generatePerpendicularStalls([]), []);
     assert.deepEqual(generatePerpendicularStalls([[0, 0], [0, 0.00001], [0.00001, 0]]), []);
 });
+
+
+const { generateParkingStalls } = require('./parking-layout');
+
+const METERS_PER_DEGREE = 111320;
+
+function polygonFromMeters(points) {
+    return points.map(([x, y]) => [
+        y / METERS_PER_DEGREE,
+        x / METERS_PER_DEGREE
+    ]);
+}
+
+function toLocalMeters(point) {
+    return {
+        x: point[1] * METERS_PER_DEGREE,
+        y: point[0] * METERS_PER_DEGREE
+    };
+}
+
+function pointInPolygon(point, polygon) {
+    let inside = false;
+    for (let i = 0, j = polygon.length - 1; i < polygon.length; j = i++) {
+        const a = polygon[j];
+        const b = polygon[i];
+        const crosses = ((a.y > point.y) !== (b.y > point.y)) &&
+            point.x < (b.x - a.x) * (point.y - a.y) / (b.y - a.y) + a.x;
+        if (crosses) inside = !inside;
+    }
+    return inside;
+}
+
+function orientation(a, b, c) {
+    return (b.x - a.x) * (c.y - a.y) -
+        (b.y - a.y) * (c.x - a.x);
+}
+
+function properlyIntersects(a, b, c, d) {
+    const o1 = orientation(a, b, c);
+    const o2 = orientation(a, b, d);
+    const o3 = orientation(c, d, a);
+    const o4 = orientation(c, d, b);
+    return ((o1 > 0.02 && o2 < -0.02) || (o1 < -0.02 && o2 > 0.02)) &&
+        ((o3 > 0.02 && o4 < -0.02) || (o3 < -0.02 && o4 > 0.02));
+}
+
+function distance(a, b) {
+    return Math.hypot(a.x - b.x, a.y - b.y);
+}
+
+function assertStallsStayInside(stalls, coordinates) {
+    const polygon = coordinates.map(toLocalMeters);
+    for (const stall of stalls) {
+        assert.equal(stall.length, 4);
+        const corners = stall.map(toLocalMeters);
+
+        for (const corner of corners) {
+            assert.ok(pointInPolygon(corner, polygon) ||
+                polygon.some((point, index) => {
+                    const next = polygon[(index + 1) % polygon.length];
+                    const cross = orientation(point, next, corner);
+                    const within =
+                        corner.x >= Math.min(point.x, next.x) - 0.03 &&
+                        corner.x <= Math.max(point.x, next.x) + 0.03 &&
+                        corner.y >= Math.min(point.y, next.y) - 0.03 &&
+                        corner.y <= Math.max(point.y, next.y) + 0.03;
+                    return Math.abs(cross) <= 0.03 && within;
+                }), 'stall corner must remain inside the parking polygon');
+        }
+
+        for (let i = 0; i < 4; i++) {
+            const stallA = corners[i];
+            const stallB = corners[(i + 1) % 4];
+            for (let j = 0; j < polygon.length; j++) {
+                assert.equal(properlyIntersects(
+                    stallA, stallB, polygon[j], polygon[(j + 1) % polygon.length]
+                ), false, 'stall edge must not cross the polygon boundary');
+            }
+        }
+    }
+}
+
+const geometryFixtures = [
+    {
+        name: 'skewed trapezoid',
+        coordinates: polygonFromMeters([
+            [0, 0], [60, 0], [54, 22], [6, 22]
+        ])
+    },
+    {
+        name: 'concave L-shaped zone',
+        coordinates: polygonFromMeters([
+            [0, 0], [42, 0], [42, 12], [24, 12],
+            [24, 30], [0, 30]
+        ])
+    }
+];
+
+for (const fixture of geometryFixtures) {
+    for (const layout of ['street', 'angled', 'perpendicular']) {
+        test(`keeps ${layout} stalls inside the ${fixture.name}`, () => {
+            const stalls = generateParkingStalls(fixture.coordinates, layout);
+            assert.ok(stalls.length > 0, 'fixture should produce at least one valid stall');
+            assertStallsStayInside(stalls, fixture.coordinates);
+            assert.deepEqual(
+                generateParkingStalls(fixture.coordinates, layout),
+                stalls,
+                'same geometry must produce deterministic stall coordinates'
+            );
+
+            if (layout !== 'street') {
+                for (const stall of stalls) {
+                    const corners = stall.map(toLocalMeters);
+                    const sideLengths = corners.map((point, index) =>
+                        distance(point, corners[(index + 1) % 4])
+                    ).sort((a, b) => a - b);
+                    assert.ok(Math.abs(sideLengths[0] - 2.5) < 0.02);
+                    assert.ok(Math.abs(sideLengths[1] - 2.5) < 0.02);
+                    assert.ok(Math.abs(sideLengths[2] - 5) < 0.02);
+                    assert.ok(Math.abs(sideLengths[3] - 5) < 0.02);
+                }
+            }
+        });
+    }
+}
