@@ -33,6 +33,84 @@
             (b.y - a.y) * (c.x - a.x);
     }
 
+    // Reject malformed zone rings before layout search. A repeated closing
+    // coordinate is accepted (GeoJSON-style ring) and removed from the working copy.
+    function normalizeValidPolygonCoordinates(coordinates) {
+        if (!Array.isArray(coordinates) || coordinates.length < 3) return null;
+        const points = coordinates.map(point => {
+            if (!Array.isArray(point) || point.length < 2) return null;
+            const lat = Number(point[0]);
+            const lng = Number(point[1]);
+            if (!Number.isFinite(lat) || !Number.isFinite(lng) ||
+                lat < -90 || lat > 90 || lng < -180 || lng > 180) return null;
+            return [lat, lng];
+        });
+        if (points.some(point => point === null)) return null;
+
+        const originLat = points[0][0];
+        const originLng = points[0][1];
+        const longitudeScale = METERS_PER_DEGREE * Math.cos(originLat * Math.PI / 180);
+        if (Math.abs(longitudeScale) < 0.001) return null;
+        const toLocal = point => ({
+            x: (point[1] - originLng) * longitudeScale,
+            y: (point[0] - originLat) * METERS_PER_DEGREE
+        });
+        let local = points.map(toLocal);
+        const near = (a, b) => Math.hypot(a.x - b.x, a.y - b.y) <= 0.02;
+
+        // A closed ring may repeat its first point as its final coordinate.
+        if (local.length > 3 && near(local[0], local[local.length - 1])) {
+            points.pop();
+            local.pop();
+        }
+        if (local.length < 3) return null;
+
+        for (let i = 0; i < local.length; i++) {
+            if (near(local[i], local[(i + 1) % local.length])) return null;
+        }
+
+        let twiceArea = 0;
+        for (let i = 0; i < local.length; i++) {
+            const a = local[i];
+            const b = local[(i + 1) % local.length];
+            twiceArea += a.x * b.y - b.x * a.y;
+        }
+        if (Math.abs(twiceArea) <= 0.02) return null;
+
+        const cross = (a, b, c) =>
+            (b.x - a.x) * (c.y - a.y) - (b.y - a.y) * (c.x - a.x);
+        const onSegment = (a, b, p) =>
+            Math.abs(cross(a, b, p)) <= 1e-6 &&
+            p.x >= Math.min(a.x, b.x) - 0.02 &&
+            p.x <= Math.max(a.x, b.x) + 0.02 &&
+            p.y >= Math.min(a.y, b.y) - 0.02 &&
+            p.y <= Math.max(a.y, b.y) + 0.02;
+        const intersects = (a, b, c, d) => {
+            const o1 = cross(a, b, c);
+            const o2 = cross(a, b, d);
+            const o3 = cross(c, d, a);
+            const o4 = cross(c, d, b);
+            const opposite = (x, y) =>
+                (x > 1e-6 && y < -1e-6) || (x < -1e-6 && y > 1e-6);
+            return (opposite(o1, o2) && opposite(o3, o4)) ||
+                onSegment(a, b, c) || onSegment(a, b, d) ||
+                onSegment(c, d, a) || onSegment(c, d, b);
+        };
+
+        for (let i = 0; i < local.length; i++) {
+            const iNext = (i + 1) % local.length;
+            for (let j = i + 1; j < local.length; j++) {
+                const jNext = (j + 1) % local.length;
+                // Consecutive edges are expected to share one endpoint.
+                if (i === j || iNext === j || jNext === i) continue;
+                if (intersects(local[i], local[iNext], local[j], local[jNext])) {
+                    return null;
+                }
+            }
+        }
+        return points;
+    }
+
     function segmentsProperlyIntersect(a, b, c, d) {
         const o1 = orientation(a, b, c);
         const o2 = orientation(a, b, d);
@@ -367,6 +445,9 @@
     // Для диагональной схемы проверяем оба направления каждого угла:
     // зеркальный наклон может лучше помещаться в конкретный контур.
     function generateParkingStalls(coordinates, layoutType = 'perpendicular', options = {}) {
+        coordinates = normalizeValidPolygonCoordinates(coordinates);
+        if (!coordinates) return [];
+
         if (!['street', 'angled', 'perpendicular'].includes(layoutType)) {
             return generateParkingStallsForAxis(coordinates, layoutType, null, options);
         }
