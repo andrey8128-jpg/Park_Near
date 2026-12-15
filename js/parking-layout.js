@@ -323,7 +323,7 @@
                 for (let alongStart = firstCenter;
                     alongStart < firstCenter + pitch;
                     alongStart += step) {
-                    const candidate = buildRow(rowStart, alongStart);
+                    const candidate = buildRow(rowStart, alongStart, best.length);
                     if (candidate.length > best.length) best = candidate;
                 }
             }
@@ -350,7 +350,7 @@
                 for (let alongStart = minAlong;
                     alongStart < Math.min(maxAlong, minAlong + pitch) + 0.001;
                     alongStart += step) {
-                    const candidate = buildRow(rowStart, alongStart);
+                    const candidate = buildRow(rowStart, alongStart, best.length);
                     if (candidate.length > best.length) best = candidate;
                 }
             }
