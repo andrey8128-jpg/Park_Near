@@ -81,7 +81,7 @@ function assertStallsStayInside(stalls, coordinates) {
         const corners = stall.map(toLocalMeters);
 
         for (const corner of corners) {
-            assert.equal(pointInPolygon(corner, polygon) ||
+            assert.ok(pointInPolygon(corner, polygon) ||
                 polygon.some((point, index) => {
                     const next = polygon[(index + 1) % polygon.length];
                     const cross = orientation(point, next, corner);
