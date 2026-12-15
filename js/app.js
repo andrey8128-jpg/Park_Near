@@ -125,8 +125,8 @@ syncSystemChromeTheme();
             while ((!appInitializationComplete || !map) && Date.now() < deadline) {
                 await new Promise(resolve => setTimeout(resolve, 200));
             }
-            if (!map) {
-                console.warn('Не удалось открыть парковку из уведомления: карта не готова');
+            if (!appInitializationComplete || !map) {
+                console.warn('Не удалось открыть парковку из уведомления: приложение или карта не готовы');
                 return false;
             }
 
@@ -140,8 +140,9 @@ syncSystemChromeTheme();
                 try {
                     await window.loadAllParkings('', true, true);
                 } catch (error) {
-                    console.warn('Не удалось загрузить парковку из уведомления:', error);
-                    return false;
+                    console.warn('Не удалось полностью сохранить кэш парковок:', error);
+                    // Загрузка могла завершиться, а ошибка возникнуть только при записи кэша.
+                    if (!parkingDataCache[parkingId]) return false;
                 }
             }
 
