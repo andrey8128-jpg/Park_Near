@@ -183,6 +183,8 @@ syncSystemChromeTheme();
         return pushParkingOpenPromise;
     }
 
+    window.handlePendingPushParking = openPendingPushParking;
+
     if ('serviceWorker' in navigator) {
         navigator.serviceWorker.addEventListener('message', event => {
             const message = event.data;
