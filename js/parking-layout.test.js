@@ -224,7 +224,7 @@ test('rejects malformed parking polygons before generating stalls', () => {
     const outOfRange = [[91, 0], [91, 0.001], [91.001, 0]];
 
     for (const layout of ['street', 'angled', 'perpendicular']) {
-        assert.ok(generateParkingStalls(bowTie, layout).length === 0,
+        assert.deepEqual(generateParkingStalls(bowTie, layout), [],
             'self-intersecting ring must be rejected');
         assert.deepEqual(generateParkingStalls(zeroArea, layout), []);
         assert.deepEqual(generateParkingStalls(repeatedAdjacent, layout), []);
