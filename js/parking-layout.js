@@ -613,7 +613,15 @@
 
             edgeLengths.sort((a, b) => a - b);
             const medianLength = edgeLengths[Math.floor((edgeLengths.length - 1) / 2)] || 0;
-            if (parallelLongEdges >= 2 && axisLength >= medianLength * 1.15) return 0;
+            const maxEdgeLength = edgeLengths[edgeLengths.length - 1] || 0;
+            // Пара длинных рёбер должна быть не только параллельной,
+            // но и заметно выделяться на фоне остальных рёбер контура.
+            // Это исключает ложное распознавание округлых/многогранных зон,
+            // где много рёбер похожей длины и нет единственной продольной оси.
+            const hasDistinctLongSidePair = parallelLongEdges >= 2 &&
+                axisLength >= maxEdgeLength * 0.9 &&
+                maxEdgeLength >= medianLength * 1.15;
+            if (hasDistinctLongSidePair) return 0;
 
             // Для сложных контуров без доминирующей пары сторон сохраняем
             // прежний расчёт угла: это защищает проверенную вместимость.
