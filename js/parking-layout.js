@@ -364,23 +364,79 @@
             return result;
         };
 
+        // Двухэтапный поиск: сначала редкая сетка, затем точное уточнение
+        // вокруг лучшего кандидата. Если грубая сетка не нашла ни одного места,
+        // выполняем полный точный поиск, чтобы не потерять узкие допустимые зоны.
+        const searchBestRow = (initialBest, rowMin, rowMax, alongMin, alongMax) => {
+            const coarseStep = 0.5;
+            const fineStep = 0.1;
+            const maxRefinementSeeds = 32;
+            let best = initialBest;
+            const coarseCandidates = [];
+
+            // Проверяем все coarse-позиции без раннего отсечения, чтобы
+            // корректно ранжировать независимые области допустимой геометрии.
+            for (let rowStart = rowMin; rowStart <= rowMax + 0.001; rowStart += coarseStep) {
+                for (let alongStart = alongMin; alongStart <= alongMax + 0.001; alongStart += coarseStep) {
+                    const candidate = buildRow(rowStart, alongStart);
+                    if (candidate.length > best.length) best = candidate;
+                    if (candidate.length) {
+                        coarseCandidates.push({ rowStart, alongStart, count: candidate.length });
+                    }
+                }
+            }
+
+            // Уточняем несколько лучших стартовых позиций, а не только одну:
+            // грубая сетка может попасть в локальный, но не глобальный максимум.
+            coarseCandidates.sort((a, b) => b.count - a.count);
+            const seeds = [];
+            for (const candidate of coarseCandidates) {
+                // Не тратим уточнение на соседние точки одной и той же области.
+                // Разносим seed минимум на ширину окна уточнения по обеим осям.
+                const overlapsExistingSeed = seeds.some(seed =>
+                    Math.abs(seed.rowStart - candidate.rowStart) < coarseStep * 2 - 0.001 &&
+                    Math.abs(seed.alongStart - candidate.alongStart) < coarseStep * 2 - 0.001
+                );
+                if (overlapsExistingSeed) continue;
+                seeds.push(candidate);
+                if (seeds.length >= maxRefinementSeeds) break;
+            }
+
+            // Если coarse-сетка не нашла допустимых мест, сохраняем полный точный
+            // проход: узкая область не должна исчезнуть из-за крупного шага.
+            if (!seeds.length) {
+                for (let rowStart = rowMin; rowStart <= rowMax + 0.001; rowStart += fineStep) {
+                    for (let alongStart = alongMin; alongStart <= alongMax + 0.001; alongStart += fineStep) {
+                        const candidate = buildRow(rowStart, alongStart, best.length);
+                        if (candidate.length > best.length) best = candidate;
+                    }
+                }
+                return best;
+            }
+
+            for (const seed of seeds) {
+                const refineRowMin = Math.max(rowMin, seed.rowStart - coarseStep);
+                const refineRowMax = Math.min(rowMax, seed.rowStart + coarseStep);
+                const refineAlongMin = Math.max(alongMin, seed.alongStart - coarseStep);
+                const refineAlongMax = Math.min(alongMax, seed.alongStart + coarseStep);
+                for (let rowStart = refineRowMin; rowStart <= refineRowMax + 0.001; rowStart += fineStep) {
+                    for (let alongStart = refineAlongMin; alongStart <= refineAlongMax + 0.001; alongStart += fineStep) {
+                        const candidate = buildRow(rowStart, alongStart, best.length);
+                        if (candidate.length > best.length) best = candidate;
+                    }
+                }
+            }
+            return best;
+        };
+
         // Для параллельной парковки ищем положение единственного ряда
         // и фазу продольной сетки. Старт строго от minAcross/minAlong теряет
         // места на наклонных и трапециевидных контурах, хотя с небольшим
         // сдвигом оба прямоугольника целиком помещаются внутри зоны.
         if (layoutType === 'street') {
-            let best = [];
-            const step = 0.1;
             const maxRowStart = maxAcross - depth;
-            for (let rowStart = minAcross; rowStart <= maxRowStart + 0.001; rowStart += step) {
-                for (let alongStart = minAlong;
-                    alongStart < Math.min(maxAlong, minAlong + pitch) + 0.001;
-                    alongStart += step) {
-                    const candidate = buildRow(rowStart, alongStart, best.length);
-                    if (candidate.length > best.length) best = candidate;
-                }
-            }
-            return best;
+            const maxAlongStart = Math.min(maxAlong, minAlong + pitch);
+            return searchBestRow([], minAcross, maxRowStart, minAlong, maxAlongStart);
         }
 
         // Для диагональной схемы фиксированное начало ряда часто теряет все
@@ -388,24 +444,9 @@
         // границы. Перебираем небольшие сдвиги ряда и продольной сетки, оставляя
         // строгую проверку попадания каждого места внутрь исходного полигона.
         if (layoutType === 'angled') {
-            let best = [];
-            // Для диагональной парковки более мелкий шаг нужен не для
-            // уменьшения автомобиля, а для поиска фазы сетки внутри контура.
-            // Это особенно важно у длинных наклонных трапеций.
-            const step = 0.1;
             const maxRowStart = maxAcross - depth;
             const firstCenter = minAlong - angledAlongHalfExtent;
-            for (let rowStart = minAcross; rowStart <= maxRowStart + 0.001; rowStart += step) {
-                // Перебираем фазу сетки на одном шаге ряда, а центры мест
-                // затем автоматически продолжаются с pitch до конца зоны.
-                for (let alongStart = firstCenter;
-                    alongStart < firstCenter + pitch;
-                    alongStart += step) {
-                    const candidate = buildRow(rowStart, alongStart, best.length);
-                    if (candidate.length > best.length) best = candidate;
-                }
-            }
-            return best;
+            return searchBestRow([], minAcross, maxRowStart, firstCenter, firstCenter + pitch);
         }
 
         const stalls = [];
@@ -419,20 +460,9 @@
         // за полигон. Сравниваем с исходной раскладкой, чтобы не потерять
         // уже найденные два ряда.
         if (layoutType === 'perpendicular') {
-            let best = stalls;
-            const step = 0.1;
             const maxRowStart = maxAcross - depth;
-            for (let rowStart = minAcross;
-                rowStart <= maxRowStart + 0.001;
-                rowStart += step) {
-                for (let alongStart = minAlong;
-                    alongStart < Math.min(maxAlong, minAlong + pitch) + 0.001;
-                    alongStart += step) {
-                    const candidate = buildRow(rowStart, alongStart, best.length);
-                    if (candidate.length > best.length) best = candidate;
-                }
-            }
-            return best;
+            const maxAlongStart = Math.min(maxAlong, minAlong + pitch);
+            return searchBestRow(stalls, minAcross, maxRowStart, minAlong, maxAlongStart);
         }
 
         return stalls;
