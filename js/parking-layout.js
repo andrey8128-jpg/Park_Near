@@ -618,19 +618,17 @@
             // но и заметно выделяться на фоне остальных рёбер контура.
             // Это исключает ложное распознавание округлых/многогранных зон,
             // где много рёбер похожей длины и нет единственной продольной оси.
-            const hasDistinctLongSidePair = parallelLongEdges >= 2 &&
+            const hasDistinctLongSidePair = local.length === 4 &&
+                parallelLongEdges >= 2 &&
                 axisLength >= maxEdgeLength * 0.9 &&
                 maxEdgeLength >= medianLength * 1.15;
             if (hasDistinctLongSidePair) return 0;
 
-            // Для сложных контуров без доминирующей пары сторон сохраняем
-            // прежний расчёт угла: это защищает проверенную вместимость.
-            if (!sideEdges.length) return configuredAngle;
-            const skewRadians = sideEdges.reduce((sum, angle) => sum + Math.abs(angle), 0) /
-                sideEdges.length;
-            return Math.max(MIN_ANGLED_PARKING_ANGLE_DEGREES,
-                Math.min(MAX_ANGLED_PARKING_ANGLE_DEGREES,
-                    configuredAngle + skewRadians * 180 / Math.PI));
+            // Автоматическое выравнивание включаем только для простого
+            // четырёхугольника с доказуемой продольной осью. Для сложных
+            // многоугольников сохраняем проверенный базовый угол 40°:
+            // выбор произвольного ребра там разрушает вместимость.
+            return configuredAngle;
         };
 
         for (const axis of candidates) {
