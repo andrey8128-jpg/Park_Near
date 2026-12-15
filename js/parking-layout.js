@@ -7,7 +7,7 @@
     const AISLE_WIDTH = 5.5;
     const DEFAULT_ANGLED_PARKING_ANGLE_DEGREES = 40;
     const MIN_ANGLED_PARKING_ANGLE_DEGREES = 15;
-    const MAX_ANGLED_PARKING_ANGLE_DEGREES = 75;
+    const MAX_ANGLED_PARKING_ANGLE_DEGREES = 90;
 
     function pointInPolygon(point, polygon) {
         let inside = false;
@@ -515,12 +515,43 @@
             candidates.push({ dx, dy });
         };
 
+        // Для диагональной парковки ось ряда идёт вдоль длинной стороны зоны.
+        // Удаляем промежуточные точки на прямых участках, чтобы разбивка контура
+        // на дополнительные вершины не меняла выбор ориентации.
+        const orientationRing = (() => {
+            const ring = local.slice();
+            let changed = true;
+            while (changed && ring.length > 3) {
+                changed = false;
+                for (let i = 0; i < ring.length; i++) {
+                    const previous = ring[(i - 1 + ring.length) % ring.length];
+                    const current = ring[i];
+                    const next = ring[(i + 1) % ring.length];
+                    const ax = current.x - previous.x;
+                    const ay = current.y - previous.y;
+                    const bx = next.x - current.x;
+                    const by = next.y - current.y;
+                    const aLength = Math.hypot(ax, ay);
+                    const bLength = Math.hypot(bx, by);
+                    if (aLength <= 0.001 || bLength <= 0.001) continue;
+                    const cross = Math.abs(ax * by - ay * bx);
+                    const dot = ax * bx + ay * by;
+                    if (dot > 0 && cross <= aLength * bLength * 0.01) {
+                        ring.splice(i, 1);
+                        changed = true;
+                        break;
+                    }
+                }
+            }
+            return ring;
+        })();
+
         if (layoutType === 'angled') {
             let longestEdgeLength = 0;
             const edges = [];
-            for (let i = 0; i < local.length; i++) {
-                const a = local[i];
-                const b = local[(i + 1) % local.length];
+            for (let i = 0; i < orientationRing.length; i++) {
+                const a = orientationRing[i];
+                const b = orientationRing[(i + 1) % orientationRing.length];
                 const dx = b.x - a.x;
                 const dy = b.y - a.y;
                 const length = Math.hypot(dx, dy);
@@ -529,8 +560,6 @@
                 longestEdgeLength = Math.max(longestEdgeLength, length);
             }
 
-            // Берём все стороны, практически равные максимальной по длине.
-            // Это сохраняет оба направления у прямоугольников и симметричных зон.
             const edgeTolerance = Math.max(0.05, longestEdgeLength * 0.001);
             for (const edge of edges) {
                 if (longestEdgeLength - edge.length > edgeTolerance) continue;
@@ -579,70 +608,119 @@
             Math.abs(requestedAngle) <= MAX_ANGLED_PARKING_ANGLE_DEGREES
             ? requestedAngle
             : DEFAULT_ANGLED_PARKING_ANGLE_DEGREES;
-        // Выравниваем длинную сторону места по ребру только тогда, когда
-        // контур действительно задаёт продольную ось: у выбранного направления
-        // есть параллельная противоположная сторона, а обе заметно длиннее
-        // типичного ребра. У окружностей/многоугольников без выраженной пары
-        // сторон сохраняем стандартный угол 40°, иначе произвольное ребро
-        // резко ухудшает вместимость и не имеет геометрического приоритета.
+        // Длинная сторона парковочного места должна повторять короткую
+        // сторону вытянутой зоны. Поэтому угол измеряется от оси ряда
+        // (длинной стороны полигона) к короткой стороне на его торцах.
+        // Для контуров с дополнительными коллинеарными вершинами используем
+        // orientationRing, где прямые участки уже объединены.
         const inferAngledParkingAngle = axis => {
             const axisLength = Math.hypot(axis.dx, axis.dy);
             if (axisLength <= 0.001) return configuredAngle;
+
             const ux = axis.dx / axisLength;
             const uy = axis.dy / axisLength;
             const nx = -uy;
             const ny = ux;
-            const sideEdges = [];
-            const edgeLengths = [];
-            let parallelLongEdges = 0;
+            const legacyAngle = () => {
+                const sideEdges = [];
+                for (let i = 0; i < orientationRing.length; i++) {
+                    const a = orientationRing[i];
+                    const b = orientationRing[(i + 1) % orientationRing.length];
+                    const dx = b.x - a.x;
+                    const dy = b.y - a.y;
+                    const length = Math.hypot(dx, dy);
+                    if (length <= 0.001) continue;
+                    let along = (dx * ux + dy * uy) / length;
+                    let across = (dx * nx + dy * ny) / length;
+                    if (across < 0) {
+                        along = -along;
+                        across = -across;
+                    }
+                    if (across > Math.abs(along)) {
+                        sideEdges.push(Math.atan2(along, across));
+                    }
+                }
+                if (!sideEdges.length) return configuredAngle;
+                const skewRadians = sideEdges.reduce(
+                    (sum, angle) => sum + Math.abs(angle), 0
+                ) / sideEdges.length;
+                return Math.max(
+                    MIN_ANGLED_PARKING_ANGLE_DEGREES,
+                    Math.min(MAX_ANGLED_PARKING_ANGLE_DEGREES,
+                        configuredAngle + skewRadians * 180 / Math.PI)
+                );
+            };
+            const projected = orientationRing.map(point => ({
+                along: point.x * ux + point.y * uy,
+                across: point.x * nx + point.y * ny
+            }));
+            const minAlong = Math.min(...projected.map(point => point.along));
+            const maxAlong = Math.max(...projected.map(point => point.along));
+            const minAcross = Math.min(...projected.map(point => point.across));
+            const maxAcross = Math.max(...projected.map(point => point.across));
+            const alongExtent = maxAlong - minAlong;
+            const acrossExtent = maxAcross - minAcross;
 
-            for (let i = 0; i < local.length; i++) {
-                const a = local[i];
-                const b = local[(i + 1) % local.length];
-                let dx = b.x - a.x;
-                let dy = b.y - a.y;
+            // На круглых/почти квадратных контурах нет однозначных коротких
+            // торцов. Для них сохраняем прежний проверенный режим 40°.
+            if (alongExtent < acrossExtent * 2.1) return legacyAngle();
+
+            const endEdges = { min: [], max: [] };
+            for (let i = 0; i < orientationRing.length; i++) {
+                const a = orientationRing[i];
+                const b = orientationRing[(i + 1) % orientationRing.length];
+                const dx = b.x - a.x;
+                const dy = b.y - a.y;
                 const length = Math.hypot(dx, dy);
-                if (length <= 0.001) continue;
-                edgeLengths.push(length);
+                if (length < alongExtent * 0.12) continue;
 
-                const alignment = Math.abs((dx * ux + dy * uy) / length);
-                if (alignment >= 0.995 && length >= axisLength * 0.9) {
-                    parallelLongEdges++;
-                }
+                const along = (dx * ux + dy * uy) / length;
+                const across = (dx * nx + dy * ny) / length;
+                // Allow small projection error for exact 45-degree edges.
+                if (Math.abs(across) + 0.01 < Math.abs(along)) continue;
 
-                let along = (dx * ux + dy * uy) / length;
-                let across = (dx * nx + dy * ny) / length;
-                if (across < 0) {
-                    along = -along;
-                    across = -across;
+                const midpointAlong = ((a.x + b.x) * 0.5) * ux +
+                    ((a.y + b.y) * 0.5) * uy;
+                const edge = { dx, dy, length };
+                if (midpointAlong <= minAlong + alongExtent * 0.2) {
+                    endEdges.min.push(edge);
                 }
-                if (across > Math.abs(along)) {
-                    sideEdges.push(Math.atan2(along, across));
+                if (midpointAlong >= maxAlong - alongExtent * 0.2) {
+                    endEdges.max.push(edge);
                 }
             }
 
-            edgeLengths.sort((a, b) => a - b);
-            const medianLength = edgeLengths[Math.floor((edgeLengths.length - 1) / 2)] || 0;
-            const maxEdgeLength = edgeLengths[edgeLengths.length - 1] || 0;
-            const hasDistinctLongSidePair = local.length === 4 &&
-                parallelLongEdges >= 2 &&
-                axisLength >= maxEdgeLength * 0.9 &&
-                maxEdgeLength >= medianLength * 1.15;
-            if (hasDistinctLongSidePair) return 0;
+            const longestAtEnd = edges => edges.sort((a, b) => b.length - a.length)[0];
+            const minEnd = longestAtEnd(endEdges.min);
+            const maxEnd = longestAtEnd(endEdges.max);
+            if (!minEnd || !maxEnd) return legacyAngle();
 
-            // Важно: для сложных контуров оставляем ИСХОДНУЮ формулу,
-            // которая обеспечивала 25 мест на 36-вершинном benchmark polygon.
-            // Меняем только однозначный случай параллелограмма.
-            if (!sideEdges.length) return configuredAngle;
-            const skewRadians = sideEdges.reduce(
-                (sum, angle) => sum + Math.abs(angle),
-                0
-            ) / sideEdges.length;
-            const inferred = configuredAngle + skewRadians * 180 / Math.PI;
-            return Math.max(
-                MIN_ANGLED_PARKING_ANGLE_DEGREES,
-                Math.min(MAX_ANGLED_PARKING_ANGLE_DEGREES, inferred)
+            const minLength = Math.hypot(minEnd.dx, minEnd.dy);
+            const maxLength = Math.hypot(maxEnd.dx, maxEnd.dy);
+            const parallelism = Math.abs(
+                (minEnd.dx * maxEnd.dx + minEnd.dy * maxEnd.dy) /
+                (minLength * maxLength)
             );
+            if (parallelism < 0.97) return legacyAngle();
+
+            const relativeAngles = [minEnd, maxEnd].map(edge => {
+                let angle = Math.atan2(edge.dy, edge.dx) - Math.atan2(uy, ux);
+                while (angle > Math.PI / 2) angle -= Math.PI;
+                while (angle < -Math.PI / 2) angle += Math.PI;
+                return { angle, weight: edge.length };
+            });
+            const doubledX = relativeAngles.reduce(
+                (sum, item) => sum + item.weight * Math.cos(2 * item.angle), 0
+            );
+            const doubledY = relativeAngles.reduce(
+                (sum, item) => sum + item.weight * Math.sin(2 * item.angle), 0
+            );
+            const angle = 0.5 * Math.atan2(doubledY, doubledX);
+            const degrees = Math.abs(angle * 180 / Math.PI);
+            return degrees >= MIN_ANGLED_PARKING_ANGLE_DEGREES &&
+                degrees <= MAX_ANGLED_PARKING_ANGLE_DEGREES
+                ? angle * 180 / Math.PI
+                : configuredAngle;
         };
 
         for (const axis of candidates) {
@@ -655,8 +733,11 @@
             const effectiveAngle = requestedAngleIsValid
                 ? requestedAngle
                 : layoutType === 'angled' ? inferAngledParkingAngle(axis) : null;
+            // Автоматический угол имеет знак, заданный короткой стороной.
+            // Не пробуем зеркальный вариант: он уже не будет параллелен торцу.
+            // Для явно заданного пользователем угла сохраняем прежний перебор.
             const angleCandidates = layoutType === 'angled'
-                ? [effectiveAngle, -effectiveAngle]
+                ? (requestedAngleIsValid ? [effectiveAngle, -effectiveAngle] : [effectiveAngle])
                 : [null];
 
             for (const angleDegrees of angleCandidates) {
