@@ -71,7 +71,7 @@ async function resolveSafePushEndpoint(endpoint, options = {}) {
         throw new Error('Unsafe push endpoint URL');
     }
 
-    const hostname = url.hostname.replace(/^\\[|\\]$/g, '').toLowerCase().replace(/\\.$/, '');
+    const hostname = url.hostname.replace(/^\[|\]$/g, '').toLowerCase().replace(/\.$/, '');
     if (
         hostname === 'localhost' ||
         hostname.endsWith('.localhost') ||
