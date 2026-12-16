@@ -3580,6 +3580,23 @@ if (
     });
 }
 await client.query('BEGIN');
+        // Сериализуем удаление с началом и завершением парковки этого пользователя.
+        await client.query(
+            'SELECT pg_advisory_xact_lock(hashtext($1))',
+            [userId]
+        );
+        // Повторно проверяем пользователя после ожидания блокировки.
+        const existingUser = await client.query(
+            'SELECT id FROM users WHERE id = $1 FOR UPDATE',
+            [userId]
+        );
+        if (existingUser.rowCount === 0) {
+            await client.query('ROLLBACK');
+            return res.status(404).json({
+                success: false,
+                error: 'Аккаунт не найден'
+            });
+        }
         const activeSession = await client.query(
             `SELECT id
              FROM parking_sessions
@@ -3930,6 +3947,19 @@ app.post(
             'SELECT pg_advisory_xact_lock(hashtext($1))',
             [userId]
         );
+        // Авторизация могла пройти до удаления аккаунта, пока запрос ждал lock.
+        // Проверяем пользователя уже внутри транзакции и удерживаем row lock до commit.
+        const userProfileResult = await client.query(
+            'SELECT data FROM users WHERE id = $1 FOR SHARE',
+            [userId]
+        );
+        if (userProfileResult.rowCount === 0) {
+            await client.query('ROLLBACK');
+            return res.status(401).json({
+                success: false,
+                error: 'Сессия пользователя недействительна. Войдите снова.'
+            });
+        }
         const existing = await client.query(
             `SELECT id
              FROM parking_sessions
@@ -4013,11 +4043,6 @@ const username =
     req.authUser.firstName ||
     'Пользователь';
     // Получаем автомобиль пользователя из PostgreSQL
-const userProfileResult = await client.query(
-    'SELECT data FROM users WHERE id = $1',
-    [userId]
-);
-
 const userCar = userProfileResult.rows[0]?.data?.car || {};
 
 const carSnapshot = {
