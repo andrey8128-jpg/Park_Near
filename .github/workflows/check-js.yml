@@ -92,7 +92,14 @@ jobs:
           cache-dependency-path: e2e/package.json
 
       - name: Install E2E dependencies
-        run: npm install --prefix e2e --no-audit --no-fund
+        run: npm ci --prefix e2e --no-audit --no-fund
+
+      - name: Upload generated dependency lockfiles
+        uses: actions/upload-artifact@v4
+        with:
+          name: parknear-generated-lockfiles
+          path: e2e/package-lock.json
+          if-no-files-found: error
 
       - name: Run Android Chromium and iOS WebKit smoke tests
         run: npm --prefix e2e test
