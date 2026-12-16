@@ -52,13 +52,6 @@ jobs:
       - name: Install backend dependencies
         run: npm install --prefix auth-server --no-audit --no-fund
 
-      - name: Upload generated backend lockfile
-        uses: actions/upload-artifact@v4
-        with:
-          name: parknear-backend-lockfile
-          path: auth-server/package-lock.json
-          if-no-files-found: error
-
       - name: Run backend validation tests
         run: npm --prefix auth-server test
 
@@ -105,9 +98,7 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: parknear-generated-lockfiles
-          path: |
-            auth-server/package-lock.json
-            e2e/package-lock.json
+          path: e2e/package-lock.json
           if-no-files-found: error
 
       - name: Run Android Chromium and iOS WebKit smoke tests
