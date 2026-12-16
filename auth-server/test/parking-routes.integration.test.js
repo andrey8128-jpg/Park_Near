@@ -1761,6 +1761,18 @@ test('account deletion refuses while a parking session is active', async () => {
         [user.id]
     );
     assert.equal(activeSession.rowCount, 1);
+
+    const finishResponse = await request(
+        `/api/parking-sessions/active/${parking.id}`,
+        { token: user.token, method: 'DELETE' }
+    );
+    assert.equal(finishResponse.status, 200);
+
+    const cleanupResponse = await request('/api/users/me/account', {
+        token: user.token,
+        method: 'DELETE'
+    });
+    assert.equal(cleanupResponse.status, 200);
 });
 
 test('account deletion removes the account and its parking data when no session is active', async () => {
