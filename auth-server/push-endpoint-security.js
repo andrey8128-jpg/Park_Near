@@ -111,7 +111,7 @@ function createPinnedHttpsAgent(endpoint) {
                 callback = options;
                 options = {};
             }
-            if (requestedHostname.toLowerCase().replace(/\\.$/, '') !== hostname) {
+            if (requestedHostname.toLowerCase().replace(/\.$/, '') !== hostname) {
                 callback(new Error('Unexpected hostname in push request'));
                 return;
             }
