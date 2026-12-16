@@ -1199,6 +1199,97 @@ test('concurrent session starts for one user create only one active session', as
 });
 
 
+test('occupancy updates are rate-limited per user and parking', async () => {
+    const user = await createUser();
+    const parking = await createParking(user.id, { totalSpots: 20 });
+    const path = '/api/parkings/' + parking.id + '/occupancy';
+
+    for (let index = 0; index < 5; index++) {
+        const response = await request(path, {
+            token: user.token,
+            method: 'PATCH',
+            headers: { 'Idempotency-Key': 'occupancy-limit-' + crypto.randomUUID() },
+            body: { delta: 1 }
+        });
+        assert.equal(response.status, 200);
+    }
+
+    const blocked = await request(path, {
+        token: user.token,
+        method: 'PATCH',
+        headers: { 'Idempotency-Key': 'occupancy-limit-' + crypto.randomUUID() },
+        body: { delta: 1 }
+    });
+    assert.equal(blocked.status, 429);
+    assert.ok(Number(blocked.headers.get('retry-after')) > 0);
+
+    const stored = await pool.query(
+        'SELECT data FROM parkings WHERE id = $1',
+        [parking.id]
+    );
+    assert.equal(stored.rows[0].data.manualOccupiedSpots, 5);
+});
+
+test('occupancy rate limit is isolated by parking and user', async () => {
+    const firstUser = await createUser();
+    const secondUser = await createUser();
+    const firstParking = await createParking(firstUser.id, { totalSpots: 20 });
+    const secondParking = await createParking(firstUser.id, { totalSpots: 20 });
+
+    for (let index = 0; index < 5; index++) {
+        const response = await request('/api/parkings/' + firstParking.id + '/occupancy', {
+            token: firstUser.token,
+            method: 'PATCH',
+            headers: { 'Idempotency-Key': 'occupancy-isolation-' + crypto.randomUUID() },
+            body: { delta: 1 }
+        });
+        assert.equal(response.status, 200);
+    }
+
+    const anotherParking = await request('/api/parkings/' + secondParking.id + '/occupancy', {
+        token: firstUser.token,
+        method: 'PATCH',
+        headers: { 'Idempotency-Key': 'occupancy-isolation-' + crypto.randomUUID() },
+        body: { delta: 1 }
+    });
+    assert.equal(anotherParking.status, 200);
+
+    const anotherUser = await request('/api/parkings/' + firstParking.id + '/occupancy', {
+        token: secondUser.token,
+        method: 'PATCH',
+        headers: { 'Idempotency-Key': 'occupancy-isolation-' + crypto.randomUUID() },
+        body: { delta: 1 }
+    });
+    assert.equal(anotherUser.status, 200);
+});
+
+test('parking view counter is rate-limited per authenticated user', async () => {
+    const author = await createUser();
+    const viewer = await createUser();
+    const parking = await createParking(author.id);
+    const path = '/api/parkings/' + parking.id + '/view';
+
+    for (let index = 0; index < 60; index++) {
+        const response = await request(path, {
+            token: viewer.token,
+            method: 'POST'
+        });
+        assert.equal(response.status, 200);
+    }
+
+    const blocked = await request(path, {
+        token: viewer.token,
+        method: 'POST'
+    });
+    assert.equal(blocked.status, 429);
+
+    const stored = await pool.query(
+        'SELECT data FROM parkings WHERE id = $1',
+        [parking.id]
+    );
+    assert.equal(stored.rows[0].data.views, 60);
+});
+
 test('occupancy mutation replays the original result for the same idempotency key', async () => {
     const user = await createUser();
     const parking = await createParking(user.id);
