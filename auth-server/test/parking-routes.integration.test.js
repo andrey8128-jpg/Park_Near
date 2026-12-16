@@ -1720,3 +1720,82 @@ test('moderator analytics is restricted to moderator and admin roles', async () 
         }
     }
 });
+
+
+test('account deletion refuses while a parking session is active', async () => {
+    const user = await createUser();
+    const parking = await createParking(user.id, {
+        lat: 52.52,
+        lng: 13.405
+    });
+
+    const startResponse = await request('/api/parking-sessions', {
+        token: user.token,
+        method: 'POST',
+        body: {
+            parkingId: parking.id,
+            latitude: 52.52,
+            longitude: 13.405,
+            accuracy: 10
+        }
+    });
+    assert.equal(startResponse.status, 200);
+
+    const deleteResponse = await request('/api/users/me/account', {
+        token: user.token,
+        method: 'DELETE'
+    });
+    assert.equal(deleteResponse.status, 409);
+
+    const storedUser = await pool.query(
+        'SELECT id FROM users WHERE id = $1',
+        [user.id]
+    );
+    assert.equal(storedUser.rowCount, 1);
+
+    const activeSession = await pool.query(
+        `SELECT id
+         FROM parking_sessions
+         WHERE data->>'userId' = $1
+           AND data->>'active' = 'true'`,
+        [user.id]
+    );
+    assert.equal(activeSession.rowCount, 1);
+});
+
+test('account deletion removes the account and its parking data when no session is active', async () => {
+    const user = await createUser();
+    const parking = await createParking(user.id);
+
+    const deleteResponse = await request('/api/users/me/account', {
+        token: user.token,
+        method: 'DELETE'
+    });
+    assert.equal(deleteResponse.status, 200);
+
+    const storedUser = await pool.query(
+        'SELECT id FROM users WHERE id = $1',
+        [user.id]
+    );
+    assert.equal(storedUser.rowCount, 0);
+
+    const storedAuthSession = await pool.query(
+        'SELECT id FROM auth_sessions WHERE user_id = $1',
+        [user.id]
+    );
+    assert.equal(storedAuthSession.rowCount, 0);
+
+    const storedParking = await pool.query(
+        'SELECT id FROM parkings WHERE id = $1',
+        [parking.id]
+    );
+    assert.equal(storedParking.rowCount, 0);
+
+    const storedParkingSessions = await pool.query(
+        `SELECT id
+         FROM parking_sessions
+         WHERE data->>'userId' = $1`,
+        [user.id]
+    );
+    assert.equal(storedParkingSessions.rowCount, 0);
+});
