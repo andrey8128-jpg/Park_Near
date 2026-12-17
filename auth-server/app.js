@@ -1504,6 +1504,13 @@ req.authUser = {
 function createUserRateLimiter(action, limit, windowMs) {
     return async (req, res, next) => {
         try {
+            const actionKey = typeof action === 'function' ? action(req) : action;
+            if (typeof actionKey !== 'string' || !actionKey || actionKey.length > 200) {
+                return res.status(400).json({
+                    success: false,
+                    error: 'Некорректный тип операции'
+                });
+            }
             const result = await pool.query(
                 `INSERT INTO api_rate_limits
                     (user_id, action, window_started_at, request_count)
@@ -1520,7 +1527,7 @@ function createUserRateLimiter(action, limit, windowMs) {
                         ELSE api_rate_limits.request_count + 1
                     END
                  RETURNING request_count, window_started_at`,
-                [String(req.authUser.id), action, windowMs]
+                [String(req.authUser.id), actionKey, windowMs]
             );
             const row = result.rows[0];
             if (row.request_count > limit) {
@@ -1618,6 +1625,11 @@ const confirmRateLimiter = createUserRateLimiter(
     10,
     15 * 60 * 1000
 );
+const parkingConfirmIpRateLimiter = createIpRateLimiter(
+    'parking_confirm',
+    120,
+    15 * 60 * 1000
+);
 const parkingCreateRateLimiter = createUserRateLimiter(
     'parking_create',
     15,
@@ -1663,6 +1675,44 @@ const occupancyUpdateRateLimiter = createUserRateLimiter(
     30,
     15 * 60 * 1000
 );
+const parkingOccupancyUserRateLimiter = createUserRateLimiter(
+    req => 'occupancy_update:' + String(req.params.id),
+    5,
+    15 * 60 * 1000
+);
+const parkingViewRateLimiter = createUserRateLimiter(
+    'parking_view',
+    60,
+    15 * 60 * 1000
+);
+async function parkingOccupancyRateLimiter(req, res, next) {
+    const parkingId = String(req.params.id || '');
+    if (!parkingId || parkingId.length > 128) {
+        return res.status(400).json({
+            success: false,
+            error: 'Некорректный идентификатор парковки'
+        });
+    }
+    try {
+        const parking = await pool.query(
+            'SELECT 1 FROM parkings WHERE id = $1',
+            [parkingId]
+        );
+        if (parking.rowCount === 0) {
+            return res.status(404).json({
+                success: false,
+                error: 'Парковка не найдена'
+            });
+        }
+        return parkingOccupancyUserRateLimiter(req, res, next);
+    } catch (error) {
+        console.error('Ошибка проверки лимита занятости парковки:', error.message);
+        return res.status(503).json({
+            success: false,
+            error: 'Сервис временно недоступен'
+        });
+    }
+}
 const parkingManagementRateLimiter = createUserRateLimiter(
     'parking_management',
     20,
@@ -4781,6 +4831,7 @@ const publicHistory = entries
 app.post(
     '/api/parkings/:id/view',
     requireAuth,
+    parkingViewRateLimiter,
     async (req, res) => {
         try {
             const result = await pool.query(
@@ -4816,7 +4867,7 @@ app.post(
 // ============================================
 // ПОДТВЕРЖДЕНИЕ ПАРКОВКИ
 // ============================================
-app.post('/api/parkings/:id/confirm', requireAuth, confirmRateLimiter, async (req, res) => {
+app.post('/api/parkings/:id/confirm', requireAuth, parkingConfirmIpRateLimiter, confirmRateLimiter, async (req, res) => {
     let client;
     try {
         client = await pool.connect();
@@ -5705,7 +5756,7 @@ if (activeSessions.rowCount > 0) {
 // ============================================
 // ИЗМЕНЕНИЕ ЗАНЯТОСТИ ПАРКОВКИ В POSTGRESQL
 // ============================================
-app.patch('/api/parkings/:id/occupancy', requireAuth, requireRegisteredUser, occupancyUpdateRateLimiter, async (req, res) => {
+app.patch('/api/parkings/:id/occupancy', requireAuth, requireRegisteredUser, occupancyUpdateRateLimiter, parkingOccupancyRateLimiter, async (req, res) => {
        const delta = req.body?.delta;
     if (
         typeof delta !== 'number' ||
