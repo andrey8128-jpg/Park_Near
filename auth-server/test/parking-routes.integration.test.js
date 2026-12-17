@@ -94,6 +94,23 @@ async function request(
     });
 }
 
+async function createYandexHandoff(profile, expiresAt = Date.now() + 2 * 60 * 1000) {
+    const code = crypto.randomBytes(32).toString('hex');
+    await pool.query(
+        `INSERT INTO login_tokens (token, data)
+         VALUES ($1, $2::jsonb)`,
+        [
+            code,
+            JSON.stringify({
+                provider: 'yandex_handoff',
+                yandexProfile: profile,
+                expiresAt
+            })
+        ]
+    );
+    return code;
+}
+
 test.before(async () => {
     assert.equal(process.env.NODE_ENV, 'test');
     await initializeDatabase();
@@ -2019,4 +2036,78 @@ test('expired auth token is rejected by protected routes', async () => {
         token: user.token
     });
     assert.equal(response.status, 401);
+});
+
+
+test('Yandex handoff creates one session only after one-time code exchange', async () => {
+    const profileId = `9${Date.now()}${crypto.randomInt(100000, 999999)}`;
+    const profile = {
+        id: profileId,
+        login: `integration_yandex_${profileId}`,
+        first_name: 'OAuth',
+        last_name: 'Integration',
+        default_email: ''
+    };
+    const userId = `ya_${profileId}`;
+    const code = await createYandexHandoff(profile);
+
+    const beforeExchange = await pool.query(
+        'SELECT id FROM users WHERE id = $1',
+        [userId]
+    );
+    assert.equal(beforeExchange.rowCount, 0);
+
+    const responses = await Promise.all([
+        request('/auth/yandex/complete', {
+            method: 'POST',
+            body: { code }
+        }),
+        request('/auth/yandex/complete', {
+            method: 'POST',
+            body: { code }
+        })
+    ]);
+    const statuses = responses.map(response => response.status).sort();
+    assert.deepEqual(statuses, [200, 401]);
+
+    const successfulResponse = responses.find(response => response.status === 200);
+    const result = await successfulResponse.json();
+    assert.equal(result.success, true);
+    assert.equal(result.user.id, userId);
+    assert.match(result.sessionToken, /^[a-f0-9]{64}$/);
+
+    const sessions = await pool.query(
+        'SELECT id FROM auth_sessions WHERE user_id = $1',
+        [userId]
+    );
+    assert.equal(sessions.rowCount, 1);
+
+    await pool.query('DELETE FROM users WHERE id = $1', [userId]);
+});
+
+test('expired Yandex handoff code does not create a user or auth session', async () => {
+    const profileId = `8${Date.now()}${crypto.randomInt(100000, 999999)}`;
+    const userId = `ya_${profileId}`;
+    const code = await createYandexHandoff({
+        id: profileId,
+        login: `expired_yandex_${profileId}`,
+        first_name: 'Expired'
+    }, Date.now() - 1000);
+
+    const response = await request('/auth/yandex/complete', {
+        method: 'POST',
+        body: { code }
+    });
+    assert.equal(response.status, 401);
+
+    const users = await pool.query(
+        'SELECT id FROM users WHERE id = $1',
+        [userId]
+    );
+    const sessions = await pool.query(
+        'SELECT id FROM auth_sessions WHERE user_id = $1',
+        [userId]
+    );
+    assert.equal(users.rowCount, 0);
+    assert.equal(sessions.rowCount, 0);
 });
