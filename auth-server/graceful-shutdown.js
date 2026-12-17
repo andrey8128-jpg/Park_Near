@@ -1,0 +1,47 @@
+function createGracefulShutdown({
+    getServer,
+    pool,
+    timers = [],
+    timeoutMs = 10_000,
+    logger = console
+}) {
+    let shutdownPromise = null;
+
+    return function shutdown() {
+        if (shutdownPromise) return shutdownPromise;
+
+        shutdownPromise = (async () => {
+            for (const timer of timers) {
+                clearInterval(timer);
+            }
+
+            const server = getServer();
+            if (server?.listening) {
+                await new Promise((resolve, reject) => {
+                    let forceCloseTimer;
+
+                    forceCloseTimer = setTimeout(() => {
+                        logger.warn(
+                            'Истёк таймаут graceful shutdown: принудительно закрываем HTTP-соединения'
+                        );
+                        if (typeof server.closeAllConnections === 'function') {
+                            server.closeAllConnections();
+                        }
+                    }, timeoutMs);
+
+                    server.close(error => {
+                        clearTimeout(forceCloseTimer);
+                        if (error) reject(error);
+                        else resolve();
+                    });
+                });
+            }
+
+            await pool.end();
+        })();
+
+        return shutdownPromise;
+    };
+}
+
+module.exports = { createGracefulShutdown };
