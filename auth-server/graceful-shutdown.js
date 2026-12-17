@@ -16,28 +16,28 @@ function createGracefulShutdown({
             }
 
             const server = getServer();
-            if (server?.listening) {
-                await new Promise((resolve, reject) => {
-                    let forceCloseTimer;
+            try {
+                if (server?.listening) {
+                    await new Promise((resolve, reject) => {
+                        const forceCloseTimer = setTimeout(() => {
+                            logger.warn(
+                                'Истёк таймаут graceful shutdown: принудительно закрываем HTTP-соединения'
+                            );
+                            if (typeof server.closeAllConnections === 'function') {
+                                server.closeAllConnections();
+                            }
+                        }, timeoutMs);
 
-                    forceCloseTimer = setTimeout(() => {
-                        logger.warn(
-                            'Истёк таймаут graceful shutdown: принудительно закрываем HTTP-соединения'
-                        );
-                        if (typeof server.closeAllConnections === 'function') {
-                            server.closeAllConnections();
-                        }
-                    }, timeoutMs);
-
-                    server.close(error => {
-                        clearTimeout(forceCloseTimer);
-                        if (error) reject(error);
-                        else resolve();
+                        server.close(error => {
+                            clearTimeout(forceCloseTimer);
+                            if (error) reject(error);
+                            else resolve();
+                        });
                     });
-                });
+                }
+            } finally {
+                await pool.end();
             }
-
-            await pool.end();
         })();
 
         return shutdownPromise;
