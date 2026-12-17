@@ -1958,17 +1958,24 @@ test('Yandex OAuth callback rejects malformed state before database lookup', asy
 });
 
 test('Yandex OAuth callback is rate-limited by source IP', async () => {
+    // Use an isolated IP so this test does not inherit requests from other tests.
+    const testIp = crypto.randomBytes(16)
+        .toString('hex')
+        .match(/.{4}/g)
+        .join(':');
+    const headers = { 'x-forwarded-for': testIp };
+
     for (let index = 0; index < 10; index++) {
         const response = await request(
             '/auth/yandex/callback?error=access_denied',
-            { redirect: 'manual' }
+            { redirect: 'manual', headers }
         );
         assert.equal(response.status, 302);
     }
 
     const blocked = await request(
         '/auth/yandex/callback?error=access_denied',
-        { redirect: 'manual' }
+        { redirect: 'manual', headers }
     );
     assert.equal(blocked.status, 429);
     assert.ok(Number(blocked.headers.get('retry-after')) > 0);
