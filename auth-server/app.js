@@ -6,6 +6,7 @@ require('dotenv').config({
 });
 const pool = require('./db');
 const { createGracefulShutdown } = require('./graceful-shutdown');
+const { readYandexJsonObject } = require('./yandex-oauth-response');
 const webpush = require('web-push');
 const {
     resolveSafePushEndpoint,
@@ -1355,9 +1356,16 @@ app.get('/auth/yandex/callback', yandexCallbackRateLimiter, async (req, res) => 
                 signal: AbortSignal.timeout(YANDEX_OAUTH_REQUEST_TIMEOUT_MS)
             }
         );
-        const tokenData = await tokenResponse.json();
+        const tokenData = await readYandexJsonObject(
+            tokenResponse,
+            'token'
+        );
 
-if (!tokenResponse.ok || !tokenData.access_token) {
+if (
+    !tokenResponse.ok ||
+    typeof tokenData.access_token !== 'string' ||
+    tokenData.access_token.length === 0
+) {
     console.error('Ошибка обмена кода Яндекс:', {
         httpStatus: tokenResponse.status,
         error: typeof tokenData.error === 'string'
@@ -1380,10 +1388,14 @@ if (!tokenResponse.ok || !tokenData.access_token) {
                 signal: AbortSignal.timeout(YANDEX_OAUTH_REQUEST_TIMEOUT_MS)
             }
         );
-        const yandexProfile = await profileResponse.json();
+        const yandexProfile = await readYandexJsonObject(
+            profileResponse,
+            'profile'
+        );
         if (
             !profileResponse.ok ||
-            !yandexProfile.id ||
+            !['string', 'number'].includes(typeof yandexProfile.id) ||
+            String(yandexProfile.id).length === 0 ||
             String(yandexProfile.client_id) !== String(clientId)
         ) {
             throw new Error('Не удалось подтвердить профиль Яндекса');
