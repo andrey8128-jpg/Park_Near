@@ -1461,10 +1461,12 @@ app.post('/auth/yandex/complete', yandexCompleteRateLimiter, async (req, res) =>
             expiresAt: session.expiresAt
         });
     } catch (error) {
-        try {
-            await client.query('ROLLBACK');
-        } catch (rollbackError) {
-            console.error('Ошибка отката завершения входа Яндекс:', rollbackError.message);
+        if (client) {
+            try {
+                await client.query('ROLLBACK');
+            } catch (rollbackError) {
+                console.error('Ошибка отката завершения входа Яндекс:', rollbackError.message);
+            }
         }
         console.error('Ошибка завершения входа Яндекс:', error.message);
         return res.status(500).json({
@@ -1472,7 +1474,9 @@ app.post('/auth/yandex/complete', yandexCompleteRateLimiter, async (req, res) =>
             error: 'Не удалось завершить вход через Яндекс'
         });
     } finally {
-        client.release();
+        if (client) {
+            client.release();
+        }
     }
 });
 // ============================================
