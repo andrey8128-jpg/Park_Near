@@ -74,7 +74,13 @@ async function createParking(authorId, overrides = {}) {
 
 async function request(
     path,
-    { token, method = 'GET', body, headers: extraHeaders = {} } = {}
+    {
+        token,
+        method = 'GET',
+        body,
+        headers: extraHeaders = {},
+        redirect = 'follow'
+    } = {}
 ) {
     const headers = { ...extraHeaders };
     if (token) headers.authorization = `Bearer ${token}`;
@@ -83,7 +89,8 @@ async function request(
     return fetch(`${baseUrl}${path}`, {
         method,
         headers,
-        body: body === undefined ? undefined : JSON.stringify(body)
+        body: body === undefined ? undefined : JSON.stringify(body),
+        redirect
     });
 }
 
@@ -1938,4 +1945,38 @@ test('account deletion removes the account and its parking data when no session 
         [user.id]
     );
     assert.equal(storedParkingSessions.rowCount, 0);
+});
+
+
+test('Yandex OAuth callback rejects malformed state before database lookup', async () => {
+    const response = await request(
+        '/auth/yandex/callback?code=test-code&state=invalid',
+        { redirect: 'manual' }
+    );
+    assert.equal(response.status, 302);
+    assert.match(response.headers.get('location') || '', /yandex_error=invalid_callback/);
+});
+
+test('Yandex OAuth callback is rate-limited by source IP', async () => {
+    // Use an isolated IP so this test does not inherit requests from other tests.
+    const testIp = crypto.randomBytes(16)
+        .toString('hex')
+        .match(/.{4}/g)
+        .join(':');
+    const headers = { 'x-forwarded-for': testIp };
+
+    for (let index = 0; index < 10; index++) {
+        const response = await request(
+            '/auth/yandex/callback?error=access_denied',
+            { redirect: 'manual', headers }
+        );
+        assert.equal(response.status, 302);
+    }
+
+    const blocked = await request(
+        '/auth/yandex/callback?error=access_denied',
+        { redirect: 'manual', headers }
+    );
+    assert.equal(blocked.status, 429);
+    assert.ok(Number(blocked.headers.get('retry-after')) > 0);
 });
