@@ -1532,22 +1532,51 @@ test('rate limit cleanup removes expired rows and preserves recent rows', async 
     );
     assert.equal(recent.rowCount, 1);
 });
-test('expired OAuth login tokens are cleaned while recent tokens remain', async () => {
-    const expiredToken = `expired-login-${crypto.randomUUID()}`;
-    const recentToken = `recent-login-${crypto.randomUUID()}`;
+test('OAuth login token cleanup follows expiresAt and safely handles legacy rows', async () => {
+    const tokens = {
+        expiredFresh: `expired-fresh-${crypto.randomUUID()}`,
+        activeOld: `active-old-${crypto.randomUUID()}`,
+        legacyExpired: `legacy-expired-${crypto.randomUUID()}`,
+        legacyRecent: `legacy-recent-${crypto.randomUUID()}`,
+        malformedOld: `malformed-old-${crypto.randomUUID()}`,
+        malformedRecent: `malformed-recent-${crypto.randomUUID()}`
+    };
     await pool.query(
-        "INSERT INTO login_tokens (token, data, created_at) VALUES ($1, '{}'::jsonb, NOW() - INTERVAL '2 days'), ($2, '{}'::jsonb, NOW() - INTERVAL '1 hour')",
-        [expiredToken, recentToken]
+        `INSERT INTO login_tokens (token, data, created_at)
+         VALUES
+            ($1, jsonb_build_object('provider', 'yandex', 'expiresAt', $7::bigint), NOW()),
+            ($2, jsonb_build_object('provider', 'yandex_handoff', 'expiresAt', $8::bigint), NOW() - INTERVAL '2 days'),
+            ($3, '{}'::jsonb, NOW() - INTERVAL '2 days'),
+            ($4, '{}'::jsonb, NOW() - INTERVAL '1 hour'),
+            ($5, jsonb_build_object('expiresAt', 'not-a-timestamp'), NOW() - INTERVAL '2 days'),
+            ($6, jsonb_build_object('expiresAt', 'not-a-timestamp'), NOW() - INTERVAL '1 hour')`,
+        [
+            tokens.expiredFresh,
+            tokens.activeOld,
+            tokens.legacyExpired,
+            tokens.legacyRecent,
+            tokens.malformedOld,
+            tokens.malformedRecent,
+            Date.now() - 1000,
+            Date.now() + 60 * 60 * 1000
+        ]
     );
 
     const deletedCount = await cleanupExpiredLoginTokens();
-    assert.equal(deletedCount, 1);
+    assert.equal(deletedCount, 3);
 
     const remaining = await pool.query(
-        'SELECT token FROM login_tokens WHERE token = ANY($1::text[])',
-        [[expiredToken, recentToken]]
+        'SELECT token FROM login_tokens WHERE token = ANY($1::text[]) ORDER BY token',
+        [Object.values(tokens)]
     );
-    assert.deepEqual(remaining.rows.map(row => row.token), [recentToken]);
+    assert.deepEqual(
+        remaining.rows.map(row => row.token).sort(),
+        [
+            tokens.activeOld,
+            tokens.legacyRecent,
+            tokens.malformedRecent
+        ].sort()
+    );
 });
 test('expired auth session cleanup removes expired rows and preserves active sessions', async () => {
     const user = await createUser();

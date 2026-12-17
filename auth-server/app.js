@@ -1228,6 +1228,7 @@ app.post(
     }
 );
 // ============================================
+const YANDEX_OAUTH_REQUEST_TIMEOUT_MS = 10_000;
 // YANDEX ID — НАЧАЛО АВТОРИЗАЦИИ
 // ============================================
 app.get('/auth/yandex', yandexStartRateLimiter, async (req, res) => {
@@ -1341,7 +1342,8 @@ app.get('/auth/yandex/callback', yandexCallbackRateLimiter, async (req, res) => 
                     client_secret: clientSecret,
                     redirect_uri: redirectUri,
                     code_verifier: stateData.verifier
-                })
+                }),
+                signal: AbortSignal.timeout(YANDEX_OAUTH_REQUEST_TIMEOUT_MS)
             }
         );
         const tokenData = await tokenResponse.json();
@@ -1365,7 +1367,8 @@ if (!tokenResponse.ok || !tokenData.access_token) {
             {
                 headers: {
                     'Authorization': `OAuth ${tokenData.access_token}`
-                }
+                },
+                signal: AbortSignal.timeout(YANDEX_OAUTH_REQUEST_TIMEOUT_MS)
             }
         );
         const yandexProfile = await profileResponse.json();
@@ -6296,7 +6299,8 @@ async function cleanupExpiredAuthSessions() {
         client.release();
     }
 }
-// Login state expires after ten minutes; one-day age is a safe cleanup threshold.
+// OAuth state/handoff codes expire in minutes. Keep a one-day fallback only
+// for legacy or malformed rows that do not contain a usable expiresAt value.
 const LOGIN_TOKEN_CLEANUP_BATCH_SIZE = 1000;
 async function cleanupExpiredLoginTokens() {
     const client = await pool.connect();
@@ -6310,17 +6314,22 @@ async function cleanupExpiredLoginTokens() {
             return 0;
         }
         const result = await client.query(
-            `WITH expired AS (
-                SELECT token FROM login_tokens
-                WHERE created_at < NOW() - INTERVAL '1 day'
-                ORDER BY created_at, token
-                LIMIT $1
-                FOR UPDATE SKIP LOCKED
-            )
-            DELETE FROM login_tokens AS tokens
-            USING expired
-            WHERE tokens.token = expired.token
-            RETURNING tokens.token`,
+            'WITH expired AS (\n' +
+            '    SELECT token FROM login_tokens\n' +
+            '    WHERE CASE\n' +
+            "        WHEN data->>'expiresAt' ~ '^[0-9]{1,16}$'\n" +
+            "            THEN (data->>'expiresAt')::numeric <=\n" +
+            '                (EXTRACT(EPOCH FROM NOW()) * 1000)::numeric\n' +
+            "        ELSE created_at < NOW() - INTERVAL '1 day'\n" +
+            '    END\n' +
+            '    ORDER BY created_at, token\n' +
+            '    LIMIT $1\n' +
+            '    FOR UPDATE SKIP LOCKED\n' +
+            ')\n' +
+            'DELETE FROM login_tokens AS tokens\n' +
+            'USING expired\n' +
+            'WHERE tokens.token = expired.token\n' +
+            'RETURNING tokens.token',
             [LOGIN_TOKEN_CLEANUP_BATCH_SIZE]
         );
         await client.query('COMMIT');
