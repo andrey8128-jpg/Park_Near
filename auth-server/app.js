@@ -1377,7 +1377,19 @@ if (!tokenResponse.ok || !tokenData.access_token) {
             throw new Error('Не удалось подтвердить профиль Яндекса');
         }
         // До завершения handoff не создаём пользователя или auth-сессию.
-        // Временный профиль хранится только до истечения одноразового кода.
+        // Сохраняем только поля профиля, нужные для создания аккаунта.
+        const handoffProfile = {
+            id: String(yandexProfile.id),
+            login: typeof yandexProfile.login === 'string' ? yandexProfile.login : '',
+            first_name: typeof yandexProfile.first_name === 'string' ? yandexProfile.first_name : '',
+            display_name: typeof yandexProfile.display_name === 'string' ? yandexProfile.display_name : '',
+            last_name: typeof yandexProfile.last_name === 'string' ? yandexProfile.last_name : '',
+            default_email: typeof yandexProfile.default_email === 'string' ? yandexProfile.default_email : '',
+            is_avatar_empty: yandexProfile.is_avatar_empty === true,
+            default_avatar_id: typeof yandexProfile.default_avatar_id === 'string'
+                ? yandexProfile.default_avatar_id
+                : ''
+        };
         const handoffCode = crypto.randomBytes(32).toString('hex');
         await pool.query(
             `INSERT INTO login_tokens (token, data)
@@ -1386,7 +1398,7 @@ if (!tokenResponse.ok || !tokenData.access_token) {
                 handoffCode,
                 JSON.stringify({
                     provider: 'yandex_handoff',
-                    yandexProfile,
+                    yandexProfile: handoffProfile,
                     expiresAt: Date.now() + 2 * 60 * 1000
                 })
             ]
