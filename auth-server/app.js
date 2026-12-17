@@ -1086,6 +1086,11 @@ const yandexStartRateLimiter = createIpRateLimiter(
     10,
     15 * 60 * 1000
 );
+const yandexCallbackRateLimiter = createIpRateLimiter(
+    'yandex_callback',
+    10,
+    15 * 60 * 1000
+);
 const yandexCompleteRateLimiter = createIpRateLimiter(
     'yandex_complete',
     10,
@@ -1267,7 +1272,7 @@ app.get('/auth/yandex', yandexStartRateLimiter, async (req, res) => {
 // ============================================
 // YANDEX ID — CALLBACK
 // ============================================
-app.get('/auth/yandex/callback', async (req, res) => {
+app.get('/auth/yandex/callback', yandexCallbackRateLimiter, async (req, res) => {
     const frontendUrl = (
     process.env.FRONTEND_URL ||
     'https://andrey8128-jpg.github.io/Park_Near'
@@ -1282,7 +1287,8 @@ app.get('/auth/yandex/callback', async (req, res) => {
         }
         if (
             typeof code !== 'string' ||
-            typeof state !== 'string'
+            typeof state !== 'string' ||
+            !/^[a-f0-9]{64}$/i.test(state)
         ) {
             return res.redirect(
                 `${frontendUrl}/?yandex_error=invalid_callback`
