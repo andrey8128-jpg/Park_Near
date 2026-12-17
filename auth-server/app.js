@@ -5,6 +5,7 @@ require('dotenv').config({
     path: require('path').resolve(__dirname, '../.env')
 });
 const pool = require('./db');
+const { createGracefulShutdown } = require('./graceful-shutdown');
 const webpush = require('web-push');
 const {
     resolveSafePushEndpoint,
@@ -623,6 +624,14 @@ const app = express();
 app.set('trust proxy', 1);
 let ONLINE_VISITOR_SECRET = process.env.ONLINE_VISITOR_SECRET || '';
 const PORT = process.env.PORT || 3000;
+let httpServer = null;
+const backgroundTimers = [];
+const shutdownServer = createGracefulShutdown({
+    getServer: () => httpServer,
+    pool,
+    timers: backgroundTimers,
+    timeoutMs: 10_000
+});
 // ============================================
 // НАСТРОЙКИ WEB PUSH / VAPID
 // ============================================
@@ -6512,11 +6521,22 @@ const notificationJobsCleanupTimer = setInterval(() => {
 }, 24 * 60 * 60 * 1000);
 notificationJobsCleanupTimer.unref();
 
-app.listen(PORT, '0.0.0.0', () => {
-            console.log(
-                `Park Near API запущен на порту ${PORT}`
-            );
-        });
+backgroundTimers.push(
+    onlineVisitorsCleanupTimer,
+    rateLimitCleanupTimer,
+    parkingHistoryCleanupTimer,
+    parkingChangesCleanupTimer,
+    processedOperationsCleanupTimer,
+    authSessionCleanupTimer,
+    loginTokenCleanupTimer,
+    notificationJobsTimer,
+    notificationJobsCleanupTimer
+);
+
+httpServer = app.listen(PORT, '0.0.0.0', () => {
+    console.log(`Park Near API запущен на порту ${PORT}`);
+});
+return httpServer;
     } catch (error) {
         console.error(
             'Сервер не запущен: PostgreSQL недоступен:',
@@ -6527,6 +6547,20 @@ app.listen(PORT, '0.0.0.0', () => {
     }
 }
 if (require.main === module) {
+    const handleShutdownSignal = signal => {
+        console.log(`Получен ${signal}, завершаем Park Near API...`);
+        shutdownServer()
+            .then(() => {
+                console.log('Park Near API корректно остановлен');
+            })
+            .catch(error => {
+                console.error('Ошибка graceful shutdown:', error);
+                process.exitCode = 1;
+            });
+    };
+
+    process.once('SIGTERM', () => handleShutdownSignal('SIGTERM'));
+    process.once('SIGINT', () => handleShutdownSignal('SIGINT'));
     startServer();
 }
 
@@ -6541,5 +6575,6 @@ module.exports = {
     cleanupExpiredRateLimits,
     processDueNotificationJobs,
     cleanupOldNotificationJobs,
+    shutdownServer,
     pool
 };
