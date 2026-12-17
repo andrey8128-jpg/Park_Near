@@ -3,7 +3,8 @@ function createGracefulShutdown({
     pool,
     timers = [],
     timeoutMs = 10_000,
-    logger = console
+    logger = console,
+    clearTimer = clearInterval
 }) {
     let shutdownPromise = null;
 
@@ -12,7 +13,7 @@ function createGracefulShutdown({
 
         shutdownPromise = (async () => {
             for (const timer of timers) {
-                clearInterval(timer);
+                clearTimer(timer);
             }
 
             const server = getServer();
