@@ -6537,8 +6537,16 @@ httpServer = app.listen(PORT, '0.0.0.0', () => {
     console.log(`Park Near API запущен на порту ${PORT}`);
 });
 await new Promise((resolve, reject) => {
-    httpServer.once('listening', resolve);
-    httpServer.once('error', reject);
+    const onListening = () => {
+        httpServer.removeListener('error', onError);
+        resolve();
+    };
+    const onError = error => {
+        httpServer.removeListener('listening', onListening);
+        reject(error);
+    };
+    httpServer.once('listening', onListening);
+    httpServer.once('error', onError);
 });
 return httpServer;
     } catch (error) {
