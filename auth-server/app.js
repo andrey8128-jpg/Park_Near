@@ -1625,6 +1625,11 @@ const confirmRateLimiter = createUserRateLimiter(
     10,
     15 * 60 * 1000
 );
+const parkingConfirmIpRateLimiter = createIpRateLimiter(
+    'parking_confirm',
+    120,
+    15 * 60 * 1000
+);
 const parkingCreateRateLimiter = createUserRateLimiter(
     'parking_create',
     15,
@@ -4862,7 +4867,7 @@ app.post(
 // ============================================
 // ПОДТВЕРЖДЕНИЕ ПАРКОВКИ
 // ============================================
-app.post('/api/parkings/:id/confirm', requireAuth, confirmRateLimiter, async (req, res) => {
+app.post('/api/parkings/:id/confirm', requireAuth, parkingConfirmIpRateLimiter, confirmRateLimiter, async (req, res) => {
     let client;
     try {
         client = await pool.connect();
