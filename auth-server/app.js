@@ -983,7 +983,7 @@ app.use(express.json({
 // ============================================
 async function createYandexPostgresSession(yandexProfile, transactionClient = null) {
     const yandexId = String(yandexProfile.id || '');
-    if (!/^\\d+$/.test(yandexId)) {
+    if (!/^\d+$/.test(yandexId)) {
         throw new Error('Некорректный ID пользователя Яндекса');
     }
     const userId = `ya_${yandexId}`;
@@ -1416,8 +1416,9 @@ app.post('/auth/yandex/complete', yandexCompleteRateLimiter, async (req, res) =>
         });
     }
 
-    const client = await pool.connect();
+    let client;
     try {
+        client = await pool.connect();
         await client.query('BEGIN');
         const result = await client.query(
             `DELETE FROM login_tokens
@@ -1438,7 +1439,7 @@ app.post('/auth/yandex/complete', yandexCompleteRateLimiter, async (req, res) =>
             data.provider !== 'yandex_handoff' ||
             Number(data.expiresAt) < Date.now() ||
             !data.yandexProfile ||
-            !/^\\d+$/.test(String(data.yandexProfile.id || ''))
+            !/^\d+$/.test(String(data.yandexProfile.id || ''))
         ) {
             await client.query('COMMIT');
             return res.status(401).json({
