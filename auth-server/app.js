@@ -6536,6 +6536,10 @@ backgroundTimers.push(
 httpServer = app.listen(PORT, '0.0.0.0', () => {
     console.log(`Park Near API запущен на порту ${PORT}`);
 });
+await new Promise((resolve, reject) => {
+    httpServer.once('listening', resolve);
+    httpServer.once('error', reject);
+});
 return httpServer;
     } catch (error) {
         console.error(
@@ -6547,9 +6551,11 @@ return httpServer;
     }
 }
 if (require.main === module) {
+    const startupPromise = startServer();
     const handleShutdownSignal = signal => {
         console.log(`Получен ${signal}, завершаем Park Near API...`);
-        shutdownServer()
+        startupPromise
+            .then(() => shutdownServer())
             .then(() => {
                 console.log('Park Near API корректно остановлен');
             })
@@ -6561,7 +6567,6 @@ if (require.main === module) {
 
     process.once('SIGTERM', () => handleShutdownSignal('SIGTERM'));
     process.once('SIGINT', () => handleShutdownSignal('SIGINT'));
-    startServer();
 }
 
 module.exports = {
