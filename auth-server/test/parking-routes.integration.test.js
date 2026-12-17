@@ -1939,3 +1939,21 @@ test('account deletion removes the account and its parking data when no session 
     );
     assert.equal(storedParkingSessions.rowCount, 0);
 });
+
+
+test('Yandex OAuth callback rejects malformed state before database lookup', async () => {
+    const response = await request('/auth/yandex/callback?code=test-code&state=invalid');
+    assert.equal(response.status, 302);
+    assert.match(response.headers.get('location') || '', /yandex_error=invalid_callback/);
+});
+
+test('Yandex OAuth callback is rate-limited by source IP', async () => {
+    for (let index = 0; index < 10; index++) {
+        const response = await request('/auth/yandex/callback?error=access_denied');
+        assert.equal(response.status, 302);
+    }
+
+    const blocked = await request('/auth/yandex/callback?error=access_denied');
+    assert.equal(blocked.status, 429);
+    assert.ok(Number(blocked.headers.get('retry-after')) > 0);
+});
