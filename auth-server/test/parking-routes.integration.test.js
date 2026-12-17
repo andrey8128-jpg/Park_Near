@@ -1290,6 +1290,43 @@ test('parking view counter is rate-limited per authenticated user', async () => 
     assert.equal(stored.rows[0].data.views, 60);
 });
 
+test('parking confirmations are rate-limited per source IP across accounts', async () => {
+    const author = await createUser();
+    const parking = await createParking(author.id);
+    const confirmationUsers = [];
+
+    for (let index = 0; index < 121; index++) {
+        confirmationUsers.push(await createUser());
+    }
+
+    for (let index = 0; index < 120; index++) {
+        const response = await request('/api/parkings/' + parking.id + '/confirm', {
+            token: confirmationUsers[index].token,
+            method: 'POST'
+        });
+        assert.equal(response.status, 200);
+    }
+
+    const blocked = await request('/api/parkings/' + parking.id + '/confirm', {
+        token: confirmationUsers[120].token,
+        method: 'POST'
+    });
+    assert.equal(blocked.status, 429);
+    assert.ok(Number(blocked.headers.get('retry-after')) > 0);
+
+    const confirmations = await pool.query(
+        'SELECT COUNT(*)::int AS count FROM parking_confirmations WHERE parking_id = $1',
+        [parking.id]
+    );
+    assert.equal(confirmations.rows[0].count, 120);
+
+    const authorRow = await pool.query(
+        'SELECT data FROM users WHERE id = $1',
+        [author.id]
+    );
+    assert.equal(authorRow.rows[0].data.stats.confirmations, 120);
+});
+
 test('occupancy mutation replays the original result for the same idempotency key', async () => {
     const user = await createUser();
     const parking = await createParking(user.id);
