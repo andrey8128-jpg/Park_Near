@@ -1980,3 +1980,43 @@ test('Yandex OAuth callback is rate-limited by source IP', async () => {
     assert.equal(blocked.status, 429);
     assert.ok(Number(blocked.headers.get('retry-after')) > 0);
 });
+
+test('logout immediately invalidates the current auth token', async () => {
+    const user = await createUser();
+
+    const beforeLogout = await request('/api/users/me/profile', {
+        token: user.token
+    });
+    assert.equal(beforeLogout.status, 200);
+
+    const logout = await request('/auth/logout', {
+        token: user.token,
+        method: 'POST'
+    });
+    assert.equal(logout.status, 200);
+
+    const storedSessions = await pool.query(
+        'SELECT id FROM auth_sessions WHERE user_id = $1',
+        [user.id]
+    );
+    assert.equal(storedSessions.rowCount, 0);
+
+    const afterLogout = await request('/api/users/me/profile', {
+        token: user.token
+    });
+    assert.equal(afterLogout.status, 401);
+});
+
+test('expired auth token is rejected by protected routes', async () => {
+    const user = await createUser();
+
+    await pool.query(
+        "UPDATE auth_sessions SET expires_at = NOW() - INTERVAL '1 second' WHERE user_id = $1",
+        [user.id]
+    );
+
+    const response = await request('/api/users/me/profile', {
+        token: user.token
+    });
+    assert.equal(response.status, 401);
+});
