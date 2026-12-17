@@ -981,7 +981,7 @@ app.use(express.json({
 // ============================================
 // YANDEX ID — СОЗДАНИЕ ПОЛЬЗОВАТЕЛЯ И СЕССИИ
 // ============================================
-async function createYandexPostgresSession(yandexProfile) {
+async function createYandexPostgresSession(yandexProfile, transactionClient = null) {
     const yandexId = String(yandexProfile.id || '');
     if (!/^\d+$/.test(yandexId)) {
         throw new Error('Некорректный ID пользователя Яндекса');
@@ -1024,10 +1024,13 @@ async function createYandexPostgresSession(yandexProfile) {
         favorites: 0,
         activeDates: [new Date().toISOString().split('T')[0]]
     };
-        let client;
+    const ownsTransaction = !transactionClient;
+    let client = transactionClient;
     try {
-        client = await pool.connect();
-        await client.query('BEGIN');
+        if (ownsTransaction) {
+            client = await pool.connect();
+            await client.query('BEGIN');
+        }
         await client.query(
             `INSERT INTO users (id, data)
              VALUES ($1, $2::jsonb)
@@ -1057,14 +1060,16 @@ async function createYandexPostgresSession(yandexProfile) {
             [sessionId, userId, tokenHash, expiresAt]
         );
         await client.query('DELETE FROM auth_sessions WHERE expires_at <= NOW()');
-        await client.query('COMMIT');
+        if (ownsTransaction) {
+            await client.query('COMMIT');
+        }
         return {
             sessionToken,
             user,
             expiresAt: expiresAt.toISOString()
         };
-       } catch (error) {
-        if (client) {
+    } catch (error) {
+        if (ownsTransaction && client) {
             try {
                 await client.query('ROLLBACK');
             } catch (rollbackError) {
@@ -1075,8 +1080,8 @@ async function createYandexPostgresSession(yandexProfile) {
             }
         }
         throw error;
-        } finally {
-        if (client) {
+    } finally {
+        if (ownsTransaction && client) {
             client.release();
         }
     }
@@ -1371,9 +1376,20 @@ if (!tokenResponse.ok || !tokenData.access_token) {
         ) {
             throw new Error('Не удалось подтвердить профиль Яндекса');
         }
-        const session = await createYandexPostgresSession(yandexProfile);
-        // Создаём короткоживущий одноразовый код передачи сессии
-        // на frontend. Сам sessionToken не помещается в URL.
+        // До завершения handoff не создаём пользователя или auth-сессию.
+        // Сохраняем только поля профиля, нужные для создания аккаунта.
+        const handoffProfile = {
+            id: String(yandexProfile.id),
+            login: typeof yandexProfile.login === 'string' ? yandexProfile.login : '',
+            first_name: typeof yandexProfile.first_name === 'string' ? yandexProfile.first_name : '',
+            display_name: typeof yandexProfile.display_name === 'string' ? yandexProfile.display_name : '',
+            last_name: typeof yandexProfile.last_name === 'string' ? yandexProfile.last_name : '',
+            default_email: typeof yandexProfile.default_email === 'string' ? yandexProfile.default_email : '',
+            is_avatar_empty: yandexProfile.is_avatar_empty === true,
+            default_avatar_id: typeof yandexProfile.default_avatar_id === 'string'
+                ? yandexProfile.default_avatar_id
+                : ''
+        };
         const handoffCode = crypto.randomBytes(32).toString('hex');
         await pool.query(
             `INSERT INTO login_tokens (token, data)
@@ -1382,8 +1398,7 @@ if (!tokenResponse.ok || !tokenData.access_token) {
                 handoffCode,
                 JSON.stringify({
                     provider: 'yandex_handoff',
-                    sessionToken: session.sessionToken,
-                    user: session.user,
+                    yandexProfile: handoffProfile,
                     expiresAt: Date.now() + 2 * 60 * 1000
                 })
             ]
@@ -1402,55 +1417,78 @@ if (!tokenResponse.ok || !tokenData.access_token) {
 // YANDEX ID — ОБМЕН ОДНОРАЗОВОГО КОДА НА СЕССИЮ
 // ============================================
 app.post('/auth/yandex/complete', yandexCompleteRateLimiter, async (req, res) => {
+    const handoffCode = req.body?.code;
+    if (
+        typeof handoffCode !== 'string' ||
+        !/^[a-f0-9]{64}$/i.test(handoffCode)
+    ) {
+        return res.status(400).json({
+            success: false,
+            error: 'Некорректный код авторизации'
+        });
+    }
+
+    let client;
     try {
-        const handoffCode = req.body?.code;
-        if (
-            typeof handoffCode !== 'string' ||
-            !/^[a-f0-9]{64}$/i.test(handoffCode)
-        ) {
-            return res.status(400).json({
-                success: false,
-                error: 'Некорректный код авторизации'
-            });
-        }
-        const result = await pool.query(
+        client = await pool.connect();
+        await client.query('BEGIN');
+        const result = await client.query(
             `DELETE FROM login_tokens
              WHERE token = $1
              RETURNING data`,
             [handoffCode]
         );
         if (result.rows.length === 0) {
+            await client.query('ROLLBACK');
             return res.status(401).json({
                 success: false,
                 error: 'Код авторизации уже использован или истёк'
             });
         }
+
         const data = result.rows[0].data;
         if (
             data.provider !== 'yandex_handoff' ||
             Number(data.expiresAt) < Date.now() ||
-            !data.sessionToken ||
-            !data.user
+            !data.yandexProfile ||
+            !/^\d+$/.test(String(data.yandexProfile.id || ''))
         ) {
+            await client.query('COMMIT');
             return res.status(401).json({
                 success: false,
                 error: 'Код авторизации недействителен'
             });
         }
+
+        // Удаление handoff-кода и создание полноценной сессии атомарны.
+        const session = await createYandexPostgresSession(
+            data.yandexProfile,
+            client
+        );
+        await client.query('COMMIT');
         return res.json({
             success: true,
-            sessionToken: data.sessionToken,
-            user: data.user,
-            expiresAt: new Date(
-                Date.now() + 30 * 24 * 60 * 60 * 1000
-            ).toISOString()
+            sessionToken: session.sessionToken,
+            user: session.user,
+            expiresAt: session.expiresAt
         });
     } catch (error) {
+        if (client) {
+            try {
+                await client.query('ROLLBACK');
+            } catch (rollbackError) {
+                console.error('Ошибка отката завершения входа Яндекс:', rollbackError.message);
+            }
+        }
         console.error('Ошибка завершения входа Яндекс:', error.message);
         return res.status(500).json({
             success: false,
             error: 'Не удалось завершить вход через Яндекс'
         });
+    } finally {
+        if (client) {
+            client.release();
+        }
     }
 });
 // ============================================
