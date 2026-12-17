@@ -4,7 +4,8 @@ const { createGracefulShutdown } = require('../graceful-shutdown');
 
 test('graceful shutdown clears background timers, closes HTTP server, then pool', async () => {
     const calls = [];
-    const timer = setInterval(() => {}, 60_000);
+    const timer = {};
+    const clearedTimers = [];
     const server = {
         listening: true,
         close(callback) {
@@ -20,13 +21,16 @@ test('graceful shutdown clears background timers, closes HTTP server, then pool'
     const shutdown = createGracefulShutdown({
         getServer: () => server,
         pool,
-        timers: [timer]
+        timers: [timer],
+        clearTimer(timerToClear) {
+            clearedTimers.push(timerToClear);
+        }
     });
 
     await shutdown();
 
     assert.deepEqual(calls, ['server.close', 'pool.end']);
-    assert.equal(timer.hasRef(), false);
+    assert.deepEqual(clearedTimers, [timer]);
     await shutdown();
     assert.deepEqual(calls, ['server.close', 'pool.end']);
 });
