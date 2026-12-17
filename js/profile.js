@@ -376,16 +376,6 @@ const streakLabel = streak === 0
     </span>
     <span class="pn-profile-row-arrow">›</span>
 </button>
-                    <button class="pn-profile-row" onclick="toggleProfileSection('history')">
-                        <span class="pn-profile-row-icon">
-                         ${window.pnIcon('clock', {size:20})}
-                         </span>
-                        <span class="pn-profile-row-content">
-                            <strong>История</strong>
-                            <small>Ваши действия с парковками</small>
-                        </span>
-                        <span class="pn-profile-row-arrow">›</span>
-                    </button>
                     <button class="pn-profile-row" onclick="toggleProfileSection('parkingSessions')">
                         <span class="pn-profile-row-icon">
                             ${window.pnIcon('car', {size:20})}
@@ -446,9 +436,6 @@ const streakLabel = streak === 0
                             <button onclick="editCarDataFromSettings()">Добавить</button>
                         </div>
                     `}
-                </div>
-                <div id="profileSectionHistoryContent" class="pn-profile-expand">
-                    <div id="historyListContainer" class="pn-profile-loading">Загрузка...</div>
                 </div>
                 <div id="profileSectionParkingSessionsContent" class="pn-profile-expand">
                     <div id="parkingSessionsHistoryContainer" class="pn-profile-loading">
@@ -579,7 +566,6 @@ ${isGuest ? `
 </div>
 `;
 renderSettingsInline();
-window._historyLoaded = false;
 window._parkingSessionsHistoryLoaded = false;
 window._parkingSessionsHistoryLoading = false;
 window._parkingSessionsHistoryCursor = null;
@@ -604,15 +590,6 @@ function toggleProfileSection(section) {
     if (!content) return;
     const isOpen = content.classList.contains('open');
     content.classList.toggle('open', !isOpen);
-    // История парковок
-    if (
-        section === 'history' &&
-        !isOpen &&
-        !window._historyLoaded
-    ) {
-        loadUserParkingHistory();
-        window._historyLoaded = true;
-    }
     // Архив завершённых парковочных сессий.
     if (
         section === 'parkingSessions' &&
@@ -628,74 +605,6 @@ function toggleProfileSection(section) {
     // Модерация парковок
     if (section === 'moderation' && !isOpen) {
         loadModerationQueue();
-    }
-}
-// ---- Загрузка истории парковок пользователя (только последние 10) ----
-async function loadUserParkingHistory() {
-    const container = document.getElementById('historyListContainer');
-    if (!container) return;
-    if (!currentUser?.id) {
-        container.innerHTML = '<div style="text-align:center;color:var(--text-secondary);">Войдите в аккаунт</div>';
-        return;
-    }
-    container.innerHTML = '<div style="text-align:center;color:var(--text-secondary);">Загрузка...</div>';
-    try {
-        const token = localStorage.getItem('parkNearSessionToken');
-        if (!token) throw new Error('Не найдена сессия пользователя');
-        const response = await fetch(`${window.PARKNEAR_API_URL}/api/users/me/history`, {
-            method: 'GET',
-            headers: {
-                'Authorization': `Bearer ${token}`
-            },
-            cache: 'no-store'
-        });
-        const result = await response.json();
-        if (!response.ok || !result.success) {
-            throw new Error(result.error || 'Не удалось загрузить историю');
-        }
-        const allEntries = Array.isArray(result.history) ? result.history : [];
-        if (!allEntries.length) {
-            container.innerHTML = '<div style="text-align:center;color:var(--text-secondary);">Нет истории за последние 7 дней</div>';
-            return;
-        }
-        const previewEntries = allEntries.slice(0, 10);
-        const remainingEntries = allEntries.slice(10);
-        let html = '<div id="historyPreviewList">';
-        previewEntries.forEach(entry => {
-            html += renderHistoryEntry(entry);
-        });
-        html += '</div>';
-        if (remainingEntries.length) {
-            html += '<div id="historyFullList" style="display:none;">';
-            remainingEntries.forEach(entry => {
-                html += renderHistoryEntry(entry);
-            });
-            html += '</div>';
-            html += `<button id="showAllHistoryBtnProfile" style="background:none;border:0;color:var(--accent);cursor:pointer;font-size:14px;margin-top:8px;">См. все (${remainingEntries.length})</button>`;
-            html += '<button id="hideAllHistoryBtnProfile" style="display:none;background:none;border:0;color:var(--accent);cursor:pointer;font-size:14px;margin-top:8px;">Скрыть всё</button>';
-        }
-        container.innerHTML = html;
-        const showAllBtn = document.getElementById('showAllHistoryBtnProfile');
-        const hideAllBtn = document.getElementById('hideAllHistoryBtnProfile');
-        const previewList = document.getElementById('historyPreviewList');
-        const fullList = document.getElementById('historyFullList');
-        if (showAllBtn && hideAllBtn && previewList && fullList) {
-            showAllBtn.onclick = () => {
-                previewList.style.display = 'none';
-                fullList.style.display = 'block';
-                showAllBtn.style.display = 'none';
-                hideAllBtn.style.display = 'inline-block';
-            };
-            hideAllBtn.onclick = () => {
-                fullList.style.display = 'none';
-                previewList.style.display = 'block';
-                showAllBtn.style.display = 'inline-block';
-                hideAllBtn.style.display = 'none';
-            };
-        }
-    } catch (error) {
-        console.error('Ошибка загрузки истории:', error);
-        container.innerHTML = '<div style="text-align:center;color:var(--red);">Не удалось загрузить историю. Проверьте подключение и попробуйте снова.</div>';
     }
 }
 // Загрузка архива завершённых парковочных сессий с серверной пагинацией.
@@ -840,63 +749,6 @@ function renderParkingSessionHistoryEntry(session) {
     `;
 }
 
-// Компактная запись личной истории
-function renderHistoryEntry(entry) {
-    const date = new Date(Number(entry.timestamp));
-
-    const dateStr = Number.isFinite(date.getTime())
-        ? date.toLocaleString('ru-RU', {
-            day: '2-digit',
-            month: '2-digit',
-            year: 'numeric',
-            hour: '2-digit',
-            minute: '2-digit'
-        })
-        : 'Дата неизвестна';
-
-    const isOccupied = entry.action === 'occupied';
-
-    const actionText = isOccupied ? 'Занял' : 'Освободил';
-
-    const car = entry.car || {};
-
-    const carName = [car.brand, car.model]
-        .filter(Boolean)
-        .map(escapeHtml)
-        .join(' ');
-
-    const carText = carName || 'Автомобиль не указан';
-
-    const plate = car.plate
-        ? ` · ${escapeHtml(car.plate)}`
-        : '';
-
-    return `
-        <div class="pn-user-history-item">
-
-            <div class="pn-user-history-main">
-
-                <div class="pn-user-history-address">
-                    ${escapeHtml(entry.parkingName || 'Парковка')}
-                </div>
-
-                <div class="pn-user-history-action ${isOccupied ? 'occupied' : 'freed'}">
-                    ${actionText}
-                </div>
-
-            </div>
-
-            <div class="pn-user-history-details">
-
-                <div class="pn-user-history-car">
-                    ${window.pnIcon('car', {size:17})}
-                    <span>${carText}${plate}</span>
-                </div>
-                <time>${dateStr}</time>
-            </div>
-        </div>
-    `;
-}
 // ============================================
 // МОДЕРАЦИЯ ПАРКОВОК В ПРОФИЛЕ
 // ============================================
