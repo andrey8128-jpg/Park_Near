@@ -235,9 +235,9 @@ window.getParkingOccupancyStatus = function(parking) {
     }
     const ratio = occupied / total;
     let status = 'free';
-    if (free === 0 || ratio >= 0.9) {
+    if (free === 0 || ratio > 0.9) {
         status = 'occupied';
-    } else if (ratio >= 0.6) {
+    } else if (ratio > 0.4) {
         status = 'limited';
     }
     return {
