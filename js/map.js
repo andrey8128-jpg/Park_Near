@@ -793,17 +793,21 @@ function getParkingMarkerOccupancy(data) {
             occupiedSpots: 0,
             freeSpots: 0
         };
-    const colors = {
-        free: '--green',
-        limited: '--orange',
-        occupied: '--red',
-        unknown: '--gray',
-        stale: '--gray'
-    };
-    const variable = colors[result.status] || '--gray';
-    const color = getComputedStyle(document.body)
-        .getPropertyValue(variable)
-        .trim() || '#8E8E93';
+    // Цвет маркера использует ту же шкалу занятости, что и кластер.
+    // Границы намеренно совпадают с createCluster в этом файле:
+    // <=40% — зелёный, <=70% — жёлтый, <=90% — оранжевый, >90% — красный.
+    const ratio = result.totalSpots > 0
+        ? result.occupiedSpots / result.totalSpots
+        : null;
+    const color = ratio === null
+        ? '#64748B'
+        : ratio <= 0.4
+            ? '#20C982'
+            : ratio <= 0.7
+                ? '#F5CE45'
+                : ratio <= 0.9
+                    ? '#FF982F'
+                    : '#FF4655';
     return {
         ...result,
         color
