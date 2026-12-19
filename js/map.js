@@ -612,12 +612,22 @@ return clusterPlacemark;
 };
 // Добавляем кластеризатор на карту
             map.geoObjects.add(clusterer);
-            // При нажатии на кластер приближаем карту
+            // На мобильных устройствах ручной zoom должен гарантированно
+            // увеличивать масштаб. Фиксированный zoom 16 мог не менять карту
+            // или даже отдалять её, если пользователь уже приблизил карту.
+            // Кластеры отключаются на zoom > 19, поэтому последний шаг
+            // переводит карту на zoom 20 и раскрывает входящие в кластер метки.
+            clusterer.options.set('clusterDisableClickZoom', true);
             clusterer.events.add('click', function(e) {
                 const cluster = e.get('target');
+                if (!cluster || !cluster.geometry || !map) return;
+
                 const coords = cluster.geometry.getCoordinates();
-                map.setCenter(coords, 16, {
-                    duration: 300,
+                const currentZoom = map.getZoom();
+                const nextZoom = Math.min(Math.max(currentZoom + 2, 18), 20);
+
+                map.setCenter(coords, nextZoom, {
+                    duration: 400,
                     checkZoomRange: true
                 });
             });
