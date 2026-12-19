@@ -1700,7 +1700,7 @@ const parkingConfirmIpRateLimiter = createIpRateLimiter(
 );
 const parkingCreateRateLimiter = createUserRateLimiter(
     'parking_create',
-    15,
+    40,
     60 * 60 * 1000
 );
 const pushSubscriptionRateLimiter = createUserRateLimiter(
