@@ -490,3 +490,15 @@
     .pn-manage-data-row { gap: 9px; font-size: 12px; }
 }
 @media (prefers-reduced-motion: reduce) { .pn-manage-action-card { transition: none; } }
+
+/* Предложение изменить границы парковочной зоны */
+.pn-manage-boundary-card {
+    text-align: left;
+}
+.pn-manage-boundary-card .pn-manage-action-icon {
+    color: var(--accent);
+}
+.pn-manage-boundary-card:disabled {
+    opacity: .6;
+    cursor: wait;
+}
