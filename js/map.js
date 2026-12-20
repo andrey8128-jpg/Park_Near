@@ -16,6 +16,53 @@ function syncMapLayerSelection(type) {
         option.classList.toggle('selected', option.dataset.type === type);
     });
 }
+
+/**
+ * Универсальный переключатель слоёв для дополнительных экземпляров карты.
+ * Основная карта использует существующий #layerSwitcher.
+ */
+function attachMapLayerSwitcher(mapInstance, mapContainer) {
+    if (!mapInstance || !mapContainer || mapContainer.querySelector('.pn-map-layer-control')) return;
+    const control = document.createElement('div');
+    control.className = 'pn-map-layer-control';
+    control.innerHTML = `
+        <button type="button" class="pn-map-layer-trigger" aria-expanded="false">Слои</button>
+        <div class="pn-map-layer-menu" hidden>
+            <button type="button" data-map-type="yandex#map">Схема</button>
+            <button type="button" data-map-type="yandex#satellite">Спутник</button>
+            <button type="button" data-map-type="yandex#hybrid">Гибрид</button>
+        </div>`;
+    mapContainer.appendChild(control);
+    const trigger = control.querySelector('.pn-map-layer-trigger');
+    const menu = control.querySelector('.pn-map-layer-menu');
+    const sync = () => {
+        const current = mapInstance.getType();
+        control.querySelectorAll('[data-map-type]').forEach(button => {
+            button.classList.toggle('selected', button.dataset.mapType === current);
+        });
+    };
+    trigger.addEventListener('click', () => {
+        menu.hidden = !menu.hidden;
+        trigger.setAttribute('aria-expanded', String(!menu.hidden));
+        sync();
+    });
+    control.querySelectorAll('[data-map-type]').forEach(button => {
+        button.addEventListener('click', () => {
+            const type = button.dataset.mapType;
+            if (!PARKNEAR_MAP_TYPES.includes(type)) return;
+            mapInstance.setType(type);
+            try { localStorage.setItem('parknear_map_type', type); }
+            catch (error) { console.warn('Не удалось сохранить слой карты:', error); }
+            syncMapLayerSelection(type);
+            menu.hidden = true;
+            trigger.setAttribute('aria-expanded', 'false');
+            sync();
+        });
+    });
+    mapInstance.events.add('typechange', sync);
+    sync();
+}
+
 // Защита от повторных одновременных запросов парковок
 let parkingsLoadPromise = null;
 let viewportRefreshTimer = null;
