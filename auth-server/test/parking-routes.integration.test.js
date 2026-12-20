@@ -723,6 +723,61 @@ test('parking edit endpoints reject missing authentication', async () => {
     assert.equal(response.status, 401);
 });
 
+test('registered user can suggest parking boundary changes and approval publishes geometry', async () => {
+    const moderator = await createUser('moderator', { nickname: 'Модератор' });
+    process.env.PARKNEAR_MODERATOR_USER_ID = moderator.id;
+    const owner = await createUser('user');
+    const submitter = await createUser('user');
+    const parking = await createParking(owner.id);
+    const proposedCoordinates = [
+        [52.52001, 13.40501],
+        [52.52001, 13.40507],
+        [52.52006, 13.40507],
+        [52.52006, 13.40501]
+    ];
+    const proposalResponse = await request(`/api/parkings/${parking.id}`, {
+        token: submitter.token,
+        method: 'PATCH',
+        body: {
+            coordinates: proposedCoordinates,
+            lat: 52.520035,
+            lng: 13.40504
+        }
+    });
+    const proposal = await proposalResponse.json();
+    assert.equal(proposalResponse.status, 202);
+    assert.equal(proposal.success, true);
+
+    const beforeApproval = await pool.query(
+        'SELECT data FROM parkings WHERE id = $1',
+        [parking.id]
+    );
+    assert.deepEqual(beforeApproval.rows[0].data.coordinates, validCoordinates);
+    assert.equal(beforeApproval.rows[0].data.lat, 52.52);
+
+    const moderation = await pool.query(
+        'SELECT proposed_data, original_data FROM parking_moderation WHERE id = $1',
+        [proposal.moderationId]
+    );
+    assert.deepEqual(moderation.rows[0].proposed_data.coordinates, proposedCoordinates);
+    assert.deepEqual(moderation.rows[0].original_data.coordinates, validCoordinates);
+
+    const approvalResponse = await request(
+        `/api/moderation/${proposal.moderationId}/approve`,
+        { token: moderator.token, method: 'POST', body: {} }
+    );
+    assert.equal(approvalResponse.status, 200);
+
+    const afterApproval = await pool.query(
+        'SELECT data FROM parkings WHERE id = $1',
+        [parking.id]
+    );
+    assert.deepEqual(afterApproval.rows[0].data.coordinates, proposedCoordinates);
+    assert.equal(afterApproval.rows[0].data.lat, 52.520035);
+    assert.equal(afterApproval.rows[0].data.lng, 13.40504);
+});
+
+
 test('registered user can submit a parking change proposal and moderator approval publishes it', async () => {
     const moderator = await createUser('moderator', { nickname: 'Модератор' });
     process.env.PARKNEAR_MODERATOR_USER_ID = moderator.id;
