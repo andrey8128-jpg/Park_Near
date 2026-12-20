@@ -2300,6 +2300,11 @@ ${canSuggestChanges && Array.isArray(data.coordinates) && data.coordinates.lengt
                             <button type="button" class="pn-boundary-close" onclick="window.closeParkingBoundaryEditor()" aria-label="Закрыть редактор">×</button>
                         </header>
                         <div id="pnBoundaryEditorMap" class="pn-boundary-map"></div>
+                        <div class="pn-boundary-tools" aria-label="Инструменты редактирования контура">
+                            <button type="button" id="pnBoundaryMovePoint" class="is-active" onclick="window.setParkingBoundaryMode('move')">Переместить</button>
+                            <button type="button" id="pnBoundaryAddPoint" onclick="window.setParkingBoundaryMode('add')">Добавить точку</button>
+                            <button type="button" id="pnBoundaryRemovePoint" onclick="window.setParkingBoundaryMode('remove')">Удалить точку</button>
+                        </div>
                         <p id="pnBoundaryEditorHint" class="pn-boundary-hint" aria-live="polite">Изменения пока видны только вам.</p>
                         <div class="pn-boundary-actions">
                             <button type="button" class="pn-manage-cancel" onclick="window.closeParkingBoundaryEditor()">Отмена</button>
@@ -2325,7 +2330,7 @@ ${canSuggestChanges && Array.isArray(data.coordinates) && data.coordinates.lengt
 // ============================================
 window.pnParkingBoundaryEditor = window.pnParkingBoundaryEditor || {
     map: null, polygon: null, coordinates: [], originalCoordinates: [],
-    parkingId: null, closed: true
+    parkingId: null, mode: 'move', closed: true
 };
 
 window.openParkingBoundaryEditor = function () {
@@ -2355,6 +2360,7 @@ window.openParkingBoundaryEditor = function () {
     state.coordinates = coordinates.map(point => [...point]);
     state.originalCoordinates = coordinates.map(point => [...point]);
     state.parkingId = String(currentParkingId);
+    state.mode = 'move';
     state.closed = false;
     overlay.hidden = false;
     overlay.setAttribute('aria-hidden', 'false');
@@ -2383,9 +2389,82 @@ window.openParkingBoundaryEditor = function () {
                 const ring = state.polygon?.geometry.getCoordinates()?.[0];
                 if (!Array.isArray(ring) || ring.length < 3) return;
                 state.coordinates = ring.map(point => [Number(point[0]), Number(point[1])]);
-                const hint = document.getElementById('pnBoundaryEditorHint');
-                if (hint) hint.textContent = 'Вершин контура: ' + state.coordinates.length + '. Изменения пока видны только вам.';
+                window.updateParkingBoundaryHint();
             });
+            state.map.events.add('click', event => {
+                if (state.mode === 'move' || !state.polygon) return;
+                const point = event.get('coords');
+                if (!Array.isArray(point) || point.length !== 2) return;
+                const ring = state.polygon.geometry.getCoordinates()?.[0];
+                if (!Array.isArray(ring) || ring.length < 3) return;
+                const next = ring.map(value => [Number(value[0]), Number(value[1])]);
+                const distance = (a, b) => {
+                    const rad = value => value * Math.PI / 180;
+                    const dLat = rad(b[0] - a[0]);
+                    const dLng = rad(b[1] - a[1]);
+                    const h = Math.sin(dLat / 2) ** 2 +
+                        Math.cos(rad(a[0])) * Math.cos(rad(b[0])) * Math.sin(dLng / 2) ** 2;
+                    return 6371000 * 2 * Math.atan2(Math.sqrt(h), Math.sqrt(1 - h));
+                };
+                if (state.mode === 'remove') {
+                    if (next.length <= 3) {
+                        showToast('В контуре должно остаться минимум 3 точки', 2500);
+                        return;
+                    }
+                    let nearestIndex = -1;
+                    let nearestDistance = Infinity;
+                    next.forEach((vertex, index) => {
+                        const currentDistance = distance(vertex, point);
+                        if (currentDistance < nearestDistance) {
+                            nearestDistance = currentDistance;
+                            nearestIndex = index;
+                        }
+                    });
+                    if (nearestDistance > 30) {
+                        showToast('Нажмите рядом с вершиной, которую хотите удалить', 2500);
+                        return;
+                    }
+                    next.splice(nearestIndex, 1);
+                } else if (state.mode === 'add') {
+                    let nearestEdge = 0;
+                    let nearestDistance = Infinity;
+                    const scale = 111320;
+                    const originLat = Number(point[0]);
+                    const originLng = Number(point[1]);
+                    const project = value => ({
+                        x: (value[1] - originLng) * scale * Math.cos(originLat * Math.PI / 180),
+                        y: (value[0] - originLat) * scale
+                    });
+                    for (let index = 0; index < next.length; index++) {
+                        const a = project(next[index]);
+                        const b = project(next[(index + 1) % next.length]);
+                        const dx = b.x - a.x;
+                        const dy = b.y - a.y;
+                        const lengthSquared = dx * dx + dy * dy;
+                        const t = lengthSquared
+                            ? Math.max(0, Math.min(1, -(a.x * dx + a.y * dy) / lengthSquared))
+                            : 0;
+                        const currentDistance = Math.hypot(a.x + t * dx, a.y + t * dy);
+                        if (currentDistance < nearestDistance) {
+                            nearestDistance = currentDistance;
+                            nearestEdge = index;
+                        }
+                    }
+                    if (nearestDistance > 30) {
+                        showToast('Нажмите рядом с нужной стороной контура', 2500);
+                        return;
+                    }
+                    if (next.length >= 200) {
+                        showToast('Нельзя добавить больше 200 точек', 2500);
+                        return;
+                    }
+                    next.splice(nearestEdge + 1, 0, [Number(point[0]), Number(point[1])]);
+                }
+                state.polygon.geometry.setCoordinates([next]);
+                state.coordinates = next;
+                window.updateParkingBoundaryHint();
+            });
+            window.updateParkingBoundaryHint();
             setTimeout(() => state.map?.container.fitToViewport(), 80);
         } catch (error) {
             console.error('Ошибка открытия редактора границ парковки:', error);
@@ -2393,6 +2472,39 @@ window.openParkingBoundaryEditor = function () {
             window.closeParkingBoundaryEditor();
         }
     });
+};
+
+window.setParkingBoundaryMode = function (mode) {
+    const state = window.pnParkingBoundaryEditor;
+    if (!['move', 'add', 'remove'].includes(mode)) return;
+    state.mode = mode;
+    const hint = document.getElementById('pnBoundaryEditorHint');
+    const messages = {
+        move: 'Перетаскивайте вершины полигона. Изменения пока видны только вам.',
+        add: 'Нажмите рядом со стороной контура, чтобы добавить вершину.',
+        remove: 'Нажмите рядом с вершиной, чтобы удалить её. Минимум 3 точки.'
+    };
+    if (hint) hint.textContent = messages[mode];
+    document.querySelectorAll('.pn-boundary-tools button').forEach(button => {
+        button.classList.toggle(
+            'is-active',
+            (mode === 'move' && button.id === 'pnBoundaryMovePoint') ||
+            (mode === 'add' && button.id === 'pnBoundaryAddPoint') ||
+            (mode === 'remove' && button.id === 'pnBoundaryRemovePoint')
+        );
+    });
+};
+
+window.updateParkingBoundaryHint = function () {
+    const state = window.pnParkingBoundaryEditor;
+    const hint = document.getElementById('pnBoundaryEditorHint');
+    if (!hint) return;
+    const modeText = state.mode === 'move'
+        ? 'Перетаскивайте вершины, чтобы изменить форму.'
+        : state.mode === 'add'
+            ? 'Нажмите рядом со стороной контура, чтобы добавить точку.'
+            : 'Нажмите рядом с вершиной, чтобы удалить её.';
+    hint.textContent = 'Вершин контура: ' + state.coordinates.length + '. ' + modeText;
 };
 
 window.closeParkingBoundaryEditor = function () {
@@ -2408,6 +2520,7 @@ window.closeParkingBoundaryEditor = function () {
     state.coordinates = [];
     state.originalCoordinates = [];
     state.parkingId = null;
+    state.mode = 'move';
     const overlay = document.getElementById('pnBoundaryEditorOverlay');
     if (overlay) {
         overlay.hidden = true;
