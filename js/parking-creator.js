@@ -864,6 +864,7 @@ function initMiniMap(coords) {
         type: 'yandex#hybrid',
         controls: []
     });
+    attachMapLayerSwitcher(miniMap, container);
     _miniMapInstance = miniMap;
     _miniMapParkingPolygon = new ymaps.Polygon([coords], {}, {
         fillColor: '#2B757433',
