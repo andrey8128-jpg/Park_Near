@@ -1573,6 +1573,13 @@ function createUserRateLimiter(action, limit, windowMs) {
     return async (req, res, next) => {
         try {
             const actionKey = typeof action === 'function' ? action(req) : action;
+            const requestLimit = typeof limit === 'function' ? limit(req) : limit;
+            if (!Number.isInteger(requestLimit) || requestLimit < 1) {
+                return res.status(503).json({
+                    success: false,
+                    error: 'Некорректная настройка ограничения запросов'
+                });
+            }
             if (typeof actionKey !== 'string' || !actionKey || actionKey.length > 200) {
                 return res.status(400).json({
                     success: false,
@@ -1598,7 +1605,7 @@ function createUserRateLimiter(action, limit, windowMs) {
                 [String(req.authUser.id), actionKey, windowMs]
             );
             const row = result.rows[0];
-            if (row.request_count > limit) {
+            if (row.request_count > requestLimit) {
                 const retryAfter = Math.max(
                     1,
                     Math.ceil(
@@ -1698,11 +1705,46 @@ const parkingConfirmIpRateLimiter = createIpRateLimiter(
     120,
     15 * 60 * 1000
 );
-const parkingCreateRateLimiter = createUserRateLimiter(
-    'parking_create',
-    15,
-    60 * 60 * 1000
-);
+const parkingCreateRateLimiter = async (req, res, next) => {
+    try {
+        // Повтор уже завершённой операции с тем же ключом не должен
+        // расходовать лимит создания парковок.
+        const operationId = String(req.get('Idempotency-Key') || '').trim();
+        if (operationId && operationId.length <= 128) {
+            const previousOperation = await pool.query(
+                `SELECT operation_type
+                 FROM processed_operations
+                 WHERE user_id = $1 AND operation_id = $2`,
+                [String(req.authUser.id), operationId]
+            );
+            if (
+                previousOperation.rowCount > 0 &&
+                previousOperation.rows[0].operation_type === 'create_parking'
+            ) {
+                return next();
+            }
+        }
+
+        const role = req.authUser?.role;
+        const limit = role === 'admin'
+            ? 300
+            : role === 'moderator'
+                ? 150
+                : 30;
+
+        return createUserRateLimiter(
+            'parking_create',
+            limit,
+            60 * 60 * 1000
+        )(req, res, next);
+    } catch (error) {
+        console.error('Ошибка проверки лимита создания парковок:', error.message);
+        return res.status(503).json({
+            success: false,
+            error: 'Сервис временно недоступен'
+        });
+    }
+};
 const pushSubscriptionRateLimiter = createUserRateLimiter(
     'push_subscription',
     10,
