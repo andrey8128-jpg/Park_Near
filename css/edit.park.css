@@ -525,3 +525,18 @@ body.pn-boundary-editor-open { overflow: hidden; }
     .pn-boundary-dialog { padding: 11px; border-radius: 17px; }
     .pn-boundary-map { height: min(48vh, 380px); min-height: 230px; }
 }
+
+
+.pn-boundary-tools { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 7px; }
+.pn-boundary-tools button {
+    min-height: 42px; padding: 8px 5px; border: 1px solid var(--card-border);
+    border-radius: 11px; background: var(--bg-secondary); color: var(--text-primary);
+    font: inherit; font-size: 12px; font-weight: 650; cursor: pointer; touch-action: manipulation;
+}
+.pn-boundary-tools button.is-active {
+    border-color: var(--accent); background: rgba(var(--accent-rgb), .13); color: var(--accent);
+}
+@media (max-width: 420px) {
+    .pn-boundary-tools { gap: 5px; }
+    .pn-boundary-tools button { font-size: 11px; }
+}
