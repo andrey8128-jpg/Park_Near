@@ -23,6 +23,7 @@ function syncMapLayerSelection(type) {
  */
 function attachMapLayerSwitcher(mapInstance, mapContainer) {
     if (!mapInstance || !mapContainer || mapContainer.querySelector('.pn-map-layer-control')) return;
+    if (window.getComputedStyle(mapContainer).position === 'static') mapContainer.style.position = 'relative';
     const control = document.createElement('div');
     control.className = 'pn-map-layer-control';
     control.innerHTML = `
