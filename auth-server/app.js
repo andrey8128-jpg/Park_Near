@@ -1730,7 +1730,7 @@ const parkingCreateRateLimiter = async (req, res, next) => {
             ? 300
             : role === 'moderator'
                 ? 150
-                : 15;
+                : 30;
 
         return createUserRateLimiter(
             'parking_create',
