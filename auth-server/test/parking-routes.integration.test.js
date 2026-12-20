@@ -1278,6 +1278,99 @@ test('concurrent session starts for one user create only one active session', as
 });
 
 
+test('parking creation limits differ by role', async () => {
+    const payload = {
+        name: 'Тестовая парковка',
+        street: 'Тестовая улица',
+        houseNumber: '10',
+        city: 'Берлин',
+        region: 'Берлин',
+        address: 'Тестовая улица, 10',
+        totalSpots: 8,
+        lat: 52.52,
+        lng: 13.405,
+        coordinates: validCoordinates,
+        layoutType: 'perpendicular',
+        occupiedSpots: 0
+    };
+
+    for (const [role, limit, expectedStatus] of [
+        ['user', 15, 429],
+        ['moderator', 15, 201],
+        ['admin', 15, 201]
+    ]) {
+        const user = await createUser(role);
+        await pool.query(
+            `INSERT INTO api_rate_limits
+                (user_id, action, window_started_at, request_count)
+             VALUES ($1, 'parking_create', NOW(), $2)`,
+            [user.id, limit]
+        );
+
+        const response = await request('/api/parkings', {
+            token: user.token,
+            method: 'POST',
+            headers: { 'Idempotency-Key': `role-limit-${role}-${crypto.randomUUID()}` },
+            body: payload
+        });
+        assert.equal(response.status, expectedStatus, `unexpected result for role ${role}`);
+    }
+});
+
+test('replayed parking creation does not consume the creation rate limit', async () => {
+    const user = await createUser();
+    const operationId = `parking-replay-${crypto.randomUUID()}`;
+    const replayBody = {
+        success: true,
+        id: 'existing-parking',
+        status: 'pending',
+        message: 'Парковка отправлена на модерацию'
+    };
+
+    await pool.query(
+        `INSERT INTO api_rate_limits
+            (user_id, action, window_started_at, request_count)
+         VALUES ($1, 'parking_create', NOW(), 15)`,
+        [user.id]
+    );
+    await pool.query(
+        `INSERT INTO processed_operations
+            (user_id, operation_id, operation_type, response)
+         VALUES ($1, $2, 'create_parking', $3::jsonb)`,
+        [user.id, operationId, JSON.stringify({
+            statusCode: 201,
+            body: replayBody
+        })]
+    );
+
+    const response = await request('/api/parkings', {
+        token: user.token,
+        method: 'POST',
+        headers: { 'Idempotency-Key': operationId },
+        body: {
+            name: 'Тестовая парковка',
+            street: 'Тестовая улица',
+            houseNumber: '10',
+            city: 'Берлин',
+            region: 'Берлин',
+            totalSpots: 8,
+            lat: 52.52,
+            lng: 13.405,
+            coordinates: validCoordinates,
+            layoutType: 'perpendicular'
+        }
+    });
+
+    assert.equal(response.status, 201);
+    assert.deepEqual(await response.json(), replayBody);
+    const rateLimit = await pool.query(
+        `SELECT request_count FROM api_rate_limits
+         WHERE user_id = $1 AND action = 'parking_create'`,
+        [user.id]
+    );
+    assert.equal(rateLimit.rows[0].request_count, 15);
+});
+
 test('occupancy updates are rate-limited per user and parking', async () => {
     const user = await createUser();
     const parking = await createParking(user.id, { totalSpots: 20 });
