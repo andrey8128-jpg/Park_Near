@@ -2245,6 +2245,16 @@ if (hasOccupancy) {
 
             ${canSuggestChanges ? `
                 <section class="pn-manage-edit-block" aria-label="Предложение изменений">
+                    <button type="button" class="pn-manage-action-card pn-manage-boundary-card"
+                        onclick="window.suggestParkingBoundary()">
+                        <span class="pn-manage-action-icon">${window.pnIcon('mapPin', {size:23})}</span>
+                        <span class="pn-manage-action-copy">
+                            <strong>Предложить изменение границ зоны</strong>
+                            <small>Исправьте контур парковки прямо на карте. Новые границы появятся только после проверки модератором.</small>
+                        </span>
+                        <span class="pn-manage-action-arrow" aria-hidden="true">›</span>
+                    </button>
+
                     <button type="button" id="parkingEditorToggle" class="pn-manage-action-card"
                         onclick="window.toggleParkingEditor()" aria-expanded="false" aria-controls="parkingEditorForm">
                         <span class="pn-manage-action-icon">${window.pnIcon('edit', {size:23})}</span>
@@ -2487,6 +2497,89 @@ async function loadHistory(parkingId, limit = 10, days = 3) {
         container.textContent = 'Не удалось загрузить историю';
     }
 }
+window.suggestParkingBoundary = async function () {
+    if (!currentUser?.id || String(currentUser.id).startsWith('guest_')) {
+        showToast('Чтобы предложить изменение границ, войдите в аккаунт');
+        return;
+    }
+    if (!currentParkingId || !currentParkingData) return;
+
+    const openEditor = window.openModerationMapEditor;
+    if (typeof openEditor !== 'function') {
+        showToast('Редактор карты пока недоступен');
+        return;
+    }
+
+    const modal = document.getElementById('moderationMapEditor');
+    const title = modal?.querySelector('.pn-moderation-map-header h2');
+    const subtitle = modal?.querySelector('.pn-moderation-map-header p');
+    const toolbarTitle = modal?.querySelector('.pn-moderation-map-toolbar strong');
+    const toolbarHint = modal?.querySelector('.pn-moderation-map-toolbar small');
+    const saveButton = document.getElementById('moderationMapEditorSave');
+    const previousText = {
+        title: title?.textContent,
+        subtitle: subtitle?.textContent,
+        toolbarTitle: toolbarTitle?.textContent,
+        toolbarHint: toolbarHint?.textContent,
+        save: saveButton?.textContent
+    };
+
+    if (title) title.textContent = 'Предложить новые границы';
+    if (subtitle) subtitle.textContent = 'Перемещайте вершины, чтобы обозначить фактическую границу парковки';
+    if (toolbarTitle) toolbarTitle.textContent = 'Контур парковочной зоны';
+    if (toolbarHint) toolbarHint.textContent = 'Перетаскивайте точки контура. Маркер показывает центр парковки.';
+    if (saveButton) saveButton.textContent = 'Продолжить';
+
+    let geometry;
+    try {
+        geometry = await openEditor(currentParkingData);
+    } finally {
+        if (title) title.textContent = previousText.title || 'Редактирование парковки';
+        if (subtitle) subtitle.textContent = previousText.subtitle || 'Перемещайте точки границы, чтобы изменить полигон';
+        if (toolbarTitle) toolbarTitle.textContent = previousText.toolbarTitle || 'Граница парковки';
+        if (toolbarHint) toolbarHint.textContent = previousText.toolbarHint || 'Перетаскивайте вершины полигона для изменения формы';
+        if (saveButton) saveButton.textContent = previousText.save || 'Применить границы';
+    }
+    if (!geometry) return;
+
+    const token = localStorage.getItem('parkNearSessionToken');
+    if (!token) {
+        showToast('Не найдена активная сессия. Войдите в аккаунт повторно.');
+        return;
+    }
+
+    const button = document.querySelector('.pn-manage-boundary-card');
+    if (button) button.disabled = true;
+    try {
+        const response = await fetch(
+            `${window.PARKNEAR_API_URL}/api/parkings/${encodeURIComponent(currentParkingId)}`,
+            {
+                method: 'PATCH',
+                headers: {
+                    'Content-Type': 'application/json',
+                    'Authorization': `Bearer ${token}`
+                },
+                body: JSON.stringify({
+                    coordinates: geometry.coordinates,
+                    lat: geometry.lat,
+                    lng: geometry.lng
+                })
+            }
+        );
+        const result = await response.json();
+        if (!response.ok || !result.success) {
+            throw new Error(result.error || 'Не удалось отправить границы на модерацию');
+        }
+        showToast('Новые границы отправлены на проверку', 3000);
+        returnToParkingCard();
+    } catch (error) {
+        console.error('Ошибка предложения новых границ парковки:', error);
+        showToast(error.message || 'Не удалось отправить предложение', 3500);
+    } finally {
+        if (button) button.disabled = false;
+    }
+};
+
 async function saveParkingDetails() {
     if (!currentUser || !currentUser.id || String(currentUser.id).startsWith('guest_')) {
         alert('Чтобы предложить изменения, войдите в аккаунт.');
