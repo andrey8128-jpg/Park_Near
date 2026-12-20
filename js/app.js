@@ -2191,60 +2191,75 @@ if (hasOccupancy) {
     const house = data.houseNumber || '';
     const parkingId = String(currentParkingId ?? '');
     const address = [street, house].filter(Boolean).join(', ');
+    const hasPaidInfo = typeof data.isPaid === 'boolean';
+    const costLabel = data.isPaid ? 'Платная' : 'Бесплатная';
+    const description = String(data.description || '').trim();
     content.innerHTML = `
         <div class="pn-manage">
-            <button
-                type="button"
-                class="pn-manage-back"
-                onclick="returnToParkingCard()"
-                aria-label="Вернуться к карточке парковки"
-            >
+            <button type="button" class="pn-manage-back" onclick="returnToParkingCard()" aria-label="Вернуться к карточке парковки">
                 ${window.pnIcon('arrowLeft', {size:18})}
                 <span>Назад к парковке</span>
             </button>
-            <div class="pn-manage-heading">
-                <div class="pn-manage-heading-icon">
-                  ${window.pnIcon('parking', {size:24})}
-                </div>
+
+            <section class="pn-manage-heading" aria-label="Информация о парковке">
+                <div class="pn-manage-heading-icon">${window.pnIcon('parking', {size:24})}</div>
                 <div class="pn-manage-heading-text">
                     <h2>${safeVal(data.name || 'Парковка')}</h2>
-                    <p>
-                    ${window.pnIcon('mapPin', {size:16})}
-                        ${safeVal(address || 'Адрес не указан')}
-                    </p>
+                    <p>${window.pnIcon('mapPin', {size:16})}<span>${safeVal(address || 'Адрес не указан')}</span></p>
                 </div>
-            </div>
-            <div class="pn-manage-summary">
+            </section>
+
+            <section class="pn-manage-summary" aria-label="Состояние парковки">
                 <div class="pn-manage-summary-item">
                     <span>Вместимость</span>
-                    <strong>${totalSpots}</strong>
-                    <small>Всего мест</small>
+                    <strong>${totalSpots || '—'}</strong>
+                    <small>${totalSpots ? 'Всего мест' : 'Нет данных'}</small>
                 </div>
-                <div class="pn-manage-summary-item">
-        <span>Статус</span>
-        <strong>${safeVal(currentStatus)}</strong>
-       <small>
-    ${hasOccupancy
-        ? `Свободно ${freeSpots} из ${totalSpots} мест · ${lastUpdateText}`
-        : 'Вместимость парковки не указана'}
-</small>
-</div>
-            </div>
-            <div class="pn-manage-section">
+                <div class="pn-manage-summary-item pn-manage-summary-status">
+                    <span>Статус</span>
+                    <strong>${safeVal(currentStatus)}</strong>
+                    <small>${hasOccupancy
+                        ? `Свободно ${freeSpots} из ${totalSpots} мест · ${safeVal(lastUpdateText)}`
+                        : 'Вместимость парковки не указана'}</small>
+                </div>
+            </section>
+
+            <section class="pn-manage-section" aria-labelledby="pnManageDataTitle">
                 <div class="pn-manage-section-title">
-                    <span>${window.pnIcon('settings', {size:18})}</span>
-                    <div><strong>Основные данные</strong><small>Название, адрес и вместимость</small></div>
+                    <span>${window.pnIcon('settings', {size:19})}</span>
+                    <div><strong id="pnManageDataTitle">Основные данные</strong><small>Информация о парковочной зоне</small></div>
                 </div>
-                ${canSuggestChanges ? `
-                    <button type="button" class="pn-manage-action" onclick="window.toggleParkingEditor()">
-                        <span>
-                        ${window.pnIcon('edit', {size:16})}
-                        Предложить изменения
+                <div class="pn-manage-data-list">
+                    <div class="pn-manage-data-row">
+                        <span>Адрес</span>
+                        <strong>${safeVal(address || 'Не указан')}</strong>
+                    </div>
+                    ${hasPaidInfo ? `
+                        <div class="pn-manage-data-row"><span>Стоимость</span><strong>${costLabel}</strong></div>
+                    ` : ''}
+                    ${description ? `
+                        <div class="pn-manage-data-row pn-manage-data-row-description"><span>Описание</span><strong>${safeVal(description)}</strong></div>
+                    ` : ''}
+                </div>
+            </section>
+
+            ${canSuggestChanges ? `
+                <section class="pn-manage-edit-block" aria-label="Предложение изменений">
+                    <button type="button" id="parkingEditorToggle" class="pn-manage-action-card"
+                        onclick="window.toggleParkingEditor()" aria-expanded="false" aria-controls="parkingEditorForm">
+                        <span class="pn-manage-action-icon">${window.pnIcon('edit', {size:23})}</span>
+                        <span class="pn-manage-action-copy">
+                            <strong>Предложить изменение</strong>
+                            <small>Уточните адрес, вместимость или описание парковки. Все предложения проходят модерацию.</small>
                         </span>
-                        <span>›</span>
+                        <span class="pn-manage-action-arrow" aria-hidden="true">›</span>
                     </button>
+
                     <div id="parkingEditorForm" class="pn-manage-form" style="display:none">
-                        <p class="pn-manage-info">Предложенные изменения сначала проверит модератор. Опубликованные данные парковки не изменятся до одобрения.</p>
+                        <div class="pn-manage-form-intro">
+                            <strong>Какие данные нужно исправить?</strong>
+                            <p>Опубликованная информация не изменится, пока модератор не проверит предложение.</p>
+                        </div>
                         <label for="editParkingName">Название парковки</label>
                         <input type="text" id="editParkingName" value="${safeVal(data.name || '')}" placeholder="Название парковки">
                         <label for="editParkingStreet">Улица</label>
@@ -2261,17 +2276,19 @@ if (hasOccupancy) {
                             <button type="button" class="pn-manage-cancel" onclick="window.toggleParkingEditor()">Отмена</button>
                         </div>
                     </div>
-                ` : `
-                    <p class="pn-manage-info">Чтобы предложить изменения, войдите в аккаунт.</p>
-                `}
-            </div>
+                </section>
+            ` : `
+                <div class="pn-manage-info pn-manage-login-note">Чтобы предложить исправление данных парковки, войдите в аккаунт.</div>
+            `}
         </div>
     `;
     window.toggleParkingEditor = function () {
         const form = document.getElementById('parkingEditorForm');
+        const button = document.getElementById('parkingEditorToggle');
         if (!form) return;
         const isHidden = getComputedStyle(form).display === 'none';
-        form.style.display = isHidden ? 'block' : 'none';
+        form.style.display = isHidden ? 'flex' : 'none';
+        if (button) button.setAttribute('aria-expanded', String(isHidden));
     };
 }
 // ============================================
