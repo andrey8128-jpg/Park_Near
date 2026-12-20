@@ -691,6 +691,64 @@ test('PATCH rejects geometry changes without the full polygon and center', async
     assert.equal(response.status, 400);
 });
 
+test('PATCH boundary suggestion keeps published polygon unchanged until moderator approval', async () => {
+    const moderator = await createUser('moderator', { nickname: 'Модератор' });
+    process.env.PARKNEAR_MODERATOR_USER_ID = moderator.id;
+    const owner = await createUser('user');
+    const proposer = await createUser('user');
+    const parking = await createParking(owner.id);
+    const proposedCoordinates = [
+        [52.52000, 13.40500],
+        [52.52000, 13.40506],
+        [52.52005, 13.40506],
+        [52.52005, 13.40500]
+    ];
+    const lat = proposedCoordinates.reduce((sum, point) => sum + point[0], 0) / proposedCoordinates.length;
+    const lng = proposedCoordinates.reduce((sum, point) => sum + point[1], 0) / proposedCoordinates.length;
+
+    const response = await request('/api/parkings/' + parking.id, {
+        token: proposer.token,
+        method: 'PATCH',
+        body: { coordinates: proposedCoordinates, lat, lng }
+    });
+    const proposal = await response.json();
+
+    assert.equal(response.status, 202);
+    assert.equal(proposal.success, true);
+    assert.equal(proposal.status, 'pending');
+
+    const beforeApproval = await pool.query(
+        'SELECT data FROM parkings WHERE id = $1',
+        [parking.id]
+    );
+    assert.deepEqual(beforeApproval.rows[0].data.coordinates, validCoordinates);
+
+    const moderation = await pool.query(
+        'SELECT action, proposed_data, original_data, status FROM parking_moderation WHERE id = $1',
+        [proposal.moderationId]
+    );
+    assert.equal(moderation.rows[0].action, 'update');
+    assert.equal(moderation.rows[0].status, 'pending');
+    assert.deepEqual(moderation.rows[0].proposed_data.coordinates, proposedCoordinates);
+    assert.deepEqual(moderation.rows[0].original_data.coordinates, validCoordinates);
+
+    const approvalResponse = await request(
+        '/api/moderation/' + proposal.moderationId + '/approve',
+        { token: moderator.token, method: 'POST', body: {} }
+    );
+    const approval = await approvalResponse.json();
+    assert.equal(approvalResponse.status, 200);
+    assert.equal(approval.success, true);
+
+    const afterApproval = await pool.query(
+        'SELECT data FROM parkings WHERE id = $1',
+        [parking.id]
+    );
+    assert.deepEqual(afterApproval.rows[0].data.coordinates, proposedCoordinates);
+    assert.equal(afterApproval.rows[0].data.lat, lat);
+    assert.equal(afterApproval.rows[0].data.lng, lng);
+});
+ 
 test('PATCH allows registered users to suggest metadata changes without publishing them', async () => {
     const owner = await createUser();
     const other = await createUser();
