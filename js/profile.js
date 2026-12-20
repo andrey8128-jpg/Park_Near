@@ -1123,6 +1123,7 @@ function viewModerationRequest(item) {
                 type: 'yandex#hybrid',
                 controls: ['zoomControl']
             });
+            attachMapLayerSwitcher(viewMap, mapContainer);
             if (validPolygon) {
                 const polygon = new ymaps.Polygon(
                     [coordinates],
@@ -1309,6 +1310,7 @@ function openModerationMapEditor(data) {
                     zoom: 18,
                     controls: ['zoomControl']
                 });
+                attachMapLayerSwitcher(editorMap, canvas);
                 editorPolygon = new ymaps.Polygon(
                     hasValidPolygon ? [coordinates] : [],
                     {},
