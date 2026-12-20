@@ -2280,6 +2280,34 @@ if (hasOccupancy) {
             ` : `
                 <div class="pn-manage-info pn-manage-login-note">Чтобы предложить исправление данных парковки, войдите в аккаунт.</div>
             `}
+
+${canSuggestChanges && Array.isArray(data.coordinates) && data.coordinates.length >= 3 ? `
+                <section class="pn-manage-edit-block" aria-label="Изменение границ парковки">
+                    <button type="button" class="pn-manage-action-card pn-boundary-action"
+                        onclick="window.openParkingBoundaryEditor()" aria-haspopup="dialog">
+                        <span class="pn-manage-action-icon">${window.pnIcon('map', {size:23})}</span>
+                        <span class="pn-manage-action-copy">
+                            <strong>Предложить изменение границ зоны</strong>
+                            <small>Уточните контур парковки на карте. Новые границы появятся после проверки модератором.</small>
+                        </span>
+                        <span class="pn-manage-action-arrow" aria-hidden="true">›</span>
+                    </button>
+                </section>
+                <div id="pnBoundaryEditorOverlay" class="pn-boundary-overlay" hidden aria-hidden="true">
+                    <section class="pn-boundary-dialog" role="dialog" aria-modal="true" aria-labelledby="pnBoundaryTitle">
+                        <header class="pn-boundary-header">
+                            <div><h3 id="pnBoundaryTitle">Изменение границ зоны</h3><p>Перетаскивайте вершины полигона, чтобы уточнить границы парковки.</p></div>
+                            <button type="button" class="pn-boundary-close" onclick="window.closeParkingBoundaryEditor()" aria-label="Закрыть редактор">×</button>
+                        </header>
+                        <div id="pnBoundaryEditorMap" class="pn-boundary-map"></div>
+                        <p id="pnBoundaryEditorHint" class="pn-boundary-hint" aria-live="polite">Изменения пока видны только вам.</p>
+                        <div class="pn-boundary-actions">
+                            <button type="button" class="pn-manage-cancel" onclick="window.closeParkingBoundaryEditor()">Отмена</button>
+                            <button type="button" id="pnBoundarySubmit" class="pn-manage-save" onclick="window.submitParkingBoundarySuggestion()">Отправить на модерацию</button>
+                        </div>
+                    </section>
+                </div>
+` : ''}
         </div>
     `;
     window.toggleParkingEditor = function () {
@@ -2291,6 +2319,170 @@ if (hasOccupancy) {
         if (button) button.setAttribute('aria-expanded', String(isHidden));
     };
 }
+
+// ============================================
+// ПРЕДЛОЖЕНИЕ ИЗМЕНЕНИЯ ГРАНИЦ ПАРКОВКИ
+// ============================================
+window.pnParkingBoundaryEditor = window.pnParkingBoundaryEditor || {
+    map: null, polygon: null, coordinates: [], originalCoordinates: [],
+    parkingId: null, closed: true
+};
+
+window.openParkingBoundaryEditor = function () {
+    const state = window.pnParkingBoundaryEditor;
+    const overlay = document.getElementById('pnBoundaryEditorOverlay');
+    const mapContainer = document.getElementById('pnBoundaryEditorMap');
+    const source = currentParkingData?.coordinates;
+    if (!overlay || !mapContainer || !currentParkingId ||
+        !Array.isArray(source) || source.length < 3) {
+        showToast('У этой парковки нет корректного контура для редактирования', 3000);
+        return;
+    }
+    if (typeof ymaps === 'undefined') {
+        showToast('Карта ещё не готова. Попробуйте позже.', 2500);
+        return;
+    }
+    if (state.map) window.closeParkingBoundaryEditor();
+    const coordinates = source.map(point => [Number(point[0]), Number(point[1])]);
+    if (coordinates.some(point =>
+        point.length !== 2 || !Number.isFinite(point[0]) ||
+        !Number.isFinite(point[1]) || point[0] < -90 ||
+        point[0] > 90 || point[1] < -180 || point[1] > 180
+    )) {
+        showToast('У парковки некорректные координаты контура', 3000);
+        return;
+    }
+    state.coordinates = coordinates.map(point => [...point]);
+    state.originalCoordinates = coordinates.map(point => [...point]);
+    state.parkingId = String(currentParkingId);
+    state.closed = false;
+    overlay.hidden = false;
+    overlay.setAttribute('aria-hidden', 'false');
+    document.body.classList.add('pn-boundary-editor-open');
+
+    ymaps.ready(() => {
+        if (state.closed) return;
+        try {
+            const center = coordinates.reduce(
+                (sum, point) => [sum[0] + point[0] / coordinates.length, sum[1] + point[1] / coordinates.length],
+                [0, 0]
+            );
+            state.map = new ymaps.Map(mapContainer, {
+                center, zoom: 19, type: 'yandex#hybrid', controls: ['zoomControl']
+            }, { suppressMapOpenBlock: true });
+            state.polygon = new ymaps.Polygon(
+                [state.coordinates],
+                { hintContent: 'Границы парковочной зоны' },
+                { fillColor: '#3986D733', strokeColor: '#3986D7', strokeWidth: 4, strokeOpacity: 0.95 }
+            );
+            state.map.geoObjects.add(state.polygon);
+            state.polygon.editor.startEditing();
+            const bounds = state.polygon.geometry.getBounds();
+            if (bounds) state.map.setBounds(bounds, { checkZoomRange: true, zoomMargin: 36 });
+            state.polygon.events.add('geometrychange', () => {
+                const ring = state.polygon?.geometry.getCoordinates()?.[0];
+                if (!Array.isArray(ring) || ring.length < 3) return;
+                state.coordinates = ring.map(point => [Number(point[0]), Number(point[1])]);
+                const hint = document.getElementById('pnBoundaryEditorHint');
+                if (hint) hint.textContent = 'Вершин контура: ' + state.coordinates.length + '. Изменения пока видны только вам.';
+            });
+            setTimeout(() => state.map?.container.fitToViewport(), 80);
+        } catch (error) {
+            console.error('Ошибка открытия редактора границ парковки:', error);
+            showToast('Не удалось открыть редактор границ', 3000);
+            window.closeParkingBoundaryEditor();
+        }
+    });
+};
+
+window.closeParkingBoundaryEditor = function () {
+    const state = window.pnParkingBoundaryEditor;
+    state.closed = true;
+    if (state.map) {
+        try { state.map.destroy(); } catch (error) {
+            console.warn('Не удалось закрыть карту редактора границ:', error);
+        }
+    }
+    state.map = null;
+    state.polygon = null;
+    state.coordinates = [];
+    state.originalCoordinates = [];
+    state.parkingId = null;
+    const overlay = document.getElementById('pnBoundaryEditorOverlay');
+    if (overlay) {
+        overlay.hidden = true;
+        overlay.setAttribute('aria-hidden', 'true');
+    }
+    document.body.classList.remove('pn-boundary-editor-open');
+};
+
+window.submitParkingBoundarySuggestion = async function () {
+    const state = window.pnParkingBoundaryEditor;
+    if (!state.parkingId || !Array.isArray(state.coordinates) || state.coordinates.length < 3) {
+        showToast('Контур должен содержать минимум 3 точки', 2500);
+        return;
+    }
+    const coordinates = state.coordinates.map(point => [Number(point[0]), Number(point[1])]);
+    if (coordinates.length > 200 || coordinates.some(point =>
+        point.length !== 2 || !Number.isFinite(point[0]) ||
+        !Number.isFinite(point[1]) || point[0] < -90 ||
+        point[0] > 90 || point[1] < -180 || point[1] > 180
+    )) {
+        showToast('Проверьте координаты контура', 3000);
+        return;
+    }
+    if (typeof window.checkPolygonSize === 'function') {
+        const validation = window.checkPolygonSize(coordinates);
+        if (!validation.valid) {
+            showToast(validation.error || 'Некорректный контур парковки', 3500);
+            return;
+        }
+    }
+    if (JSON.stringify(coordinates) === JSON.stringify(state.originalCoordinates)) {
+        showToast('Вы не изменили границы парковки', 2500);
+        return;
+    }
+    const token = localStorage.getItem('parkNearSessionToken');
+    if (!token) {
+        showToast('Для отправки предложения необходимо войти в аккаунт', 3000);
+        return;
+    }
+    const lat = coordinates.reduce((sum, point) => sum + point[0], 0) / coordinates.length;
+    const lng = coordinates.reduce((sum, point) => sum + point[1], 0) / coordinates.length;
+    const button = document.getElementById('pnBoundarySubmit');
+    if (button) {
+        button.disabled = true;
+        button.textContent = 'Отправляем...';
+    }
+    try {
+        const response = await fetch(
+            window.PARKNEAR_API_URL + '/api/parkings/' + encodeURIComponent(state.parkingId),
+            {
+                method: 'PATCH',
+                headers: {
+                    'Content-Type': 'application/json',
+                    'Authorization': 'Bearer ' + token
+                },
+                body: JSON.stringify({ coordinates, lat, lng })
+            }
+        );
+        const result = await response.json();
+        if (!response.ok || !result.success) {
+            throw new Error(result.error || 'Не удалось отправить границы на модерацию');
+        }
+        window.closeParkingBoundaryEditor();
+        showToast('Новые границы отправлены на модерацию', 3000);
+    } catch (error) {
+        console.error('Ошибка отправки предложения границ парковки:', error);
+        showToast(error.message || 'Не удалось отправить предложение', 3500);
+    } finally {
+        if (button) {
+            button.disabled = false;
+            button.textContent = 'Отправить на модерацию';
+        }
+    }
+};
+
 // ============================================
 // ОТОБРАЖЕНИЕ ОДНОГО СОБЫТИЯ ПАРКОВКИ
 // ============================================
