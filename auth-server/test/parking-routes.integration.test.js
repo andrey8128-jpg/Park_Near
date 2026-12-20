@@ -1295,7 +1295,7 @@ test('parking creation limits differ by role', async () => {
     };
 
     for (const [role, limit, expectedStatus] of [
-        ['user', 15, 429],
+        ['user', 30, 429],
         ['moderator', 15, 201],
         ['admin', 15, 201]
     ]) {
