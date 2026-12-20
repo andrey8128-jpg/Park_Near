@@ -2725,6 +2725,7 @@ async function saveHomeAddresses(addresses) {
                 zoom: 15,
                 controls: ['zoomControl']
             });
+            attachMapLayerSwitcher(addressPickerMap, document.getElementById('addressPickerMap'));
             addressPickerMap.events.add('click', e => {
                 setAddressPickerCoords(e.get('coords'));
             });

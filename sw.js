@@ -1,4 +1,4 @@
-const CACHE_NAME = 'parknear-shell-v217';
+const CACHE_NAME = 'parknear-shell-v219';
 const BASE_PATH = new URL('.', self.location.href).pathname;
 const DEFAULT_ICON = `${BASE_PATH}assets/images/logo.png`;
 
@@ -9,7 +9,7 @@ const APP_FILES = [
     './assets/images/logo.png',
 
     // CSS
-    './css/style.css?v=20261214-1',
+    './css/style.css?v=20261220-3',
     './css/splash.css?v=20261208-2',
     './css/edit.park.css?v=20261220-2',
     './css/park.card.css?v=20261209-1',
@@ -21,8 +21,8 @@ const APP_FILES = [
     // JavaScript
     './js/offline-storage.js?v=20261206-6',
     './js/parking-layout.js?v=20261215-4',
-    './js/map.js?v=20261219-2',
-    './js/app.js?v=20261220-2',
+    './js/map.js?v=20261220-3',
+    './js/app.js?v=20261220-3',
     './js/online-counter.js?v=20261212-1',
     './js/parking-capacity.js?v=20261208-1',
     './js/push-notifications.js?v=20261211-4',
@@ -31,9 +31,9 @@ const APP_FILES = [
     './js/icons.js?v=20261207-1',
     './js/car-selector.js?v=20261205-5',
     './js/active-parking.js?v=20261205-5',
-    './js/parking-creator.js?v=20261211-6',
-    './js/profile.js?v=20261217-1',
-    './js/my-addresses.js?v=20261214-3',
+    './js/parking-creator.js?v=20261220-3',
+    './js/profile.js?v=20261220-3',
+    './js/my-addresses.js?v=20261220-3',
     './js/favorites.js?v=20261214-2',
     './js/settings.js?v=20261214-1',
     './js/onboarding.js?v=20261214-1',
