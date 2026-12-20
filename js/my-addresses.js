@@ -179,6 +179,7 @@ content.innerHTML = `
                     zoom: 16,
                     controls: ['zoomControl']
                 });
+                attachMapLayerSwitcher(addressSelectionMap, document.getElementById('pnAddressPickerMap'));
                 addressSelectionMap.events.add('click', event => {
                     selectAddressPoint(event.get('coords'));
                 });
