@@ -771,6 +771,7 @@ function switchModerationTab(action) {
 
 function renderModerationQueueCard(item) {
     const isUpdate = item.action === 'update';
+    const isDelete = item.action === 'delete';
     const proposed = item.proposedData || {};
     const original = item.originalData || {};
     const current = item.currentData || {};
@@ -783,7 +784,7 @@ function renderModerationQueueCard(item) {
     ].filter(Boolean).join(', ');
     const safeId = escapeHtml(item.id);
     const safeName = escapeHtml(
-        after.name || (isUpdate ? 'Изменение парковки' : 'Новая парковка')
+        after.name || (isDelete ? 'Удаление парковки' : isUpdate ? 'Изменение парковки' : 'Новая парковка')
     );
     const safeAddress = escapeHtml(address || after.address || 'Адрес не указан');
     const safeAuthor = escapeHtml(
@@ -808,7 +809,9 @@ function renderModerationQueueCard(item) {
         if (typeof value === 'object') return JSON.stringify(value);
         return String(value);
     };
-    const changes = isUpdate
+    const changes = isDelete
+        ? `<div class="pn-moderation-change"><span>Причина удаления</span><div><strong>${escapeHtml(String(proposed.reason || 'Причина не указана'))}</strong></div></div>`
+        : isUpdate
         ? Object.keys(proposed).map(key => `
             <div class="pn-moderation-change">
                 <span>${escapeHtml(fieldLabels[key] || key)}</span>
@@ -821,11 +824,11 @@ function renderModerationQueueCard(item) {
         : '';
 
     return `
-        <article class="pn-moderation-card" data-moderation-card="${safeId}" data-moderation-type="${isUpdate ? 'update' : 'create'}">
+        <article class="pn-moderation-card" data-moderation-card="${safeId}" data-moderation-type="${isDelete ? 'delete' : isUpdate ? 'update' : 'create'}">
             <div class="pn-moderation-card-main">
                 <div class="pn-moderation-card-header">
                     <div class="pn-moderation-card-title">${safeName}</div>
-                    <span class="pn-moderation-card-status">${isUpdate ? 'Предложение изменений' : 'Новая заявка'}</span>
+                    <span class="pn-moderation-card-status">${isDelete ? 'Предложение удаления' : isUpdate ? 'Предложение изменений' : 'Новая заявка'}</span>
                 </div>
                 <div class="pn-moderation-card-address">
                     <span class="pn-moderation-card-icon">⌖</span>
@@ -835,7 +838,7 @@ function renderModerationQueueCard(item) {
                     <span><b>P</b> ${Number(after.totalSpots) || 0} мест</span>
                     <span><b>●</b> ${safeAuthor}</span>
                 </div>
-                ${isUpdate ? `<div class="pn-moderation-changes">${changes}</div>` : ''}
+                ${isUpdate || isDelete ? `<div class="pn-moderation-changes">${changes}</div>` : ''}
             </div>
             <div class="pn-moderation-card-actions">
                 <button type="button" class="pn-moderation-action"
@@ -896,7 +899,7 @@ async function loadModerationQueue(options = {}) {
 
         const items = Array.isArray(result.items) ? result.items : [];
         const createItems = items.filter(item => item.action === 'create');
-        const updateItems = items.filter(item => item.action === 'update');
+        const updateItems = items.filter(item => item.action === 'update' || item.action === 'delete');
 
         const countBadge = document.getElementById('moderationQueueCount');
         const createCount = document.getElementById('moderationCreateQueueCount');
