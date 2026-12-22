@@ -2556,6 +2556,41 @@ app.post(
                 });
             }
 
+            if (moderation.action === 'delete') {
+                const reason = String(moderation.proposed_data?.reason || '').trim();
+                if (!moderation.parking_id || reason.length < 10 || reason.length > 1000) {
+                    await client.query('ROLLBACK');
+                    return res.status(422).json({ success: false, error: 'Данные предложения удаления некорректны' });
+                }
+                const parkingResult = await client.query('SELECT data FROM parkings WHERE id = $1 FOR UPDATE', [moderation.parking_id]);
+                if (parkingResult.rowCount === 0) {
+                    await client.query('ROLLBACK');
+                    return res.status(404).json({ success: false, error: 'Парковка уже не существует' });
+                }
+                const activeSessions = await client.query(
+                    "SELECT id FROM parking_sessions WHERE data->>'parkingId' = $1 AND data->>'active' = 'true' LIMIT 1",
+                    [String(moderation.parking_id)]
+                );
+                if (activeSessions.rowCount > 0) {
+                    await client.query('ROLLBACK');
+                    return res.status(409).json({ success: false, error: 'Нельзя удалить парковку, пока на ней есть активные сессии' });
+                }
+                await client.query('DELETE FROM favorites WHERE parking_id = $1', [moderation.parking_id]);
+                await client.query('DELETE FROM parking_confirmations WHERE parking_id = $1', [moderation.parking_id]);
+                await client.query('DELETE FROM parkings WHERE id = $1', [moderation.parking_id]);
+                await client.query(
+                    "UPDATE parking_moderation SET status = 'approved', reviewed_by = $2, review_comment = $3, reviewed_at = NOW() WHERE id = $1 AND status = 'pending'",
+                    [moderationId, req.authUser.id, comment]
+                );
+                await client.query('COMMIT');
+                await sendPushToUser(moderation.user_id, {
+                    title: 'Park Near',
+                    body: 'Предложение об удалении парковки одобрено',
+                    tag: 'moderation-delete-approved-' + moderationId
+                });
+                return res.json({ success: true, message: 'Парковочная зона удалена', parkingId: moderation.parking_id, moderationId });
+            }
+
             if (moderation.action !== 'create') {
                 await client.query('ROLLBACK');
                 return res.status(409).json({
@@ -5776,6 +5811,56 @@ app.patch('/api/parkings/:id', requireAuth, requireRegisteredUser, parkingManage
         validation.updates
     );
 });
+
+// Предложение удалить опубликованную парковочную зону.
+// Сам пользователь парковку не удаляет: решение принимает модератор.
+app.post(
+    '/api/parkings/:id/delete-suggestions',
+    requireAuth,
+    parkingManagementRateLimiter,
+    async (req, res) => {
+        const reason = typeof req.body?.reason === 'string' ? req.body.reason.trim() : '';
+        if (reason.length < 10 || reason.length > 1000) {
+            return res.status(400).json({ success: false, error: 'Причина должна содержать от 10 до 1000 символов' });
+        }
+        const parkingId = String(req.params.id || '').trim();
+        if (!parkingId || parkingId.length > 128) {
+            return res.status(400).json({ success: false, error: 'Некорректный идентификатор парковки' });
+        }
+        let client;
+        try {
+            client = await pool.connect();
+            await client.query('BEGIN');
+            await client.query('SELECT pg_advisory_xact_lock(hashtext($1))', ['parking-delete-suggestion:' + parkingId]);
+            const parkingResult = await client.query('SELECT data FROM parkings WHERE id = $1 FOR UPDATE', [parkingId]);
+            if (parkingResult.rowCount === 0) {
+                await client.query('ROLLBACK');
+                return res.status(404).json({ success: false, error: 'Парковка не найдена' });
+            }
+            const pending = await client.query(
+                "SELECT id FROM parking_moderation WHERE parking_id = $1 AND action = 'delete' AND status = 'pending' LIMIT 1",
+                [parkingId]
+            );
+            if (pending.rowCount > 0) {
+                await client.query('ROLLBACK');
+                return res.status(409).json({ success: false, error: 'Предложение об удалении этой парковки уже находится на проверке' });
+            }
+            const moderationId = crypto.randomUUID();
+            await client.query(
+                "INSERT INTO parking_moderation (id, parking_id, user_id, action, proposed_data, original_data, status) VALUES ($1, $2, $3, 'delete', $4::jsonb, $5::jsonb, 'pending')",
+                [moderationId, parkingId, String(req.authUser.id), JSON.stringify({ reason }), JSON.stringify(parkingResult.rows[0].data || {})]
+            );
+            await client.query('COMMIT');
+            return res.status(201).json({ success: true, moderationId });
+        } catch (error) {
+            if (client) { try { await client.query('ROLLBACK'); } catch (rollbackError) {} }
+            console.error('Ошибка предложения удаления парковки:', error);
+            return res.status(500).json({ success: false, error: 'Не удалось отправить предложение об удалении' });
+        } finally {
+            if (client) client.release();
+        }
+    }
+);
 // ============================================
 // УДАЛЕНИЕ ПАРКОВКИ В POSTGRESQL
 // ============================================
