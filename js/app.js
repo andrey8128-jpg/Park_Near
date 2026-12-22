@@ -1033,8 +1033,8 @@ async function logoutUser() {
             );
         }
         const shouldFinish = confirm(
-            'У вас есть активная парковка.\\n\\n' +
-            'Перед выходом из аккаунта необходимо её завершить.\\n\\n' +
+            'У вас есть активная парковка.\n\n' +
+            'Перед выходом из аккаунта необходимо её завершить.\n\n' +
             'Завершить парковку и выйти?'
         );
         if (!shouldFinish) return;
@@ -1042,7 +1042,7 @@ async function logoutUser() {
         const finished = await endParkingSession(activeParking.parkingId);
         if (!finished) {
             alert(
-                'Выход отменён. Активная парковка не завершена.\\n' +
+                'Выход отменён. Активная парковка не завершена.\n' +
                 'Проверьте подключение к интернету и попробуйте снова.'
             );
             return;
