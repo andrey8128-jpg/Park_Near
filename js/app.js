@@ -1047,10 +1047,16 @@ async function logoutUser() {
             );
             return;
         }
-    } else if (typeof window.clearLocalActiveParking === 'function') {
-        // Удаляем устаревшее локальное состояние, если сервер подтвердил,
-        // что активной парковки больше нет.
-        window.clearLocalActiveParking();
+    } else {
+        if (typeof window.clearLocalActiveParking === 'function') {
+            // Удаляем устаревшее локальное состояние, если сервер подтвердил,
+            // что активной парковки больше нет.
+            window.clearLocalActiveParking();
+        }
+
+        if (!confirm('Вы действительно хотите выйти из аккаунта?')) {
+            return;
+        }
     }
 
     const sessionToken = localStorage.getItem('parkNearSessionToken');
