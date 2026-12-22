@@ -2186,6 +2186,8 @@ if (hasOccupancy) {
     }
 }
     const canSuggestChanges = !!currentUser?.id && !String(currentUser.id).startsWith('guest_');
+    const canSuggestDeletion = !!currentUser?.id;
+    const isParkingAuthor = !!currentUser?.id && String(currentUser.id) === String(data.authorId);
     const safeVal = value => String(value ?? '').replace(/&/g, '&amp;').replace(/"/g, '&quot;').replace(/'/g, '&#39;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
     const street = data.street || '';
     const house = data.houseNumber || '';
@@ -2290,8 +2292,64 @@ if (hasOccupancy) {
             ` : `
                 <div class="pn-manage-info pn-manage-login-note">Чтобы предложить исправление данных парковки, войдите в аккаунт.</div>
             `}
+            ${canSuggestDeletion ? `
+                <button type="button" class="pn-manage-action-card"
+                    onclick="window.submitParkingDeletionSuggestion()">
+                    <span class="pn-manage-action-icon">${window.pnIcon('info', {size:23})}</span>
+                    <span class="pn-manage-action-copy">
+                        <strong>Предложить удалить парковочную зону</strong>
+                        <small>Укажите причину. Предложение проверит модератор, зона не удалится автоматически.</small>
+                    </span>
+                    <span class="pn-manage-action-arrow" aria-hidden="true">›</span>
+                </button>
+            ` : ''}
+            ${isParkingAuthor ? `
+                <button type="button" class="pn-manage-action-card pn-manage-delete-card"
+                    onclick="deleteParking('${safeVal(parkingId)}')">
+                    <span class="pn-manage-action-icon">${window.pnIcon('trash', {size:23})}</span>
+                    <span class="pn-manage-action-copy">
+                        <strong>Удалить парковочную зону</strong>
+                        <small>Удаление собственной зоны. Перед действием потребуется подтверждение.</small>
+                    </span>
+                    <span class="pn-manage-action-arrow" aria-hidden="true">›</span>
+                </button>
+            ` : ''}
         </div>
     `;
+    window.submitParkingDeletionSuggestion = async function () {
+        const reason = window.prompt('Почему нужно удалить эту парковочную зону? Укажите не менее 10 символов:');
+        if (reason === null) return;
+        const normalizedReason = String(reason).trim();
+        if (normalizedReason.length < 10 || normalizedReason.length > 1000) {
+            showToast('Причина должна содержать от 10 до 1000 символов');
+            return;
+        }
+        const token = localStorage.getItem('parkNearSessionToken');
+        if (!token) {
+            showToast('Не удалось определить сессию. Войдите в аккаунт заново.');
+            return;
+        }
+        try {
+            const response = await fetch(
+                `${window.PARKNEAR_API_URL}/api/parkings/${encodeURIComponent(parkingId)}/delete-suggestions`,
+                {
+                    method: 'POST',
+                    headers: {
+                        'Content-Type': 'application/json',
+                        'Authorization': `Bearer ${token}`
+                    },
+                    body: JSON.stringify({ reason: normalizedReason })
+                }
+            );
+            const result = await response.json();
+            if (!response.ok || !result.success) {
+                throw new Error(result.error || 'Не удалось отправить предложение');
+            }
+            showToast('Предложение отправлено на проверку');
+        } catch (error) {
+            showToast(error.message || 'Не удалось отправить предложение');
+        }
+    };
     window.toggleParkingEditor = function () {
         const form = document.getElementById('parkingEditorForm');
         const button = document.getElementById('parkingEditorToggle');

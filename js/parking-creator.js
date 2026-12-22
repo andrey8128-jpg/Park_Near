@@ -895,7 +895,7 @@ async function deleteParking(parkingId) {
         if (!parking) {
             return showToast('Парковка не найдена в кэше');
         }
-        if (parking.authorId !== currentUser.id) {
+        if (String(parking.authorId) !== String(currentUser.id)) {
             return showToast('Удалять парковку может только её автор');
         }
         const sessionToken = localStorage.getItem('parkNearSessionToken');
