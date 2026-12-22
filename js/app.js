@@ -1004,41 +1004,60 @@ async function logoutUser() {
         alert('Вы уже вышли из аккаунта.');
         return;
     }
-    // Проверяем локальную активную парковку.
-    const activeParking =
+
+    // Локальное состояние может отсутствовать после очистки браузера.
+    // Перед выходом сверяем активную парковку с PostgreSQL.
+    let activeParking =
         typeof window.getLocalActiveParking === 'function'
             ? window.getLocalActiveParking()
             : null;
-    // Если парковка активна, сначала предлагаем её завершить.
-    if (activeParking) {
-        const shouldFinish = confirm(
-            'У вас есть активная парковка.\n\n' +
-            'Перед выходом из аккаунта необходимо её завершить.\n\n' +
-            'Завершить парковку и выйти?'
-        );
-        if (!shouldFinish) {
+
+    if (!activeParking) {
+        const serverSession = await getUserActiveParkingSession();
+        if (serverSession === undefined) {
+            alert(
+                'Не удалось проверить активную парковку на сервере. ' +
+                'Проверьте подключение и повторите выход.'
+            );
             return;
         }
-        const finished = await endParkingSession(
-            activeParking.parkingId
+        if (serverSession) {
+            activeParking = {
+                parkingId: String(serverSession.parkingId),
+                parkingName: serverSession.parkingName || 'Парковка',
+                startedAt: serverSession.startedAt
+            };
+            if (typeof window.setLocalActiveParking === 'function') {
+                window.setLocalActiveParking(
+                    activeParking.parkingId,
+                    activeParking.parkingName,
+                    activeParking.startedAt
+                );
+            }
+        }
+    }
+
+    if (activeParking) {
+        const shouldFinish = confirm(
+            'У вас есть активная парковка.\\n\\n' +
+            'Перед выходом из аккаунта необходимо её завершить.\\n\\n' +
+            'Завершить парковку и выйти?'
         );
-        // Если сервер не подтвердил завершение,
-        // не выходим и сохраняем локальную парковку.
+        if (!shouldFinish) return;
+
+        const finished = await endParkingSession(activeParking.parkingId);
         if (!finished) {
             alert(
-                'Выход отменён. Активная парковка не завершена.\n' +
+                'Выход отменён. Активная парковка не завершена.\\n' +
                 'Проверьте подключение к интернету и попробуйте снова.'
             );
             return;
         }
-    } else {
-        if (!confirm('Вы действительно хотите выйти из аккаунта?')) {
-            return;
-        }
+    } else if (!confirm('Вы действительно хотите выйти из аккаунта?')) {
+        return;
     }
-    const sessionToken = localStorage.getItem(
-        'parkNearSessionToken'
-    );
+
+    const sessionToken = localStorage.getItem('parkNearSessionToken');
     try {
         if (sessionToken) {
             const response = await fetch(
@@ -1051,9 +1070,7 @@ async function logoutUser() {
                 }
             );
             if (!response.ok && response.status !== 401) {
-                throw new Error(
-                    'Сервер не смог завершить сессию.'
-                );
+                throw new Error('Сервер не смог завершить сессию.');
             }
         }
         localStorage.removeItem('parkNearSessionToken');
