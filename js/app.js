@@ -2295,7 +2295,7 @@ if (hasOccupancy) {
             ${canSuggestDeletion ? `
                 <button type="button" class="pn-manage-action-card"
                     onclick="window.submitParkingDeletionSuggestion()">
-                    <span class="pn-manage-action-icon">${window.pnIcon('flag', {size:23})}</span>
+                    <span class="pn-manage-action-icon">${window.pnIcon('info', {size:23})}</span>
                     <span class="pn-manage-action-copy">
                         <strong>Предложить удалить парковочную зону</strong>
                         <small>Укажите причину. Предложение проверит модератор, зона не удалится автоматически.</small>
@@ -2306,7 +2306,7 @@ if (hasOccupancy) {
             ${isParkingAuthor ? `
                 <button type="button" class="pn-manage-action-card pn-manage-delete-card"
                     onclick="deleteParking('${safeVal(parkingId)}')">
-                    <span class="pn-manage-action-icon">${window.pnIcon('trash-2', {size:23})}</span>
+                    <span class="pn-manage-action-icon">${window.pnIcon('trash', {size:23})}</span>
                     <span class="pn-manage-action-copy">
                         <strong>Удалить парковочную зону</strong>
                         <small>Удаление собственной зоны. Перед действием потребуется подтверждение.</small>
