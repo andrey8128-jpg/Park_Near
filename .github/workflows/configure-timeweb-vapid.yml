@@ -1,0 +1,121 @@
+name: Configure Timeweb Web Push (VAPID)
+
+on:
+  workflow_dispatch:
+    inputs:
+      vapid_subject:
+        description: "Contact for VAPID, e.g. mailto:admin@example.com"
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+concurrency:
+  group: timeweb-vapid-production
+  cancel-in-progress: false
+
+jobs:
+  configure:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: Install web-push key generator
+        run: npm install --no-save --no-package-lock web-push@3.6.7
+
+      - name: Safely add VAPID variables and start deployment
+        env:
+          TIMEWEB_API_TOKEN: ${{ secrets.TIMEWEB_API_TOKEN }}
+          TIMEWEB_APP_ID: ${{ secrets.TIMEWEB_APP_ID }}
+          VAPID_SUBJECT: ${{ inputs.vapid_subject }}
+        run: |
+          node <<'NODE'
+          const webpush = require('web-push');
+
+          const token = process.env.TIMEWEB_API_TOKEN;
+          const appId = process.env.TIMEWEB_APP_ID;
+          const subject = process.env.VAPID_SUBJECT;
+
+          if (!token || !appId || !subject || !/^mailto:[^\s@]+@[^\s@]+\.[^\s@]+$/.test(subject)) {
+            throw new Error('Missing API credentials or invalid VAPID contact. No changes made.');
+          }
+
+          const base = 'https://api.timeweb.cloud/api/v1/apps/' + encodeURIComponent(appId);
+          const headers = {
+            Authorization: 'Bearer ' + token,
+            Accept: 'application/json',
+            'Content-Type': 'application/json'
+          };
+
+          async function request(url, options = {}) {
+            const response = await fetch(url, { ...options, headers: { ...headers, ...(options.headers || {}) } });
+            const body = await response.text();
+            if (!response.ok) {
+              throw new Error('Timeweb API request failed with HTTP ' + response.status + '. Response body suppressed.');
+            }
+            try { return body ? JSON.parse(body) : {}; }
+            catch { throw new Error('Timeweb API returned invalid JSON. No further changes made.'); }
+          }
+
+          (async () => {
+            // Read current configuration first. Fail closed if existing secrets are hidden or incomplete.
+            const current = await request(base);
+            const app = current.app || current;
+            if (String(app.id) !== String(appId)) {
+              throw new Error('Timeweb returned an unexpected application ID. No changes made.');
+            }
+
+            const envs = app.envs;
+            if (!envs || typeof envs !== 'object' || Array.isArray(envs)) {
+              throw new Error('Current environment variables are unavailable in API response. No changes made.');
+            }
+
+            const requiredExisting = ['PGHOST', 'PGPORT', 'PGDATABASE', 'PGUSER', 'PGPASSWORD'];
+            for (const key of requiredExisting) {
+              const value = envs[key];
+              if (typeof value !== 'string' || value.length === 0 || /^[*•]+$/.test(value) || /^(hidden|redacted|masked)$/i.test(value)) {
+                throw new Error('Timeweb did not return a usable value for existing variable ' + key + '. Refusing to overwrite settings.');
+              }
+            }
+
+            const vapidKeys = ['VAPID_PUBLIC_KEY', 'VAPID_PRIVATE_KEY', 'VAPID_SUBJECT'];
+            const present = vapidKeys.filter(key => typeof envs[key] === 'string' && envs[key].length > 0);
+            if (present.length === vapidKeys.length) {
+              console.log('VAPID variables already exist. Refusing to rotate keys or overwrite subscriptions.');
+              return;
+            }
+            if (present.length !== 0) {
+              throw new Error('Only some VAPID variables already exist. Manual review required; no changes made.');
+            }
+
+            const generated = webpush.generateVAPIDKeys();
+            const mergedEnvs = {
+              ...envs,
+              VAPID_PUBLIC_KEY: generated.publicKey,
+              VAPID_PRIVATE_KEY: generated.privateKey,
+              VAPID_SUBJECT: subject
+            };
+
+            // PATCH the complete merged environment, never a three-key partial object.
+            await request(base, {
+              method: 'PATCH',
+              body: JSON.stringify({ envs: mergedEnvs })
+            });
+            console.log('VAPID variables added. Existing environment variables were included in the update.');
+
+            // Start deployment only after the settings update was accepted.
+            await request(base + '/deploy', { method: 'POST', body: '{}' });
+            console.log('Timeweb deployment requested. Check the deployment status in Timeweb Cloud.');
+          })().catch(error => {
+            console.error(error.message);
+            process.exitCode = 1;
+          });
+          NODE
