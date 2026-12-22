@@ -791,6 +791,13 @@ select.input-field {
 #settingsThemeToggleInline:checked + .theme-slider:before {
     transform: translateX(20px);
 }
+/* Web Push: отдельное состояние переключателя уведомлений */
+#pushToggle:checked + .theme-slider {
+    background-color: #2B7574;
+}
+#pushToggle:checked + .theme-slider:before {
+    transform: translateX(20px);
+}
 body.dark-theme .theme-slider {
     background-color: #3A3A3C;
 }
