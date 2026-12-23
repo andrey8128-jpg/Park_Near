@@ -2876,7 +2876,6 @@ body.dark-theme .online-history-title {
     border-radius: 14px;
     background: var(--bg-secondary);
     box-shadow: var(--card-shadow);
-    touch-action: pan-x pan-y;
 }
 .pn-parking-create-map-hint {
     margin: 6px 0 0;
