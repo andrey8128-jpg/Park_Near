@@ -2394,7 +2394,7 @@ function renderParkingHistoryEntry(entry) {
     const icon = isOccupied
         ? window.pnIcon('car', {size:22})
         : isFreed
-            ? window.pnIcon('check-circle', {size:22})
+            ? window.pnIcon('check', {size:22})
             : window.pnIcon('history', {size:22});
 
     return `
@@ -2454,7 +2454,7 @@ window.openParkingHistoryModal = async function(parkingId) {
         const summary = document.getElementById('parkingHistoryModalSummary');
         if (subtitle) {
             const latestCar = entries[0] && entries[0].car ? entries[0].car : {};
-            const latestCarName = [latestCar.brand, latestCar.model].filter(Boolean).map(escapeHtml).join(' ');
+            const latestCarName = [latestCar.brand, latestCar.model].filter(Boolean).join(' ');
             subtitle.textContent = latestCarName || 'Все изменения парковки';
         }
         if (summary) {
