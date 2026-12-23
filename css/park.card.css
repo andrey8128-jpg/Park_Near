@@ -1387,3 +1387,291 @@ body.pn-history-modal-open {
         font-size: 14px;
     }
 }
+
+
+/* История парковки: сводка и временная шкала */
+.pn-history-modal-dialog {
+    background: var(--bg-secondary);
+}
+
+.pn-history-modal-heading {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    min-width: 0;
+}
+
+.pn-history-modal-heading-icon {
+    display: grid;
+    place-items: center;
+    width: 48px;
+    height: 48px;
+    flex: 0 0 48px;
+    border: 1px solid var(--card-border);
+    border-radius: 15px;
+    background: var(--bg-primary);
+    color: var(--text-primary);
+    font-size: 30px;
+    line-height: 1;
+}
+
+.pn-history-modal-heading-text {
+    min-width: 0;
+}
+
+.pn-history-modal-heading-text h2 {
+    margin: 0;
+    font-size: 19px;
+    font-weight: 750;
+}
+
+.pn-history-modal-heading-text p {
+    margin: 4px 0 0;
+    color: var(--text-secondary);
+    font-size: 13px;
+    overflow-wrap: anywhere;
+}
+
+.pn-history-modal-summary {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    margin: 0 0 14px;
+    border: 1px solid var(--card-border);
+    border-radius: 15px;
+    background: var(--bg-primary);
+    overflow: hidden;
+}
+
+.pn-history-modal-summary[hidden] {
+    display: none;
+}
+
+.pn-history-stat {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 3px;
+    min-width: 0;
+    padding: 10px 5px;
+    text-align: center;
+}
+
+.pn-history-stat + .pn-history-stat {
+    border-left: 1px solid var(--card-border);
+}
+
+.pn-history-stat strong {
+    color: var(--text-primary);
+    font-size: 19px;
+    line-height: 1.1;
+    font-weight: 750;
+    font-variant-numeric: tabular-nums;
+}
+
+.pn-history-stat span {
+    color: var(--text-secondary);
+    font-size: 10px;
+    line-height: 1.25;
+}
+
+.pn-history-stat.is-freed strong {
+    color: #39d995;
+}
+
+.pn-history-stat.is-occupied strong {
+    color: #ff7777;
+}
+
+.pn-history-modal-list {
+    gap: 9px;
+    padding: 2px 0 max(12px, env(safe-area-inset-bottom));
+}
+
+.pn-parking-history-item {
+    position: relative;
+    display: grid;
+    grid-template-columns: 20px minmax(0, 1fr);
+    gap: 10px;
+    padding: 0;
+}
+
+.pn-parking-history-marker {
+    position: relative;
+    display: block;
+    width: 12px;
+    height: 12px;
+    margin: 18px auto 0;
+    border: 3px solid #aebdca;
+    border-radius: 50%;
+    background: var(--bg-secondary);
+    z-index: 1;
+}
+
+.pn-parking-history-item:not(:last-child)::after {
+    content: "";
+    position: absolute;
+    top: 29px;
+    bottom: -11px;
+    left: 9px;
+    width: 2px;
+    background: var(--card-border);
+}
+
+.pn-parking-history-item.is-occupied .pn-parking-history-marker {
+    border-color: #ff7777;
+    background: #ff7777;
+    box-shadow: 0 0 0 3px rgba(255, 119, 119, .13);
+}
+
+.pn-parking-history-item.is-freed .pn-parking-history-marker {
+    border-color: #39d995;
+    background: #39d995;
+    box-shadow: 0 0 0 3px rgba(57, 217, 149, .13);
+}
+
+.pn-parking-history-card {
+    display: grid;
+    grid-template-columns: 42px minmax(0, 1fr) minmax(110px, auto);
+    align-items: center;
+    gap: 10px;
+    min-width: 0;
+    padding: 11px;
+    border: 1px solid var(--card-border);
+    border-radius: 16px;
+    background: var(--bg-primary);
+}
+
+.pn-parking-history-item.is-occupied .pn-parking-history-card {
+    border-color: rgba(255, 119, 119, .24);
+    background: linear-gradient(110deg, rgba(255, 119, 119, .09), var(--bg-primary) 75%);
+}
+
+.pn-parking-history-item.is-freed .pn-parking-history-card {
+    border-color: rgba(57, 217, 149, .22);
+    background: linear-gradient(110deg, rgba(57, 217, 149, .09), var(--bg-primary) 75%);
+}
+
+.pn-parking-history-icon {
+    display: grid;
+    place-items: center;
+    width: 42px;
+    height: 42px;
+    border-radius: 50%;
+    background: var(--bg-secondary);
+    color: var(--text-secondary);
+}
+
+.pn-parking-history-item.is-occupied .pn-parking-history-icon,
+.pn-parking-history-item.is-occupied .pn-parking-history-action {
+    color: #ff7777;
+}
+
+.pn-parking-history-item.is-freed .pn-parking-history-icon,
+.pn-parking-history-item.is-freed .pn-parking-history-action {
+    color: #39d995;
+}
+
+.pn-parking-history-main,
+.pn-parking-history-meta {
+    display: flex;
+    flex-direction: column;
+    min-width: 0;
+    gap: 4px;
+}
+
+.pn-parking-history-action {
+    color: var(--text-primary);
+    font-size: 14px;
+    font-weight: 750;
+}
+
+.pn-parking-history-car {
+    color: var(--text-secondary);
+    font-size: 12px;
+    overflow-wrap: anywhere;
+}
+
+.pn-parking-history-meta {
+    align-items: flex-start;
+    justify-self: end;
+    gap: 5px;
+}
+
+.pn-parking-history-count {
+    color: var(--text-primary);
+    font-size: 12px;
+    white-space: nowrap;
+    font-variant-numeric: tabular-nums;
+}
+
+.pn-parking-history-meta time {
+    color: var(--text-secondary);
+    font-size: 11px;
+    white-space: nowrap;
+    font-variant-numeric: tabular-nums;
+}
+
+.pn-parking-history-empty {
+    padding: 24px 12px;
+    color: var(--text-secondary);
+    text-align: center;
+}
+
+@media (max-width: 420px) {
+    .pn-history-modal-dialog {
+        padding: 16px 14px max(14px, env(safe-area-inset-bottom));
+    }
+
+    .pn-history-modal-heading-icon {
+        width: 42px;
+        height: 42px;
+        flex-basis: 42px;
+        border-radius: 13px;
+    }
+
+    .pn-history-modal-heading-text h2 {
+        font-size: 17px;
+    }
+
+    .pn-history-modal-header {
+        margin-bottom: 13px;
+    }
+
+    .pn-parking-history-card {
+        grid-template-columns: 34px minmax(0, 1fr);
+        gap: 8px;
+        padding: 10px;
+    }
+
+    .pn-parking-history-icon {
+        width: 34px;
+        height: 34px;
+    }
+
+    .pn-parking-history-meta {
+        grid-column: 2;
+        justify-self: stretch;
+        flex-direction: row;
+        flex-wrap: wrap;
+        align-items: center;
+        justify-content: space-between;
+        gap: 4px 8px;
+    }
+
+    .pn-parking-history-count,
+    .pn-parking-history-meta time {
+        font-size: 11px;
+    }
+}
+
+@media (prefers-reduced-motion: no-preference) {
+    .pn-parking-history-card {
+        animation: pn-history-card-in .22s ease-out both;
+    }
+
+    @keyframes pn-history-card-in {
+        from { opacity: 0; transform: translateY(4px); }
+        to { opacity: 1; transform: translateY(0); }
+    }
+}
