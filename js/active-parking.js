@@ -1,7 +1,10 @@
 /* ===== АКТИВНАЯ СТОЯНКА: ЛОКАЛЬНОЕ СОСТОЯНИЕ И ТАЙМЕР ===== */
 (function () {
     'use strict';
-    const STORAGE_KEY = 'parknear_active_parking';
+    function getStorageKey() {
+        const userId = String(window.currentUser?.id || '').trim();
+        return userId ? `parknear_active_parking:${userId}` : null;
+    }
     let timerInterval = null;
     let leaving = false;
 function normalizeStartedAt(value) {
@@ -30,7 +33,9 @@ function normalizeStartedAt(value) {
 }
     function getSavedParking() {
         try {
-            const raw = localStorage.getItem(STORAGE_KEY);
+            const storageKey = getStorageKey();
+            if (!storageKey) return null;
+            const raw = localStorage.getItem(storageKey);
             if (!raw) return null;
             const session = JSON.parse(raw);
             if (
@@ -38,7 +43,7 @@ function normalizeStartedAt(value) {
                !session.parkingId ||
                !normalizeStartedAt(session.startedAt)
 )            {
-                localStorage.removeItem(STORAGE_KEY);
+                localStorage.removeItem(storageKey);
                 return null;
             }
             return session;
@@ -49,7 +54,9 @@ function normalizeStartedAt(value) {
     }
     function saveParking(session) {
         try {
-            localStorage.setItem(STORAGE_KEY, JSON.stringify(session));
+            const storageKey = getStorageKey();
+            if (!storageKey) return;
+            localStorage.setItem(storageKey, JSON.stringify(session));
         } catch (error) {
             console.error('Не удалось сохранить активную стоянку:', error);
         }
@@ -119,7 +126,8 @@ window.setLocalActiveParking = function (parkingId, parkingName, startedAt) {
     // Вызывается после успешного завершения парковочной сессии.
     window.clearLocalActiveParking = function () {
         try {
-            localStorage.removeItem(STORAGE_KEY);
+            const storageKey = getStorageKey();
+            if (storageKey) localStorage.removeItem(storageKey);
         } catch (error) {
             console.error('Не удалось очистить активную стоянку:', error);
         }
