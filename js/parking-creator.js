@@ -414,7 +414,7 @@ function openAddPanelWithPolygon(coordinates, sizeCheck, restoreData = null) {
                     <div
                         id="miniMapContainer"
                         class="pn-parking-create-map"
-                        role="img"
+                        role="region"
                         aria-label="Карта с контуром создаваемой парковочной зоны"
                     ></div>
                     <p class="pn-parking-create-map-hint">Выделенная зона отображается на карте</p>
