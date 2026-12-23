@@ -239,7 +239,44 @@ function renderSettingsInline() {
     function closeSettings() {
         document.getElementById('settingsOverlay').style.display = 'none';
 }
-    function renderSettings() {
+    async function togglePushNotifications() {
+    const toggle = document.getElementById('pushToggle');
+    if (!toggle) return;
+    toggle.disabled = true;
+    try {
+        if (toggle.checked) {
+            const success = await initPushNotifications();
+            if (!success) toggle.checked = false;
+        } else {
+            const success = await unsubscribePush();
+            if (!success) toggle.checked = true;
+        }
+    } finally {
+        toggle.disabled = false;
+    }
+}
+window.togglePushNotifications = togglePushNotifications;
+
+async function initializePushSettingsControls() {
+    const pushToggle = document.getElementById('pushToggle');
+    if (!pushToggle || typeof window.getPushNotificationState !== 'function') return;
+    pushToggle.disabled = true;
+    try {
+        const state = await window.getPushNotificationState();
+        if (!pushToggle.isConnected) return;
+        pushToggle.checked = Boolean(state.subscribed);
+        pushToggle.disabled = !state.supported;
+        if (!state.supported && state.reason) pushToggle.title = state.reason;
+    } catch (error) {
+        if (!pushToggle.isConnected) return;
+        pushToggle.checked = false;
+        pushToggle.disabled = false;
+        pushToggle.title = error.message || 'Не удалось проверить состояние уведомлений';
+        console.warn('ParkNear: не удалось проверить push-подписку:', error);
+    }
+}
+
+function renderSettings() {
         const contentEl = document.getElementById('settingsContent');
         if (!contentEl) {
             console.error('Элемент settingsContent не найден!');
@@ -263,6 +300,42 @@ function renderSettingsInline() {
         </div>
     </div>`;
         if (!isGuest) {
+            html += `<div class="settings-section">
+                <div class="settings-section-header">Push-уведомления</div>
+                <div class="settings-row">
+                    <span class="settings-label">${window.pnIcon('bell', {size:18})} Получать уведомления</span>
+                    <label class="theme-switch" style="width: 51px; height: 31px;">
+                        <input type="checkbox" id="pushToggle" onchange="togglePushNotifications()">
+                        <span class="theme-slider"></span>
+                    </label>
+                </div>
+                <div class="pn-notification-preferences">
+                    <label class="pn-notification-preference-row" for="parkingReminderToggle">
+                        <span>
+                            <strong>Напоминание о длительной парковке</strong>
+                            <small>Напомним отметить отъезд, если вы забыли</small>
+                        </span>
+                        <input type="checkbox" id="parkingReminderToggle">
+                    </label>
+                    <label class="pn-notification-delay-row" for="parkingReminderDelay">
+                        <span>Напомнить через</span>
+                        <select id="parkingReminderDelay">
+                            <option value="60">1 час</option>
+                            <option value="120" selected>2 часа</option>
+                            <option value="180">3 часа</option>
+                            <option value="240">4 часа</option>
+                        </select>
+                    </label>
+                    <button type="button" id="saveNotificationPreferencesBtn"
+                        class="pn-notification-save" onclick="saveNotificationPreferencesInline()">
+                        Сохранить настройки
+                    </button>
+                    <p id="notificationPreferencesStatus" class="pn-notification-status">
+                        Для доставки напоминаний включите Push-уведомления.
+                    </p>
+                </div>
+            </div>`;
+
             const car = currentUser.car || {};
             const carName = escapeHtml(
                 [car.brand, car.model].filter(Boolean).join(' ') || 'Не указан'
@@ -304,6 +377,10 @@ function renderSettingsInline() {
         }
         contentEl.innerHTML = html;
         syncThemeToggles();
+        if (!isGuest) {
+            loadNotificationPreferencesInline();
+            initializePushSettingsControls();
+        }
 }
 
 
