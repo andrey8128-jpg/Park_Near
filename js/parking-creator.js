@@ -409,104 +409,96 @@ function openAddPanelWithPolygon(coordinates, sizeCheck, restoreData = null) {
         });
         const spotsPlaceholder = suggestedSpots > 0 ? `Например: ${suggestedSpots}` : 'Например: 10';
         panelContent.innerHTML = `
-            <div class="form-group">
-                <label>Область парковки</label>
-                <div id="miniMapContainer" style="width:100%; height:200px; border-radius:12px; overflow:hidden; margin-top:8px; box-shadow: var(--card-shadow);"></div>
-                <p style="font-size:12px; color:var(--text-secondary); margin-top:6px;">Выделенная зона отображается на карте</p>
+            <div class="pn-parking-create-form">
+                <div class="form-group pn-parking-create-map-group">
+                    <div
+                        id="miniMapContainer"
+                        class="pn-parking-create-map"
+                        role="region"
+                        aria-label="Карта с контуром создаваемой парковочной зоны"
+                    ></div>
+                    <p class="pn-parking-create-map-hint">Выделенная зона отображается на карте</p>
+                </div>
+
+                <div class="pn-parking-create-fields">
+                    <div class="form-group">
+                        <label for="parkStreetType">Тип улицы</label>
+                        <select id="parkStreetType" class="input-field">
+                            <option value="">-- выберите --</option>
+                            <option value="ул.">улица</option>
+                            <option value="пер.">переулок</option>
+                            <option value="бульв.">бульвар</option>
+                            <option value="просп.">проспект</option>
+                            <option value="пр-д">проезд</option>
+                            <option value="ш.">шоссе</option>
+                            <option value="наб.">набережная</option>
+                            <option value="алл.">аллея</option>
+                            <option value="тракт">тракт</option>
+                        </select>
+                    </div>
+                    <div class="form-group">
+                        <label for="parkStreetName">Название улицы</label>
+                        <input type="text" id="parkStreetName" class="input-field" placeholder="Ленина">
+                    </div>
+                    <div class="form-group">
+                        <label for="parkHouseNumber">Номер дома</label>
+                        <input type="text" id="parkHouseNumber" class="input-field" placeholder="15">
+                    </div>
+                    <div class="form-group">
+                        <label for="parkLayoutType">Тип парковочной зоны</label>
+                        <select id="parkLayoutType" class="input-field">
+                            <option value="street">Параллельно улице</option>
+                            <option value="angled">Диагональная парковка</option>
+                            <option value="perpendicular" selected>Перпендикулярная парковка</option>
+                        </select>
+                        <small class="pn-parking-create-field-hint">
+                            Тип зоны влияет на автоматический расчёт вместимости
+                        </small>
+                    </div>
+                </div>
+
+                <div class="form-group pn-parking-create-spots">
+                    <label for="parkSpots">Количество парковочных мест *</label>
+                    <input
+                        type="number"
+                        id="parkSpots"
+                        class="input-field"
+                        value="${suggestedSpots || ''}"
+                        placeholder="${spotsPlaceholder}"
+                        min="1"
+                        max="500"
+                    >
+                    <small id="parkingEstimateHint" class="pn-parking-create-field-hint">
+                        ${suggestedSpots > 0
+                            ? `Предварительно рассчитано: ${suggestedSpots} мест.`
+                            : 'Не удалось автоматически рассчитать места для этой геометрии. Укажите количество вручную.'}
+                        Можно изменить вручную.
+                    </small>
+                </div>
+
+                ${pendingOperation ? `
+                    <div class="form-group pn-parking-create-pending">
+                        <strong>Найдена незавершённая парковка</strong>
+                        <p>
+                            Можно восстановить сохранённую зону и данные, а затем повторить отправку.
+                        </p>
+                        <button class="btn-secondary" type="button" onclick="restorePendingParkingCreate()">
+                            Восстановить сохранённую парковку
+                        </button>
+                        <button class="btn-secondary" type="button" onclick="discardPendingParkingCreate()">
+                            Отказаться и нарисовать новую
+                        </button>
+                    </div>
+                ` : ''}
+
+                <button class="btn-secondary pn-parking-create-edit" type="button" id="editParkingVertices">
+                    Изменить вершины контура
+                </button>
+                <div class="pn-parking-create-actions">
+                    <button class="btn-secondary" type="button" onclick="cancelDrawing(); closePanel();">Отмена</button>
+                    <button class="btn-primary" type="button" id="saveParkBtn" onclick="submitParkingWithPolygon()">Сохранить парковку</button>
+                </div>
             </div>
-            <div class="form-group">
-                <label>Тип улицы</label>
-                <select id="parkStreetType" class="input-field">
-                    <option value="">-- выберите --</option>
-                    <option value="ул.">улица</option>
-                    <option value="пер.">переулок</option>
-                    <option value="бульв.">бульвар</option>
-                    <option value="просп.">проспект</option>
-                    <option value="пр-д">проезд</option>
-                    <option value="ш.">шоссе</option>
-                    <option value="наб.">набережная</option>
-                    <option value="алл.">аллея</option>
-                    <option value="тракт">тракт</option>
-                </select>
-            </div>
-            <div class="form-group">
-                <label>Название улицы</label>
-                <input type="text" id="parkStreetName" class="input-field" placeholder="Ленина">
-            </div>
-            <div class="form-group">
-                <label>Номер дома</label>
-                <input type="text" id="parkHouseNumber" class="input-field" placeholder="15">
-            </div>
-           
-<div class="form-group">
-    <label>Тип парковочной зоны</label>
-<select id="parkLayoutType" class="input-field">
-    <option value="street">
-        Параллельно улице
-    </option>
-    <option value="angled">
-        Диагональная парковка
-    </option>
-    <option value="perpendicular" selected>
-        Перпендикулярная парковка
-    </option>
-</select>
-    <small style="color:var(--text-secondary); font-size:12px;">
-        Тип зоны влияет на автоматический расчёт вместимости
-    </small>
-</div>
-
-<div class="form-group">
-    <label>Количество парковочных мест *</label>
-
-    <input
-        type="number"
-        id="parkSpots"
-        class="input-field"
-        value="${suggestedSpots || ''}"
-        placeholder="${spotsPlaceholder}"
-        min="1"
-        max="500"
-    >
-    <small
-        id="parkingEstimateHint"
-        style="color:var(--text-secondary); font-size:12px; display:block; margin-top:4px;"
-    >
-        ${suggestedSpots > 0
-            ? `Предварительно рассчитано: ${suggestedSpots} мест.`
-            : 'Не удалось автоматически рассчитать места для этой геометрии. Укажите количество вручную.'}
-        Можно изменить вручную.
-    </small>
-</div>
-            ${pendingOperation ? `
-    <div class="form-group" style="padding:12px; border-radius:10px; background:var(--card-bg);">
-        <strong>Найдена незавершённая парковка</strong>
-
-        <p style="font-size:13px; color:var(--text-secondary); margin:6px 0 10px;">
-            Можно восстановить сохранённую зону и данные, а затем повторить отправку.
-        </p>
-
-        <button
-            class="btn-secondary"
-            type="button"
-            onclick="restorePendingParkingCreate()"
-        >
-            Восстановить сохранённую парковку
-        </button>
-
-        <button
-            class="btn-secondary"
-            type="button"
-            style="margin-top:8px;"
-            onclick="discardPendingParkingCreate()"
-        >
-            Отказаться и нарисовать новую
-        </button>
-    </div>
-` : ''}
-            <button class="btn-secondary" type="button" id="editParkingVertices">Изменить вершины контура</button>
-            <button class="btn-primary" id="saveParkBtn" onclick="submitParkingWithPolygon()">Сохранить парковку</button>
-            <button class="btn-secondary" onclick="cancelDrawing(); closePanel();">Отмена</button>
         `;
         setTimeout(() => {
     let formCoordinates = coordinates.map(point => [Number(point[0]), Number(point[1])]);

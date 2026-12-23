@@ -2856,3 +2856,102 @@ body.dark-theme .online-history-title {
 .pn-map-layer-menu button{width:100%;padding:0 12px;text-align:left;box-shadow:none;border-color:transparent;background:transparent}
 .pn-map-layer-menu button.selected{background:#20a895;color:#fff}
 .pn-map-layer-trigger:focus-visible,.pn-map-layer-menu button:focus-visible{outline:2px solid #20a895;outline-offset:2px}
+
+
+/* Компактная форма создания парковки с квадратной картой для точного редактирования контура. */
+.pn-parking-create-form {
+    width: 100%;
+    max-width: 520px;
+    margin: 0 auto;
+}
+.pn-parking-create-form .pn-parking-create-map-group {
+    margin-bottom: 12px;
+}
+.pn-parking-create-map {
+    width: min(100%, 420px);
+    aspect-ratio: 1 / 1;
+    height: auto;
+    margin: 0 auto;
+    overflow: hidden;
+    border-radius: 14px;
+    background: var(--bg-secondary);
+    box-shadow: var(--card-shadow);
+}
+.pn-parking-create-map-hint {
+    margin: 6px 0 0;
+    color: var(--text-secondary);
+    font-size: 12px;
+    line-height: 1.35;
+}
+.pn-parking-create-fields {
+    display: grid;
+    grid-template-columns: minmax(0, 0.9fr) minmax(0, 1.1fr);
+    gap: 0 12px;
+}
+.pn-parking-create-fields .form-group,
+.pn-parking-create-spots {
+    min-width: 0;
+    margin-bottom: 10px;
+}
+.pn-parking-create-fields .input-field,
+.pn-parking-create-spots .input-field {
+    min-width: 0;
+}
+.pn-parking-create-field-hint {
+    display: block;
+    margin-top: 4px;
+    color: var(--text-secondary);
+    font-size: 11px;
+    line-height: 1.3;
+}
+.pn-parking-create-pending {
+    padding: 12px;
+    border-radius: 10px;
+    background: var(--card-bg);
+}
+.pn-parking-create-pending p {
+    margin: 6px 0 10px;
+    color: var(--text-secondary);
+    font-size: 13px;
+}
+.pn-parking-create-pending .btn-secondary {
+    margin-top: 8px;
+}
+.pn-parking-create-edit {
+    margin-top: 2px;
+    min-height: 48px;
+}
+.pn-parking-create-actions {
+    display: grid;
+    grid-template-columns: minmax(0, 0.85fr) minmax(0, 1.15fr);
+    gap: 10px;
+    margin-top: 8px;
+}
+.pn-parking-create-actions .btn-primary,
+.pn-parking-create-actions .btn-secondary {
+    min-width: 0;
+    min-height: 48px;
+    margin: 0;
+    padding: 10px 12px;
+    font-size: 14px;
+}
+@media (max-width: 360px) {
+    .pn-parking-create-fields {
+        grid-template-columns: minmax(0, 1fr);
+        gap: 0;
+    }
+    .pn-parking-create-actions {
+        grid-template-columns: minmax(0, 0.8fr) minmax(0, 1.2fr);
+        gap: 8px;
+    }
+    .pn-parking-create-actions .btn-primary,
+    .pn-parking-create-actions .btn-secondary {
+        padding-inline: 8px;
+        font-size: 13px;
+    }
+}
+@media (min-width: 700px) {
+    .pn-parking-create-map {
+        width: min(100%, 460px);
+    }
+}
