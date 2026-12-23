@@ -115,7 +115,7 @@ self.addEventListener('fetch', event => {
         })());
         return;
     }
-    const isAppFile = /\\.(css|js|png|jpg|jpeg|svg|webp|woff2?|json)$/i.test(url.pathname);
+    const isAppFile = /\.(css|js|png|jpg|jpeg|svg|webp|woff2?|json)$/i.test(url.pathname);
     if (isAppFile) {
         event.respondWith(
             caches.match(request).then(cached => {
