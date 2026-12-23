@@ -1,4 +1,4 @@
-const CACHE_NAME = 'parknear-shell-v220';
+const CACHE_NAME = 'parknear-shell-v221';
 const BASE_PATH = new URL('.', self.location.href).pathname;
 const DEFAULT_ICON = `${BASE_PATH}assets/images/logo.png`;
 
@@ -12,7 +12,7 @@ const APP_FILES = [
     './css/style.css?v=20261220-3',
     './css/splash.css?v=20261208-2',
     './css/edit.park.css?v=20261220-2',
-    './css/park.card.css?v=20261209-1',
+    './css/park.card.css?v=20261223-1',
     './css/active-parking.css?v=20261205-5',
     './css/tab-bar.css?v=20261211-1',
     './css/favorites.css?v=20261211-1',
@@ -22,7 +22,7 @@ const APP_FILES = [
     './js/offline-storage.js?v=20261206-6',
     './js/parking-layout.js?v=20261215-4',
     './js/map.js?v=20261220-3',
-    './js/app.js?v=20261222-1',
+    './js/app.js?v=20261223-1',
     './js/online-counter.js?v=20261212-1',
     './js/parking-capacity.js?v=20261208-1',
     './js/push-notifications.js?v=20261211-4',
@@ -115,7 +115,7 @@ self.addEventListener('fetch', event => {
         })());
         return;
     }
-    const isAppFile = /\.(css|js|png|jpg|jpeg|svg|webp|woff2?|json)$/i.test(url.pathname);
+    const isAppFile = /\\.(css|js|png|jpg|jpeg|svg|webp|woff2?|json)$/i.test(url.pathname);
     if (isAppFile) {
         event.respondWith(
             caches.match(request).then(cached => {
@@ -129,7 +129,7 @@ self.addEventListener('fetch', event => {
                         });
                     }
                     return response;
-                });
+                })
             })
         );
     }
