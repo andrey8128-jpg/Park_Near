@@ -2364,64 +2364,54 @@ if (hasOccupancy) {
 // ============================================
 function renderParkingHistoryEntry(entry) {
     const date = parseHistoryTimestamp(entry.timestamp);
-
     const dateText = date
         ? date.toLocaleString('ru-RU', {
             day: '2-digit',
             month: '2-digit',
+            year: 'numeric',
             hour: '2-digit',
             minute: '2-digit'
         })
         : 'Дата неизвестна';
 
     const isOccupied = entry.action === 'occupied';
-
-    const actionText =
-        isOccupied
-            ? 'Занял место'
-            : entry.action === 'freed'
-                ? 'Освободил место'
-                : 'Изменение';
+    const isFreed = entry.action === 'freed';
+    const actionText = isOccupied
+        ? 'Занял место'
+        : isFreed
+            ? 'Освободил место'
+            : 'Изменение';
 
     const car = entry.car || {};
-
     const carName = [car.brand, car.model]
         .filter(Boolean)
         .map(escapeHtml)
         .join(' ');
-
     const carText = carName || 'Автомобиль не указан';
-
-    const previous = entry.previousOccupied ?? '—';
-    const current = entry.newOccupied ?? '—';
+    const previous = escapeHtml(String(entry.previousOccupied ?? '—'));
+    const current = escapeHtml(String(entry.newOccupied ?? '—'));
+    const eventClass = isOccupied ? 'is-occupied' : isFreed ? 'is-freed' : 'is-neutral';
+    const icon = isOccupied
+        ? window.pnIcon('car', {size:22})
+        : isFreed
+            ? window.pnIcon('check-circle', {size:22})
+            : window.pnIcon('history', {size:22});
 
     return `
-        <div class="pn-parking-history-item">
-
-            <div class="pn-parking-history-top">
-
-                <strong class="${isOccupied ? 'occupied' : 'freed'}">
-                    ${actionText}
-                </strong>
-
-                <span class="pn-parking-history-count">
-                    ${previous} → ${current} мест
-                </span>
-
-            </div>
-
-            <div class="pn-parking-history-bottom">
-
-                <div class="pn-parking-history-car">
-                    ${window.pnIcon('car', {size:17})}
-                    <span>${carText}</span>
+        <article class="pn-parking-history-item ${eventClass}">
+            <span class="pn-parking-history-marker" aria-hidden="true"></span>
+            <div class="pn-parking-history-card">
+                <div class="pn-parking-history-icon" aria-hidden="true">${icon}</div>
+                <div class="pn-parking-history-main">
+                    <strong class="pn-parking-history-action">${actionText}</strong>
+                    <span class="pn-parking-history-car">${carText}</span>
                 </div>
-
-                <time>${dateText}</time>
-
+                <div class="pn-parking-history-meta">
+                    <span class="pn-parking-history-count">${previous} → ${current} мест</span>
+                    <time>${dateText}</time>
+                </div>
             </div>
-
-        </div>
+        </article>
     `;
 }
 // ============================================
@@ -2441,6 +2431,10 @@ window.openParkingHistoryModal = async function(parkingId) {
     modal.setAttribute('aria-hidden', 'false');
     document.body.classList.add('pn-history-modal-open');
     list.innerHTML = '<span>Загрузка истории...</span>';
+    const subtitle = document.getElementById('parkingHistoryModalSubtitle');
+    const summary = document.getElementById('parkingHistoryModalSummary');
+    if (subtitle) subtitle.textContent = 'Загрузка событий...';
+    if (summary) summary.hidden = true;
 
     try {
         const response = await fetch(
@@ -2456,6 +2450,29 @@ window.openParkingHistoryModal = async function(parkingId) {
         const entries = Array.isArray(result.history)
             ? result.history
             : [];
+        const subtitle = document.getElementById('parkingHistoryModalSubtitle');
+        const summary = document.getElementById('parkingHistoryModalSummary');
+        if (subtitle) {
+            const latestCar = entries[0] && entries[0].car ? entries[0].car : {};
+            const latestCarName = [latestCar.brand, latestCar.model].filter(Boolean).map(escapeHtml).join(' ');
+            subtitle.textContent = latestCarName || 'Все изменения парковки';
+        }
+        if (summary) {
+            const occupiedCount = entries.filter(entry => entry.action === 'occupied').length;
+            const freedCount = entries.filter(entry => entry.action === 'freed').length;
+            summary.hidden = entries.length === 0;
+            summary.innerHTML = `
+                <div class="pn-history-stat">
+                    <strong>${entries.length}</strong><span>Всего изменений</span>
+                </div>
+                <div class="pn-history-stat is-freed">
+                    <strong>${freedCount}</strong><span>Освобождений</span>
+                </div>
+                <div class="pn-history-stat is-occupied">
+                    <strong>${occupiedCount}</strong><span>Занятий</span>
+                </div>
+            `;
+        }
         if (!entries.length) {
             list.innerHTML = `
                 <div class="pn-parking-history-empty">
