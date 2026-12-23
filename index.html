@@ -41,7 +41,7 @@ try {
 <link rel="stylesheet" href="css/style.css?v=20261220-3">
 <link rel="stylesheet" href="css/splash.css?v=20261208-2">
 <link rel="stylesheet" href="css/edit.park.css?v=20261220-2">
-<link rel="stylesheet" href="css/park.card.css?v=20261209-1">
+<link rel="stylesheet" href="css/park.card.css?v=20261223-1">
 <link rel="stylesheet" href="css/active-parking.css?v=20261205-5">
 <link rel="stylesheet" href="css/tab-bar.css?v=20261211-1">
 <link rel="stylesheet" href="css/favorites.css?v=20261211-1">
@@ -360,9 +360,13 @@ try {
         aria-labelledby="parkingHistoryModalTitle"
     >
         <div class="pn-history-modal-header">
-            <h2 id="parkingHistoryModalTitle">
-                История изменений
-            </h2>
+            <div class="pn-history-modal-heading">
+                <span class="pn-history-modal-heading-icon" aria-hidden="true">↺</span>
+                <div class="pn-history-modal-heading-text">
+                    <h2 id="parkingHistoryModalTitle">История изменений</h2>
+                    <p id="parkingHistoryModalSubtitle">История парковки</p>
+                </div>
+            </div>
             <button
                 type="button"
                 onclick="closeParkingHistoryModal()"
@@ -372,8 +376,15 @@ try {
             </button>
         </div>
         <div
+            id="parkingHistoryModalSummary"
+            class="pn-history-modal-summary"
+            hidden
+            aria-label="Сводка изменений"
+        ></div>
+        <div
             id="parkingHistoryModalList"
             class="pn-history-modal-list"
+            aria-live="polite"
         >
             <span>Загрузка истории...</span>
         </div>
@@ -1031,7 +1042,7 @@ try {
 <script src="js/parking-layout.js?v=20261215-4"></script>
 <script src="js/map.js?v=20261220-3"></script>
 <script src="js/city-selector.js?v=20261205-5"></script>
-<script src="js/app.js?v=20261222-1"></script>
+<script src="js/app.js?v=20261223-1"></script>
 <script src="js/online-counter.js?v=20261212-1"></script>
 <script src="js/parking-capacity.js?v=20261208-1"></script>
 <script src="js/push-notifications.js?v=20261211-4"></script>
