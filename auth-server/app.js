@@ -1921,7 +1921,7 @@ async function requireAuth(req, res, next) {
 
         // Push capability разрешён только для завершения конкретной сессии.
         const isParkingFinishAction = req.method === 'DELETE' &&
-            /^\\/api\\/parking-sessions\\/active\\/[^/]+$/.test(req.path);
+            /^\/api\/parking-sessions\/active\/[^/]+$/.test(req.path);
         if (isParkingFinishAction) {
             const capability = await pool.query(
                 `SELECT tokens.id, users.id AS user_id,
