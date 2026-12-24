@@ -7,6 +7,163 @@
     }
     let timerInterval = null;
     let leaving = false;
+    const DEPARTURE_DISTANCE_METERS = 200;
+    const DEPARTURE_CONFIRMATION_MS = 15000;
+    const MAX_GEOLOCATION_ACCURACY_METERS = 75;
+    let departureWatchId = null;
+    let departureWatchSessionId = null;
+    let departureWatchLoading = false;
+    let departureOutsideSince = null;
+    let departurePromptedSessionId = null;
+
+    function stopDepartureWatch() {
+        if (departureWatchId !== null && navigator.geolocation) {
+            navigator.geolocation.clearWatch(departureWatchId);
+        }
+        departureWatchId = null;
+        departureWatchLoading = false;
+        departureOutsideSince = null;
+    }
+
+    function getDistanceInMeters(lat1, lng1, lat2, lng2) {
+        const toRadians = value => value * Math.PI / 180;
+        const latitudeDelta = toRadians(lat2 - lat1);
+        const longitudeDelta = toRadians(lng2 - lng1);
+        const haversine =
+            Math.sin(latitudeDelta / 2) ** 2 +
+            Math.cos(toRadians(lat1)) *
+            Math.cos(toRadians(lat2)) *
+            Math.sin(longitudeDelta / 2) ** 2;
+        return 6371000 * 2 * Math.atan2(
+            Math.sqrt(haversine),
+            Math.sqrt(1 - haversine)
+        );
+    }
+
+    async function startDepartureWatch() {
+        const session = getSavedParking();
+        if (
+            !session ||
+            !session.parkingId ||
+            !navigator.geolocation ||
+            document.visibilityState === 'hidden' ||
+            departureWatchId !== null ||
+            departureWatchLoading ||
+            departurePromptedSessionId === session.parkingId
+        ) {
+            return;
+        }
+
+        departureWatchSessionId = session.parkingId;
+        departureWatchLoading = true;
+        try {
+            const response = await fetch(
+                `${window.PARKNEAR_API_URL}/api/parkings/${encodeURIComponent(session.parkingId)}`,
+                { cache: 'no-store' }
+            );
+            const result = await response.json();
+            if (!response.ok || !result.success || !result.parking) {
+                throw new Error(result.error || 'Не удалось получить координаты парковки');
+            }
+
+            const parkingLatitude = Number(result.parking.lat ?? result.parking.latitude);
+            const parkingLongitude = Number(result.parking.lng ?? result.parking.longitude);
+            if (
+                !Number.isFinite(parkingLatitude) ||
+                Math.abs(parkingLatitude) > 90 ||
+                !Number.isFinite(parkingLongitude) ||
+                Math.abs(parkingLongitude) > 180
+            ) {
+                throw new Error('У парковки отсутствуют корректные координаты');
+            }
+
+            const currentSession = getSavedParking();
+            if (
+                !currentSession ||
+                currentSession.parkingId !== departureWatchSessionId ||
+                document.visibilityState === 'hidden'
+            ) {
+                return;
+            }
+
+            departureWatchId = navigator.geolocation.watchPosition(
+                position => {
+                    const activeSession = getSavedParking();
+                    if (
+                        !activeSession ||
+                        activeSession.parkingId !== departureWatchSessionId
+                    ) {
+                        stopDepartureWatch();
+                        return;
+                    }
+
+                    const accuracy = Number(position.coords.accuracy);
+                    if (
+                        !Number.isFinite(accuracy) ||
+                        accuracy > MAX_GEOLOCATION_ACCURACY_METERS
+                    ) {
+                        departureOutsideSince = null;
+                        return;
+                    }
+
+                    const distance = getDistanceInMeters(
+                        position.coords.latitude,
+                        position.coords.longitude,
+                        parkingLatitude,
+                        parkingLongitude
+                    );
+
+                    // Учитываем погрешность геолокации, чтобы не реагировать
+                    // на неточные координаты рядом с границей порога.
+                    if (distance - accuracy < DEPARTURE_DISTANCE_METERS) {
+                        departureOutsideSince = null;
+                        return;
+                    }
+
+                    if (departureOutsideSince === null) {
+                        departureOutsideSince = Date.now();
+                        return;
+                    }
+
+                    if (Date.now() - departureOutsideSince < DEPARTURE_CONFIRMATION_MS) {
+                        return;
+                    }
+
+                    departurePromptedSessionId = activeSession.parkingId;
+                    stopDepartureWatch();
+                    const shouldFinish = window.confirm(
+                        `Похоже, вы удалились более чем на ${DEPARTURE_DISTANCE_METERS} м от парковки «${activeSession.parkingName || 'Парковка'}». Завершить парковочную сессию?`
+                    );
+                    if (shouldFinish && typeof window.endParkingSession === 'function') {
+                        window.endParkingSession(activeSession.parkingId);
+                    }
+                },
+                error => {
+                    console.warn(
+                        'ParkNear: не удалось отследить перемещение от парковки:',
+                        error.message
+                    );
+                },
+                {
+                    enableHighAccuracy: false,
+                    maximumAge: 10000,
+                    timeout: 20000
+                }
+            );
+        } catch (error) {
+            console.warn('ParkNear: определение отъезда недоступно:', error.message);
+        } finally {
+            departureWatchLoading = false;
+        }
+    }
+
+    function syncDepartureWatch() {
+        if (document.visibilityState === 'hidden') {
+            stopDepartureWatch();
+            return;
+        }
+        startDepartureWatch();
+    }
 function normalizeStartedAt(value) {
     if (value === null || value === undefined || value === '') {
         return null;
@@ -122,6 +279,7 @@ window.setLocalActiveParking = function (parkingId, parkingName, startedAt) {
     });
     renderBanner();
     updateParkingButtonHighlight();
+    syncDepartureWatch();
 };
     // Вызывается после успешного завершения парковочной сессии.
     window.clearLocalActiveParking = function () {
@@ -132,6 +290,9 @@ window.setLocalActiveParking = function (parkingId, parkingName, startedAt) {
             console.error('Не удалось очистить активную стоянку:', error);
         }
         leaving = false;
+        stopDepartureWatch();
+        departureWatchSessionId = null;
+        departurePromptedSessionId = null;
         renderBanner();
         updateParkingButtonHighlight();
     };
@@ -224,6 +385,8 @@ function init() {
     }
         renderBanner();
     updateParkingButtonHighlight();
+    syncDepartureWatch();
+    document.addEventListener('visibilitychange', syncDepartureWatch);
 }
 
 // Запускаем восстановление активной парковки после загрузки страницы.
