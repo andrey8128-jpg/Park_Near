@@ -13,7 +13,9 @@ function createPushStateHarness({
     hasSubscription = true,
     isIos = false,
     installed = true,
-    responseStatus = 200
+    responseStatus = 200,
+    checkResponseStatus = 200,
+    checkSubscribed = false
 } = {}) {
     const calls = [];
     const scopes = [];
@@ -69,13 +71,15 @@ function createPushStateHarness({
     };
     const fetch = async (url, options) => {
         calls.push({ url, options });
-        const ok = responseStatus >= 200 && responseStatus < 300;
+        const isCheck = String(url).includes('/api/push/subscriptions/check');
+        const status = isCheck ? checkResponseStatus : responseStatus;
+        const ok = status >= 200 && status < 300;
         return {
             ok,
-            status: responseStatus,
+            status,
             json: async () => ok
-                ? { success: true }
-                : { success: false, error: 'Push subscription save failed' }
+                ? (isCheck ? { success: true, subscribed: checkSubscribed } : { success: true })
+                : { success: false, error: isCheck ? 'Push subscription check failed' : 'Push subscription save failed' }
         };
     };
     const context = {
@@ -114,37 +118,28 @@ test('existing browser subscription is synchronized to the authenticated account
 
     assert.equal(state.supported, true);
     assert.equal(state.subscribed, true);
-    assert.equal(harness.calls.length, 1);
+    assert.equal(harness.calls.length, 2);
+    assert.match(harness.calls[0].url, /\/api\/push\/subscriptions\/check$/);
+    assert.match(harness.calls[1].url, /\/api\/push\/subscriptions$/);
     assert.equal(harness.calls[0].options.method, 'POST');
-    assert.match(harness.calls[0].url, /\/api\/push\/subscriptions$/);
+    assert.equal(harness.calls[1].options.method, 'POST');
     assert.equal(
-        harness.calls[0].options.headers.Authorization,
+        harness.calls[1].options.headers.Authorization,
         'Bearer test-session-token'
     );
     assert.deepEqual(harness.scopes, ['/Park_Near/']);
-
-    // Reopening settings within the same app session must not consume
-    // another backend subscription mutation rate-limit slot.
     const repeatedState = await harness.getState();
     assert.equal(repeatedState.subscribed, true);
-    assert.equal(harness.calls.length, 1);
+    assert.equal(harness.calls.length, 2);
 });
 
 test('browser subscription is not reported as enabled when backend rejects its save', async () => {
     const harness = createPushStateHarness({ responseStatus: 503 });
 
-    await assert.rejects(
-        harness.getState(),
-        /Push subscription save failed/
-    );
+    await assert.rejects(harness.getState(), /Push subscription check failed/);
     assert.equal(harness.calls.length, 1);
-
-    // Avoid hammering the rate-limited endpoint when the server is down.
-    await assert.rejects(
-        harness.getState(),
-        /Подписка браузера не сохранена/
-    );
-    assert.equal(harness.calls.length, 1);
+    await assert.rejects(harness.getState(), /Push subscription check failed/);
+    assert.equal(harness.calls.length, 2);
 });
 
 test('iOS browser without an installed PWA is told that push is unsupported', async () => {
