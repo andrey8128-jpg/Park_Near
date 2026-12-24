@@ -11,12 +11,14 @@
     const DEPARTURE_CONFIRMATION_MS = 15000;
     const MAX_GEOLOCATION_ACCURACY_METERS = 75;
     let departureWatchId = null;
+    let departureWatchGeneration = 0;
     let departureWatchSessionId = null;
     let departureWatchLoading = false;
     let departureOutsideSince = null;
     let departurePromptedSessionId = null;
 
     function stopDepartureWatch() {
+        departureWatchGeneration += 1;
         if (departureWatchId !== null && navigator.geolocation) {
             navigator.geolocation.clearWatch(departureWatchId);
         }
@@ -56,6 +58,7 @@
 
         departureWatchSessionId = session.parkingId;
         departureWatchLoading = true;
+        const watchGeneration = ++departureWatchGeneration;
         try {
             const response = await fetch(
                 `${window.PARKNEAR_API_URL}/api/parkings/${encodeURIComponent(session.parkingId)}`,
@@ -81,7 +84,8 @@
             if (
                 !currentSession ||
                 currentSession.parkingId !== departureWatchSessionId ||
-                document.visibilityState === 'hidden'
+                document.visibilityState === 'hidden' ||
+                watchGeneration !== departureWatchGeneration
             ) {
                 return;
             }
@@ -153,7 +157,9 @@
         } catch (error) {
             console.warn('ParkNear: определение отъезда недоступно:', error.message);
         } finally {
-            departureWatchLoading = false;
+            if (watchGeneration === departureWatchGeneration) {
+                departureWatchLoading = false;
+            }
         }
     }
 
