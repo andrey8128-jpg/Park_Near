@@ -168,6 +168,15 @@
             stopDepartureWatch();
             return;
         }
+        const session = getSavedParking();
+        if (
+            departureWatchId !== null &&
+            (!session || session.parkingId !== departureWatchSessionId)
+        ) {
+            stopDepartureWatch();
+            departureWatchSessionId = null;
+        }
+        if (!session) return;
         startDepartureWatch();
     }
 function normalizeStartedAt(value) {
