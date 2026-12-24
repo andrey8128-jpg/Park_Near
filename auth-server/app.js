@@ -3711,6 +3711,7 @@ app.patch('/api/users/me/profile', requireAuth, profileUpdateRateLimiter, async 
                 'city',
                 'street',
                 'houseNumber',
+                'building',
                 'timestamp',
                 'createdAt'
             ];
@@ -3754,6 +3755,14 @@ app.patch('/api/users/me/profile', requireAuth, profileUpdateRateLimiter, async 
                 if (
                     address.houseNumber !== undefined &&
                     !isText(address.houseNumber, 30, true)
+                ) {
+                    return invalid('Некорректный номер дома.');
+                }
+                // Старый и текущий frontend используют имя building.
+                // Поддерживаем его как совместимый алиас houseNumber.
+                if (
+                    address.building !== undefined &&
+                    !isText(address.building, 30, true)
                 ) {
                     return invalid('Некорректный номер дома.');
                 }
