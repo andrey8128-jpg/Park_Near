@@ -305,6 +305,42 @@ test('parking reminder is queued on session start when the user opted in', async
     assert.equal(cancelled.rows[0].status, 'cancelled');
 });
 
+test('parking reminder still-here action consumes its capability and schedules the next reminder', async () => {
+    const user = await createUser('user', { notificationPreferences: { parkingReminders: true, parkingReminderDelayMinutes: 60 } });
+    const parking = await createParking(user.id, { lat: 40.7128, lng: -74.0060, coordinates: [[40.7128,-74.0060],[40.7128,-74.0055],[40.7133,-74.0055],[40.7133,-74.0060]] });
+    const start = await request('/api/parking-sessions', { token: user.token, method: 'POST', body: { parkingId: parking.id, latitude: 40.7128, longitude: -74.0060, accuracy: 10 } });
+    const started = await start.json();
+    assert.equal(start.status, 200);
+    await pool.query("UPDATE notification_jobs SET status = 'sent', sent_at = NOW() WHERE session_id = $1", [started.session.id]);
+    const actionToken = crypto.randomBytes(32).toString('hex');
+    await pool.query('INSERT INTO parking_reminder_action_tokens (id, token_hash, user_id, session_id, expires_at) VALUES ($1, $2, $3, $4, NOW() + INTERVAL \'1 hour\')', [crypto.randomUUID(), crypto.createHash('sha256').update(actionToken).digest('hex'), user.id, started.session.id]);
+    const response = await request('/api/push/parking-reminder-actions/still-here', { method: 'POST', body: { actionToken } });
+    assert.equal(response.status, 200);
+    const job = await pool.query('SELECT status, scheduled_at, event_key FROM notification_jobs WHERE session_id = $1', [started.session.id]);
+    assert.equal(job.rows[0].status, 'pending');
+    assert.match(job.rows[0].event_key, new RegExp('^parking-reminder:' + started.session.id + ':'));
+    assert.ok(new Date(job.rows[0].scheduled_at).getTime() > Date.now());
+    const duplicate = await request('/api/push/parking-reminder-actions/still-here', { method: 'POST', body: { actionToken } });
+    assert.equal(duplicate.status, 410);
+    await request('/api/parking-sessions/active/' + parking.id, { token: user.token, method: 'DELETE' });
+});
+
+test('parking reminder finish capability can only finish its own active session once', async () => {
+    const user = await createUser();
+    const parking = await createParking(user.id, { lat: 40.7128, lng: -74.0060, coordinates: [[40.7128,-74.0060],[40.7128,-74.0055],[40.7133,-74.0055],[40.7133,-74.0060]] });
+    const start = await request('/api/parking-sessions', { token: user.token, method: 'POST', body: { parkingId: parking.id, latitude: 40.7128, longitude: -74.0060, accuracy: 10 } });
+    const started = await start.json();
+    assert.equal(start.status, 200);
+    const actionToken = crypto.randomBytes(32).toString('hex');
+    await pool.query('INSERT INTO parking_reminder_action_tokens (id, token_hash, user_id, session_id, expires_at) VALUES ($1, $2, $3, $4, NOW() + INTERVAL \'1 hour\')', [crypto.randomUUID(), crypto.createHash('sha256').update(actionToken).digest('hex'), user.id, started.session.id]);
+    const response = await request('/api/parking-sessions/active/' + parking.id, { token: actionToken, method: 'DELETE' });
+    assert.equal(response.status, 200);
+    const session = await pool.query('SELECT data FROM parking_sessions WHERE id = $1', [started.session.id]);
+    assert.equal(session.rows[0].data.active, false);
+    const duplicate = await request('/api/parking-sessions/active/' + parking.id, { token: actionToken, method: 'DELETE' });
+    assert.equal(duplicate.status, 401);
+});
+
 test('parking session history requires authentication and validates pagination input', async () => {
     const anonymous = await request('/api/parking-sessions/history');
     assert.equal(anonymous.status, 401);
