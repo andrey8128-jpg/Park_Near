@@ -1,4 +1,4 @@
-const CACHE_NAME = 'parknear-shell-v227';
+const CACHE_NAME = 'parknear-shell-v228';
 const BASE_PATH = new URL('.', self.location.href).pathname;
 const DEFAULT_ICON = `${BASE_PATH}assets/images/logo.png`;
 
@@ -169,8 +169,28 @@ self.addEventListener('push', event => {
 
 // Обработка клика по уведомлению
 self.addEventListener('notificationclick', event => {
-    event.notification.close();
     const notificationData = event.notification.data || {};
+    if (notificationData.type === 'parking_reminder' && notificationData.actionToken && (event.action === 'still_here' || event.action === 'finish_parking')) {
+        event.notification.close();
+        event.waitUntil((async () => {
+            const token = String(notificationData.actionToken);
+            if (!/^[a-f0-9]{64}$/i.test(token)) return;
+            const apiBase = 'https://andrey8128-jpg-park-near-3eb7.twc1.net';
+            const response = event.action === 'still_here'
+                ? await fetch(apiBase + '/api/push/parking-reminder-actions/still-here', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ actionToken: token })
+                })
+                : await fetch(apiBase + '/api/parking-sessions/active/' + encodeURIComponent(String(notificationData.parkingId || '')), {
+                    method: 'DELETE',
+                    headers: { Authorization: 'Bearer ' + token }
+                });
+            if (!response.ok) console.warn('Не удалось выполнить действие Push-напоминания:', response.status);
+        })());
+        return;
+    }
+    event.notification.close();
     const parkingId = notificationData.parkingId ? String(notificationData.parkingId) : '';
     const moderationId = notificationData.moderationId ? String(notificationData.moderationId) : '';
     const action = moderationId ? 'focusModeration' : 'focusParking';

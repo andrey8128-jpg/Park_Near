@@ -447,6 +447,22 @@ async function initializeDatabase() {
         ON notification_jobs (user_id, status, scheduled_at DESC)
         `,
         `
+        CREATE TABLE IF NOT EXISTS parking_reminder_action_tokens (
+            id TEXT PRIMARY KEY,
+            token_hash TEXT NOT NULL UNIQUE,
+            user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+            session_id TEXT NOT NULL REFERENCES parking_sessions(id) ON DELETE CASCADE,
+            expires_at TIMESTAMPTZ NOT NULL,
+            used_at TIMESTAMPTZ,
+            response TEXT CHECK (response IN ('still_here', 'finish_parking')),
+            created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+        )
+        `,
+        `
+        CREATE INDEX IF NOT EXISTS idx_parking_reminder_action_tokens_expiry
+        ON parking_reminder_action_tokens (expires_at)
+        `,
+        `
         CREATE OR REPLACE FUNCTION parknear_json_coordinate(
             source JSONB, primary_key TEXT, secondary_key TEXT,
             min_value DOUBLE PRECISION, max_value DOUBLE PRECISION
@@ -1224,6 +1240,13 @@ async function processDueNotificationJobs(batchSize = 50) {
             const parkingName = String(
                 sessionData.parkingName || 'текущей парковке'
             ).slice(0, 120);
+            const actionToken = crypto.randomBytes(32).toString('hex');
+            await jobClient.query(
+                `INSERT INTO parking_reminder_action_tokens
+                    (id, token_hash, user_id, session_id, expires_at)
+                 VALUES ($1, $2, $3, $4, NOW() + INTERVAL '24 hours')`,
+                [crypto.randomUUID(), crypto.createHash('sha256').update(actionToken).digest('hex'), String(job.user_id), String(job.session_id)]
+            );
             await enqueuePushNotification(jobClient, {
                 userId: job.user_id,
                 eventKey: job.event_key,
@@ -1231,9 +1254,14 @@ async function processDueNotificationJobs(batchSize = 50) {
                     title: 'ParkNear: напоминание о парковке',
                     body: `Вы уже ${preferences.parkingReminderDelayMinutes / 60} ч на парковке «${parkingName}». Не забудьте отметить отъезд, когда уедете.`,
                     tag: `parking-reminder-${job.session_id}`,
+                    actions: [
+                        { action: 'still_here', title: 'Я ещё здесь' },
+                        { action: 'finish_parking', title: 'Завершить парковку' }
+                    ],
                     data: {
                         parkingId: String(sessionData.parkingId || ''),
                         sessionId: String(job.session_id),
+                        actionToken,
                         type: 'parking_reminder'
                     }
                 }
@@ -1890,6 +1918,33 @@ async function requireAuth(req, res, next) {
             .createHash('sha256')
             .update(match[1])
             .digest('hex');
+
+        // Push capability разрешён только для завершения конкретной сессии.
+        const isParkingFinishAction = req.method === 'DELETE' &&
+            /^\/api\/parking-sessions\/active\/[^/]+$/.test(req.path);
+        if (isParkingFinishAction) {
+            const capability = await pool.query(
+                `SELECT tokens.id, users.id AS user_id,
+                        users.data AS user_data, users.role AS user_role
+                 FROM parking_reminder_action_tokens AS tokens
+                 JOIN users ON users.id = tokens.user_id
+                 JOIN parking_sessions AS sessions
+                   ON sessions.id = tokens.session_id
+                  AND sessions.data->>'userId' = tokens.user_id
+                  AND sessions.data->>'parkingId' = $2
+                 WHERE tokens.token_hash = $1
+                   AND tokens.expires_at > NOW()
+                   AND tokens.used_at IS NULL
+                   AND sessions.data->>'active' = 'true'
+                 LIMIT 1`,
+                [tokenHash, String(req.params.parkingId || '')]
+            );
+            if (capability.rowCount) {
+                req.authUser = { ...capability.rows[0].user_data, id: capability.rows[0].user_id, role: capability.rows[0].user_role };
+                req.pushReminderActionTokenId = capability.rows[0].id;
+                return next();
+            }
+        }
 
        const result = await pool.query(
             `SELECT
@@ -4957,6 +5012,46 @@ xp: {
     }
 );
 // ============================================
+// ДЕЙСТВИЕ ИЗ PUSH: ПОДТВЕРЖДЕНИЕ ПРОДОЛЖЕНИЯ ПАРКОВКИ
+// ============================================
+app.post('/api/push/parking-reminder-actions/still-here', async (req, res) => {
+    const rawToken = String(req.body?.actionToken || '');
+    if (!/^[a-f0-9]{64}$/i.test(rawToken)) return res.status(401).json({ success: false, error: 'Действие недействительно или истекло' });
+    const tokenHash = crypto.createHash('sha256').update(rawToken).digest('hex');
+    const client = await pool.connect();
+    try {
+        await client.query('BEGIN');
+        const capability = await client.query(
+            `SELECT tokens.id, tokens.session_id, sessions.data AS session_data, users.data AS user_data
+             FROM parking_reminder_action_tokens AS tokens
+             JOIN parking_sessions AS sessions ON sessions.id = tokens.session_id AND sessions.data->>'userId' = tokens.user_id
+             JOIN users ON users.id = tokens.user_id
+             WHERE tokens.token_hash = $1 AND tokens.expires_at > NOW() AND tokens.used_at IS NULL
+             FOR UPDATE OF tokens, sessions, users`, [tokenHash]
+        );
+        if (!capability.rowCount) { await client.query('ROLLBACK'); return res.status(410).json({ success: false, error: 'Действие уже использовано или истекло' }); }
+        const row = capability.rows[0];
+        const active = row.session_data?.active === true || row.session_data?.active === 'true';
+        const preferences = normalizeNotificationPreferences(row.user_data?.notificationPreferences);
+        if (!active || !preferences.parkingReminders) { await client.query('ROLLBACK'); return res.status(409).json({ success: false, error: 'Парковочная сессия завершена или напоминания отключены' }); }
+        const nextEventKey = 'parking-reminder:' + row.session_id + ':' + crypto.randomUUID();
+        const updated = await client.query(
+            `UPDATE notification_jobs SET event_key = $2, scheduled_at = NOW() + ($3::integer * INTERVAL '1 minute'), status = 'pending', attempts = 0, locked_at = NULL, sent_at = NULL, last_error = NULL, updated_at = NOW()
+             WHERE session_id = $1 AND type = 'parking_reminder' AND status = 'sent' RETURNING id`,
+            [row.session_id, nextEventKey, preferences.parkingReminderDelayMinutes]
+        );
+        if (!updated.rowCount) { await client.query('ROLLBACK'); return res.status(409).json({ success: false, error: 'Напоминание уже обработано' }); }
+        await client.query("UPDATE parking_reminder_action_tokens SET used_at = NOW(), response = 'still_here' WHERE id = $1 AND used_at IS NULL", [row.id]);
+        await client.query('COMMIT');
+        return res.json({ success: true });
+    } catch (error) {
+        try { await client.query('ROLLBACK'); } catch (rollbackError) { console.error('Ошибка отката действия Push:', rollbackError.message); }
+        console.error('Ошибка подтверждения парковки из Push:', error.message);
+        return res.status(500).json({ success: false, error: 'Не удалось обработать действие' });
+    } finally { client.release(); }
+});
+
+// ============================================
 // ЗАВЕРШЕНИЕ ПАРКОВОЧНОЙ СЕССИИ
 // ============================================
 app.delete(
@@ -4978,6 +5073,13 @@ app.delete(
                 });
             }
             await client.query('BEGIN');
+            if (req.pushReminderActionTokenId) {
+                const tokenResult = await client.query(
+                    `SELECT id FROM parking_reminder_action_tokens WHERE id = $1 AND user_id = $2 AND expires_at > NOW() AND used_at IS NULL FOR UPDATE`,
+                    [req.pushReminderActionTokenId, userId]
+                );
+                if (!tokenResult.rowCount) { await client.query('ROLLBACK'); return res.status(410).json({ success: false, error: 'Кнопка уже использована или истекла' }); }
+            }
             // Блокируем параллельные операции пользователя.
             await client.query(
                 'SELECT pg_advisory_xact_lock(hashtext($1))',
@@ -5163,6 +5265,9 @@ await client.query(
 
 await recordUserActivity(client, userId);
 
+            if (req.pushReminderActionTokenId) {
+                await client.query("UPDATE parking_reminder_action_tokens SET used_at = NOW(), response = 'finish_parking' WHERE id = $1 AND user_id = $2 AND used_at IS NULL", [req.pushReminderActionTokenId, userId]);
+            }
             await client.query('COMMIT');
             return res.json({
                 success: true,
