@@ -125,7 +125,7 @@
             !navigator.geolocation ||
             document.visibilityState === 'hidden' ||
             departureWatchId !== null ||
-            departureWatchLoading ||
+            departureWatchLoading
         ) {
             return;
         }
