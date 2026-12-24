@@ -7,6 +7,252 @@
     }
     let timerInterval = null;
     let leaving = false;
+    const DEPARTURE_DISTANCE_METERS = 200;
+    const DEPARTURE_CONFIRMATION_MS = 15000;
+    const MAX_GEOLOCATION_ACCURACY_METERS = 75;
+    const DEPARTURE_SNOOZE_MS = 10 * 60 * 1000;
+    let departureSnoozedUntil = 0;
+    let departureDialog = null;
+    let departureWatchId = null;
+    let departureWatchGeneration = 0;
+    let departureWatchSessionId = null;
+    let departureWatchLoading = false;
+    let departureOutsideSince = null;
+
+    function stopDepartureWatch() {
+        departureWatchGeneration += 1;
+        if (departureWatchId !== null && navigator.geolocation) {
+            navigator.geolocation.clearWatch(departureWatchId);
+        }
+        departureWatchId = null;
+        departureWatchLoading = false;
+        departureOutsideSince = null;
+    }
+
+    function closeDepartureDialog() {
+        if (!departureDialog) return;
+        departureDialog.remove();
+        departureDialog = null;
+    }
+
+    function showDepartureDialog(session) {
+        if (departureDialog || !document.body) return;
+        const overlay = document.createElement('div');
+        overlay.className = 'pn-departure-overlay';
+        overlay.setAttribute('role', 'presentation');
+
+        const dialog = document.createElement('section');
+        dialog.className = 'pn-departure-dialog';
+        dialog.setAttribute('role', 'dialog');
+        dialog.setAttribute('aria-modal', 'true');
+        dialog.setAttribute('aria-labelledby', 'pnDepartureTitle');
+        dialog.setAttribute('aria-describedby', 'pnDepartureDescription');
+
+        const title = document.createElement('h2');
+        title.id = 'pnDepartureTitle';
+        title.textContent = 'Вы покинули парковку?';
+
+        const description = document.createElement('p');
+        description.id = 'pnDepartureDescription';
+        description.textContent =
+            `Похоже, вы удалились от парковки «${session.parkingName || 'Парковка'}». Завершить парковочную сессию?`;
+
+        const actions = document.createElement('div');
+        actions.className = 'pn-departure-actions';
+
+        const stayButton = document.createElement('button');
+        stayButton.type = 'button';
+        stayButton.className = 'pn-departure-stay';
+        stayButton.textContent = 'Я ещё здесь';
+
+        const finishButton = document.createElement('button');
+        finishButton.type = 'button';
+        finishButton.className = 'pn-departure-finish';
+        finishButton.textContent = 'Завершить парковку';
+
+        const stay = () => {
+            departureSnoozedUntil = Date.now() + DEPARTURE_SNOOZE_MS;
+            departureOutsideSince = null;
+            closeDepartureDialog();
+        };
+
+        stayButton.addEventListener('click', stay);
+        finishButton.addEventListener('click', async () => {
+            finishButton.disabled = true;
+            finishButton.textContent = 'Завершение…';
+            closeDepartureDialog();
+            if (typeof window.endParkingSession === 'function') {
+                const finished = await window.endParkingSession(session.parkingId);
+                if (!finished) {
+                    departureSnoozedUntil = Date.now() + DEPARTURE_SNOOZE_MS;
+                }
+            }
+        });
+
+        dialog.addEventListener('keydown', event => {
+            if (event.key === 'Escape') {
+                event.preventDefault();
+                stay();
+                return;
+            }
+            if (event.key !== 'Tab') return;
+            const focusable = [stayButton, finishButton].filter(button => !button.disabled);
+            const first = focusable[0];
+            const last = focusable[focusable.length - 1];
+            if (event.shiftKey && document.activeElement === first) {
+                event.preventDefault();
+                last.focus();
+            } else if (!event.shiftKey && document.activeElement === last) {
+                event.preventDefault();
+                first.focus();
+            }
+        });
+
+        actions.append(stayButton, finishButton);
+        dialog.append(title, description, actions);
+        overlay.append(dialog);
+        document.body.append(overlay);
+        departureDialog = overlay;
+        stayButton.focus();
+    }
+
+
+    async function startDepartureWatch() {
+        const session = getSavedParking();
+        if (
+            !session ||
+            !session.parkingId ||
+            !navigator.geolocation ||
+            document.visibilityState === 'hidden' ||
+            departureWatchId !== null ||
+            departureWatchLoading
+        ) {
+            return;
+        }
+
+        departureWatchSessionId = session.parkingId;
+        departureWatchLoading = true;
+        const watchGeneration = ++departureWatchGeneration;
+        try {
+            const response = await fetch(
+                `${window.PARKNEAR_API_URL}/api/parkings/${encodeURIComponent(session.parkingId)}`,
+                { cache: 'no-store' }
+            );
+            const result = await response.json();
+            if (!response.ok || !result.success || !result.parking) {
+                throw new Error(result.error || 'Не удалось получить координаты парковки');
+            }
+
+            const parkingLatitude = Number(result.parking.lat ?? result.parking.latitude);
+            const parkingLongitude = Number(result.parking.lng ?? result.parking.longitude);
+            if (
+                !Number.isFinite(parkingLatitude) ||
+                Math.abs(parkingLatitude) > 90 ||
+                !Number.isFinite(parkingLongitude) ||
+                Math.abs(parkingLongitude) > 180
+            ) {
+                throw new Error('У парковки отсутствуют корректные координаты');
+            }
+
+            const currentSession = getSavedParking();
+            if (
+                !currentSession ||
+                currentSession.parkingId !== departureWatchSessionId ||
+                document.visibilityState === 'hidden' ||
+                watchGeneration !== departureWatchGeneration
+            ) {
+                return;
+            }
+
+            departureWatchId = navigator.geolocation.watchPosition(
+                position => {
+                    const activeSession = getSavedParking();
+                    if (
+                        !activeSession ||
+                        activeSession.parkingId !== departureWatchSessionId
+                    ) {
+                        stopDepartureWatch();
+                        return;
+                    }
+
+                    const accuracy = Number(position.coords.accuracy);
+                    if (
+                        !Number.isFinite(accuracy) ||
+                        accuracy > MAX_GEOLOCATION_ACCURACY_METERS
+                    ) {
+                        departureOutsideSince = null;
+                        return;
+                    }
+
+                    const distance = window.ParkNearDeparture?.getDistanceInMeters(
+                        position.coords.latitude,
+                        position.coords.longitude,
+                        parkingLatitude,
+                        parkingLongitude
+                    );
+
+                    // Учитываем погрешность геолокации, чтобы не реагировать
+                    // на неточные координаты рядом с границей порога.
+                    if (
+                        !window.ParkNearDeparture?.isDefinitelyOutside(
+                            distance,
+                            accuracy,
+                            DEPARTURE_DISTANCE_METERS
+                        ) || Date.now() < departureSnoozedUntil
+                    ) {
+                        departureOutsideSince = null;
+                        return;
+                    }
+
+                    if (departureOutsideSince === null) {
+                        departureOutsideSince = Date.now();
+                        return;
+                    }
+
+                    if (Date.now() - departureOutsideSince < DEPARTURE_CONFIRMATION_MS) {
+                        return;
+                    }
+
+                    departureOutsideSince = null;
+                    showDepartureDialog(activeSession);
+                },
+                error => {
+                    console.warn(
+                        'ParkNear: не удалось отследить перемещение от парковки:',
+                        error.message
+                    );
+                },
+                {
+                    enableHighAccuracy: false,
+                    maximumAge: 10000,
+                    timeout: 20000
+                }
+            );
+        } catch (error) {
+            console.warn('ParkNear: определение отъезда недоступно:', error.message);
+        } finally {
+            if (watchGeneration === departureWatchGeneration) {
+                departureWatchLoading = false;
+            }
+        }
+    }
+
+    function syncDepartureWatch() {
+        if (document.visibilityState === 'hidden') {
+            stopDepartureWatch();
+            return;
+        }
+        const session = getSavedParking();
+        if (
+            departureWatchId !== null &&
+            (!session || session.parkingId !== departureWatchSessionId)
+        ) {
+            stopDepartureWatch();
+            departureWatchSessionId = null;
+        }
+        if (!session) return;
+        startDepartureWatch();
+    }
 function normalizeStartedAt(value) {
     if (value === null || value === undefined || value === '') {
         return null;
@@ -122,6 +368,7 @@ window.setLocalActiveParking = function (parkingId, parkingName, startedAt) {
     });
     renderBanner();
     updateParkingButtonHighlight();
+    syncDepartureWatch();
 };
     // Вызывается после успешного завершения парковочной сессии.
     window.clearLocalActiveParking = function () {
@@ -132,6 +379,10 @@ window.setLocalActiveParking = function (parkingId, parkingName, startedAt) {
             console.error('Не удалось очистить активную стоянку:', error);
         }
         leaving = false;
+        stopDepartureWatch();
+        departureWatchSessionId = null;
+        departureSnoozedUntil = 0;
+        closeDepartureDialog();
         renderBanner();
         updateParkingButtonHighlight();
     };
@@ -224,6 +475,8 @@ function init() {
     }
         renderBanner();
     updateParkingButtonHighlight();
+    syncDepartureWatch();
+    document.addEventListener('visibilitychange', syncDepartureWatch);
 }
 
 // Запускаем восстановление активной парковки после загрузки страницы.
