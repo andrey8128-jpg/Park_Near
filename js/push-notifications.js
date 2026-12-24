@@ -2,10 +2,9 @@
 // PARK NEAR — WEB PUSH
 // ============================================
 let isPushSupported = false;
-let lastPushSyncKey = '';
-let lastPushSyncAt = 0;
-let lastPushSyncSucceeded = false;
-let pushSyncPromise = null;
+const pushSyncCache = new Map();
+const pushSyncPromises = new Map();
+const PUSH_SYNC_CACHE_MS = 60 * 1000;
 
 function isPushSupportedBrowser() {
     return (
@@ -52,7 +51,10 @@ async function getPushNotificationState() {
     return {
         supported: true,
         subscribed: Boolean(subscription),
-        permission: Notification.permission
+        permission: Notification.permission,
+        reason: Notification.permission === 'denied'
+            ? 'Разрешение на уведомления запрещено в настройках устройства или браузера'
+            : null
     };
 }
 // ============================================
@@ -206,35 +208,31 @@ async function ensurePushSubscriptionSynced(subscription) {
     if (!currentUser?.id || !subscription?.endpoint) {
         throw new Error('Не удалось определить аккаунт или push-подписку');
     }
-
     const syncKey = `${String(currentUser.id)}:${subscription.endpoint}`;
-    const retryWindowMs = 60 * 1000;
-
-    if (pushSyncPromise) {
-        await pushSyncPromise;
+    const cachedAt = pushSyncCache.get(syncKey);
+    if (cachedAt && Date.now() - cachedAt < PUSH_SYNC_CACHE_MS) return;
+    const pending = pushSyncPromises.get(syncKey);
+    if (pending) {
+        await pending;
+        return;
     }
-    if (syncKey === lastPushSyncKey && lastPushSyncSucceeded) return;
-    if (
-        syncKey === lastPushSyncKey &&
-        Date.now() - lastPushSyncAt < retryWindowMs
-    ) {
-        throw new Error('Подписка браузера не сохранена на сервере. Повторите попытку подключения через минуту.');
-    }
-
-    lastPushSyncKey = syncKey;
-    lastPushSyncAt = Date.now();
-    lastPushSyncSucceeded = false;
-    const pendingSync = savePushSubscription(subscription);
-    pushSyncPromise = pendingSync;
+    const syncPromise = (async () => {
+        const state = await pushApiRequest(
+            '/api/push/subscriptions/check',
+            'POST',
+            { endpoint: subscription.endpoint }
+        );
+        if (state.subscribed !== true) await savePushSubscription(subscription);
+        pushSyncCache.set(syncKey, Date.now());
+    })();
+    pushSyncPromises.set(syncKey, syncPromise);
     try {
-        await pendingSync;
-        lastPushSyncSucceeded = true;
+        await syncPromise;
     } finally {
-        if (pushSyncPromise === pendingSync) pushSyncPromise = null;
+        if (pushSyncPromises.get(syncKey) === syncPromise) pushSyncPromises.delete(syncKey);
     }
 }
 
-// ============================================
 // УДАЛЕНИЕ ПОДПИСКИ ИЗ POSTGRESQL
 // ============================================
 async function removePushSubscription(subscription) {
@@ -254,8 +252,8 @@ async function removePushSubscription(subscription) {
 // ============================================
 async function initPushNotifications() {
     try {
-        if (!currentUser) {
-            throw new Error('Сначала войдите в аккаунт');
+        if (!currentUser?.id || String(currentUser.id).startsWith('guest_')) {
+            throw new Error('Сначала войдите в зарегистрированный аккаунт');
         }
 
         if (!isPushSupportedBrowser()) {
@@ -276,10 +274,7 @@ async function initPushNotifications() {
                 applicationServerKey: urlBase64ToUint8Array(publicKey)
             });
         }
-        await savePushSubscription(subscription);
-        lastPushSyncKey = `${String(currentUser.id)}:${subscription.endpoint}`;
-        lastPushSyncAt = Date.now();
-        lastPushSyncSucceeded = true;
+        await ensurePushSubscriptionSynced(subscription);
         console.log('Web Push-подписка сохранена');
         return true;
     } catch (error) {
@@ -296,7 +291,8 @@ async function unsubscribePush() {
         if (!isPushSupportedBrowser()) {
             return true;
         }
-        const registration = await navigator.serviceWorker.getRegistration();
+        const scope = new URL('.', window.location.href).pathname;
+        const registration = await navigator.serviceWorker.getRegistration(scope);
         if (!registration) {
             return true;
         }
@@ -311,6 +307,9 @@ async function unsubscribePush() {
         if (!result) {
             throw new Error('Браузер не подтвердил отписку');
         }
+        if (currentUser?.id) {
+            pushSyncCache.delete(`${String(currentUser.id)}:${subscription.endpoint}`);
+        }
         console.log('Web Push-подписка удалена');
         return true;
     } catch (error) {
@@ -320,49 +319,254 @@ async function unsubscribePush() {
     }
 }
 // ============================================
-// ОБРАБОТКА СООБЩЕНИЙ ОТ SERVICE WORKER
-// ============================================
-if ('serviceWorker' in navigator) {
-    navigator.serviceWorker.addEventListener('message', async (event) => {
-        if (
-            event.data?.action !== 'focusParking' ||
-            !event.data?.parkingId
-        ) {
-            return;
-        }
-        const parkingId = String(event.data.parkingId);
-        let data = parkingDataCache?.[parkingId];
-        if (!data) {
-            try {
-                const response = await fetch(
-                    `${window.PARKNEAR_API_URL}/api/parkings/${encodeURIComponent(parkingId)}`,
-                    { cache: 'no-store' }
-                );
-                const result = await response.json();
-                if (!response.ok || !result.success || !result.parking) {
-                    throw new Error('Парковка не найдена');
-                }
-                data = result.parking;
-                parkingDataCache[parkingId] = data;
-            } catch (error) {
-                console.error('Не удалось загрузить парковку из уведомления:', error);
-                if (typeof showToast === 'function') {
-                    showToast('Не удалось открыть парковку из уведомления');
-                }
-                return;
+// ОБРАБОТКА ПЕРЕХОДОВ ИЗ PUSH-УВЕДОМЛЕНИЙ
+function notificationApiHeaders() {
+    const token = localStorage.getItem('parkNearSessionToken');
+    if (!token) throw new Error('Для просмотра заявки необходимо войти в аккаунт');
+    return { Authorization: `Bearer ${token}` };
+}
+async function openParkingFromNotification(parkingId) {
+    const normalizedId = String(parkingId || '');
+    if (!normalizedId) return false;
+    const deadline = Date.now() + 12000;
+    while (typeof window.openCenterSheet !== 'function' && Date.now() < deadline) {
+        await new Promise(resolve => setTimeout(resolve, 200));
+    }
+    if (typeof window.openCenterSheet !== 'function') throw new Error('Карточка парковки ещё не готова');
+    let data = typeof parkingDataCache !== 'undefined' ? parkingDataCache?.[normalizedId] : null;
+    if (!data) {
+        const response = await fetch(
+            `${window.PARKNEAR_API_URL}/api/parkings/${encodeURIComponent(normalizedId)}`,
+            { cache: 'no-store' }
+        );
+        const result = await response.json().catch(() => ({}));
+        if (!response.ok || !result.success || !result.parking) throw new Error(result.error || 'Парковка не найдена');
+        data = result.parking;
+        if (typeof parkingDataCache !== 'undefined') parkingDataCache[normalizedId] = data;
+    }
+    await window.openCenterSheet(normalizedId, data);
+    if (typeof closePanel === 'function') closePanel();
+    return true;
+}
+function renderModerationHistoryModal(items, selectedId) {
+    document.getElementById('pnNotificationHistoryOverlay')?.remove();
+
+    const overlay = document.createElement('div');
+    overlay.id = 'pnNotificationHistoryOverlay';
+    overlay.style.cssText = [
+        'position:fixed',
+        'inset:0',
+        'z-index:9000',
+        'display:flex',
+        'align-items:center',
+        'justify-content:center',
+        'padding:16px',
+        'background:rgba(0,0,0,.62)'
+    ].join(';');
+
+    const dialog = document.createElement('section');
+    dialog.setAttribute('role', 'dialog');
+    dialog.setAttribute('aria-modal', 'true');
+    dialog.setAttribute('aria-labelledby', 'pnNotificationHistoryTitle');
+    dialog.style.cssText = [
+        'display:flex',
+        'flex-direction:column',
+        'width:min(100%,520px)',
+        'max-height:min(82dvh,720px)',
+        'padding:18px',
+        'border:1px solid var(--card-border)',
+        'border-radius:18px',
+        'background:var(--bg-elevated)',
+        'color:var(--text-primary)',
+        'box-shadow:0 20px 60px rgba(0,0,0,.3)'
+    ].join(';');
+
+    const header = document.createElement('div');
+    header.style.cssText = 'display:flex;align-items:center;justify-content:space-between;gap:12px;margin-bottom:14px;';
+    const title = document.createElement('h2');
+    title.id = 'pnNotificationHistoryTitle';
+    title.textContent = 'История заявок';
+    title.style.cssText = 'margin:0;font-size:18px;';
+    const closeButton = document.createElement('button');
+    closeButton.type = 'button';
+    closeButton.textContent = 'Закрыть';
+    closeButton.style.cssText = 'min-height:40px;padding:8px 12px;border:0;border-radius:10px;background:var(--surface-soft);color:var(--text-primary);font:inherit;';
+    header.append(title, closeButton);
+
+    const content = document.createElement('div');
+    content.style.cssText = 'display:grid;grid-template-columns:minmax(0,1fr);gap:14px;min-height:0;overflow:hidden;';
+
+    const list = document.createElement('div');
+    list.style.cssText = 'display:flex;flex-direction:column;gap:7px;max-height:30dvh;overflow:auto;padding-right:2px;';
+
+    const details = document.createElement('div');
+    details.style.cssText = 'min-height:100px;overflow:auto;padding:14px;border:1px solid var(--card-border);border-radius:12px;background:var(--surface-soft);';
+
+    const actionLabels = {
+        create: 'Создание парковки',
+        update: 'Изменение парковки',
+        delete: 'Удаление парковки'
+    };
+    const statusLabels = {
+        pending: 'На рассмотрении',
+        approved: 'Одобрена',
+        rejected: 'Отклонена'
+    };
+    let selectedButton = null;
+
+    function renderDetails(item) {
+        details.replaceChildren();
+        const heading = document.createElement('strong');
+        heading.textContent = actionLabels[item.action] || 'Заявка';
+        const state = document.createElement('p');
+        state.textContent = `Статус: ${statusLabels[item.status] || item.status || 'Неизвестен'}`;
+        const idLine = document.createElement('p');
+        idLine.textContent = `Номер заявки: ${item.id}`;
+        const parkingLine = document.createElement('p');
+        parkingLine.textContent = item.parkingId ? `Парковка: ${item.parkingId}` : '';
+        const when = document.createElement('p');
+        const dateValue = item.reviewedAt || item.createdAt;
+        when.textContent = dateValue
+            ? `Дата: ${new Date(dateValue).toLocaleString('ru-RU')}`
+            : '';
+        const reason = document.createElement('p');
+        reason.textContent = item.reviewComment
+            ? `Комментарий модератора: ${item.reviewComment}`
+            : 'Комментарий модератора отсутствует.';
+        [heading, state, idLine, parkingLine, when, reason].forEach(node => {
+            if (node.textContent) {
+                node.style.cssText = 'display:block;margin:0 0 8px;line-height:1.45;overflow-wrap:anywhere;';
+                details.append(node);
             }
+        });
+        if (selectedButton) {
+            selectedButton.style.outline = 'none';
         }
-        if (typeof window.openCenterSheet === 'function') {
-            await window.openCenterSheet(parkingId, data);
-        }
-        if (typeof closePanel === 'function') {
-            closePanel();
+        selectedButton = Array.from(
+            list.querySelectorAll('button[data-moderation-id]')
+        ).find(button => button.dataset.moderationId === String(item.id)) || null;
+        if (selectedButton) selectedButton.style.outline = '2px solid var(--accent)';
+    }
+
+    const safeItems = Array.isArray(items) ? items : [];
+    if (!safeItems.length) {
+        const empty = document.createElement('p');
+        empty.textContent = 'Заявок пока нет.';
+        list.append(empty);
+        details.textContent = 'История заявок будет отображаться здесь.';
+    }
+
+    for (const item of safeItems) {
+        const button = document.createElement('button');
+        button.type = 'button';
+        button.dataset.moderationId = String(item.id);
+        button.textContent = `${actionLabels[item.action] || 'Заявка'} · ${statusLabels[item.status] || item.status}`;
+        button.style.cssText = 'width:100%;min-height:42px;padding:10px 12px;text-align:left;border:1px solid var(--card-border);border-radius:10px;background:var(--bg-primary);color:var(--text-primary);font:inherit;';
+        button.addEventListener('click', () => renderDetails(item));
+        list.append(button);
+    }
+
+    const selected = safeItems.find(item => String(item.id) === String(selectedId)) || safeItems[0];
+    if (selected) renderDetails(selected);
+
+    const close = () => overlay.remove();
+    closeButton.addEventListener('click', close);
+    overlay.addEventListener('click', event => {
+        if (event.target === overlay) close();
+    });
+    dialog.addEventListener('keydown', event => {
+        if (event.key === 'Escape') {
+            event.preventDefault();
+            close();
         }
     });
+
+    content.append(list, details);
+    dialog.append(header, content);
+    overlay.append(dialog);
+    document.body.append(overlay);
+    closeButton.focus();
 }
-// ============================================
+
+async function openModerationFromNotification(moderationId) {
+    const response = await fetch(
+        `${window.PARKNEAR_API_URL}/api/users/me/moderation?limit=50`,
+        {
+            headers: notificationApiHeaders(),
+            cache: 'no-store'
+        }
+    );
+    const result = await response.json().catch(() => ({}));
+    if (!response.ok || !result.success || !Array.isArray(result.moderations)) {
+        throw new Error(result.error || 'Не удалось загрузить историю заявок');
+    }
+
+    const items = result.moderations;
+    if (!items.some(item => String(item.id) === String(moderationId))) {
+        const detailResponse = await fetch(
+            `${window.PARKNEAR_API_URL}/api/users/me/moderation/${encodeURIComponent(moderationId)}`,
+            { headers: notificationApiHeaders(), cache: 'no-store' }
+        );
+        const detailResult = await detailResponse.json().catch(() => ({}));
+        if (detailResponse.ok && detailResult.success && detailResult.moderation) {
+            items.unshift(detailResult.moderation);
+        }
+    }
+    renderModerationHistoryModal(items, moderationId);
+    return true;
+}
+
+function clearPushDeepLinkParameter(name) {
+    const url = new URL(window.location.href);
+    url.searchParams.delete(name);
+    window.history.replaceState(
+        window.history.state,
+        document.title,
+        url.pathname + (url.searchParams.toString() ? `?${url.searchParams}` : '') + url.hash
+    );
+}
+async function handlePushNotificationMessage(event) {
+    const data = event.data || {};
+    try {
+        if (data.action === 'focusParking' && data.parkingId) {
+            await openParkingFromNotification(data.parkingId);
+            return;
+        }
+        if (data.action === 'focusModeration' && data.moderationId) {
+            await openModerationFromNotification(data.moderationId);
+        }
+    } catch (error) {
+        console.error('Не удалось открыть объект из Push-уведомления:', error);
+        if (typeof showToast === 'function') showToast(error.message || 'Не удалось открыть уведомление');
+    }
+}
+if ('serviceWorker' in navigator) {
+    navigator.serviceWorker.addEventListener('message', handlePushNotificationMessage);
+}
+async function handlePushNotificationDeepLink() {
+    const url = new URL(window.location.href);
+    const parkingId = url.searchParams.get('parking');
+    const moderationId = url.searchParams.get('moderation');
+    if (!parkingId && !moderationId) return;
+    try {
+        if (parkingId) {
+            await openParkingFromNotification(parkingId);
+            clearPushDeepLinkParameter('parking');
+        } else if (moderationId) {
+            await openModerationFromNotification(moderationId);
+            clearPushDeepLinkParameter('moderation');
+        }
+    } catch (error) {
+        console.error('Ошибка обработки ссылки из Push-уведомления:', error);
+        if (typeof showToast === 'function') showToast(error.message || 'Не удалось открыть уведомление');
+    }
+}
+window.addEventListener('parknear:started', handlePushNotificationDeepLink);
+if (typeof document !== 'undefined' && document.readyState === 'complete') {
+    setTimeout(handlePushNotificationDeepLink, 0);
+}
+
 // ГЛОБАЛЬНЫЕ ФУНКЦИИ
-// ============================================
 window.initPushNotifications = initPushNotifications;
 window.unsubscribePush = unsubscribePush;
 window.isPushSupportedBrowser = isPushSupportedBrowser;

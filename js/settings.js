@@ -145,7 +145,7 @@ function renderSettingsInline() {
             <div class="settings-row">
                 <span class="settings-label">
                 ${window.pnIcon('bell', {size:18})}
-                Уведомления о парковках
+                Push на этом устройстве
                 </span>
                 <label class="theme-switch" style="width: 51px; height: 31px;">
                     <input
@@ -157,6 +157,9 @@ function renderSettingsInline() {
                     <span class="theme-slider"></span>
                 </label>
             </div>
+            <p id="pushSubscriptionStatus" class="pn-notification-status">
+                Проверяем Push-подписку этого устройства...
+            </p>
             <div class="pn-notification-preferences">
                 <label class="pn-notification-preference-row" for="parkingReminderToggle">
                     <span>
@@ -217,24 +220,7 @@ function renderSettingsInline() {
     container.innerHTML = html;
     if (!isGuest) loadNotificationPreferencesInline();
 
-    const pushToggle = document.getElementById('pushToggle');
-    if (pushToggle && typeof window.getPushNotificationState === 'function') {
-        pushToggle.disabled = true;
-        window.getPushNotificationState().then(state => {
-            if (!pushToggle.isConnected) return;
-            pushToggle.checked = Boolean(state.subscribed);
-            pushToggle.disabled = !state.supported;
-            if (!state.supported && state.reason) {
-                pushToggle.title = state.reason;
-            }
-        }).catch(error => {
-            if (!pushToggle.isConnected) return;
-            pushToggle.checked = false;
-            pushToggle.disabled = false;
-            pushToggle.title = error.message || 'Не удалось проверить состояние уведомлений';
-            console.warn('ParkNear: не удалось проверить push-подписку:', error);
-        });
-    }
+    initializePushSettingsControls();
 }
     function closeSettings() {
         document.getElementById('settingsOverlay').style.display = 'none';
@@ -260,18 +246,30 @@ window.togglePushNotifications = togglePushNotifications;
 async function initializePushSettingsControls() {
     const pushToggle = document.getElementById('pushToggle');
     if (!pushToggle || typeof window.getPushNotificationState !== 'function') return;
+    const status = document.getElementById('pushSubscriptionStatus');
     pushToggle.disabled = true;
     try {
         const state = await window.getPushNotificationState();
         if (!pushToggle.isConnected) return;
         pushToggle.checked = Boolean(state.subscribed);
         pushToggle.disabled = !state.supported;
-        if (!state.supported && state.reason) pushToggle.title = state.reason;
+        pushToggle.title = state.reason || '';
+        if (status) {
+            status.textContent = state.subscribed
+                ? 'Push-подписка активна на этом устройстве.'
+                : state.reason || (state.permission === 'denied'
+                    ? 'Уведомления запрещены в настройках устройства.'
+                    : 'Уведомления на этом устройстве не подключены.');
+        }
     } catch (error) {
         if (!pushToggle.isConnected) return;
-        pushToggle.checked = false;
+        // Preserve the last visible switch state on network/API errors.
         pushToggle.disabled = false;
         pushToggle.title = error.message || 'Не удалось проверить состояние уведомлений';
+        if (status) {
+            status.textContent = error.message ||
+                'Не удалось проверить Push-подписку. Проверьте интернет и повторите попытку.';
+        }
         console.warn('ParkNear: не удалось проверить push-подписку:', error);
     }
 }
@@ -303,12 +301,15 @@ function renderSettings() {
             html += `<div class="settings-section">
                 <div class="settings-section-header">Push-уведомления</div>
                 <div class="settings-row">
-                    <span class="settings-label">${window.pnIcon('bell', {size:18})} Получать уведомления</span>
+                    <span class="settings-label">${window.pnIcon('bell', {size:18})} Push на этом устройстве</span>
                     <label class="theme-switch" style="width: 51px; height: 31px;">
                         <input type="checkbox" id="pushToggle" onchange="togglePushNotifications()">
                         <span class="theme-slider"></span>
                     </label>
                 </div>
+                <p id="pushSubscriptionStatus" class="pn-notification-status">
+                    Проверяем Push-подписку этого устройства...
+                </p>
                 <div class="pn-notification-preferences">
                     <label class="pn-notification-preference-row" for="parkingReminderToggle">
                         <span>

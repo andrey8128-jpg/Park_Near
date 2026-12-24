@@ -16,6 +16,8 @@ const {
     cleanupExpiredAuthSessions,
     cleanupExpiredLoginTokens,
     cleanupExpiredRateLimits,
+    processDueNotificationJobs,
+    enqueuePushNotification,
     pool
 } = require('../app');
 
@@ -2287,4 +2289,238 @@ test('expired Yandex handoff code does not create a user or auth session', async
     );
     assert.equal(users.rowCount, 0);
     assert.equal(sessions.rowCount, 0);
+});
+
+
+test('disabling parking reminders cancels queued outbox events and per-device deliveries', async () => {
+    const user = await createUser('user', {
+        notificationPreferences: {
+            parkingReminders: true,
+            parkingReminderDelayMinutes: 60
+        }
+    });
+    const sessionId = crypto.randomUUID();
+    const eventKey = `parking-reminder:${sessionId}`;
+    const endpoint = `https://push.example.test/${crypto.randomUUID()}`;
+    const subscriptionId = crypto.createHash('sha256').update(endpoint).digest('hex');
+    const outboxId = crypto.randomUUID();
+    const deliveryId = crypto.randomUUID();
+
+    await pool.query(
+        `INSERT INTO parking_sessions (id, data)
+         VALUES ($1, $2::jsonb)`,
+        [sessionId, JSON.stringify({
+            userId: user.id,
+            parkingId: 'cancel-test-parking',
+            parkingName: 'Тестовая парковка',
+            active: true,
+            startedAt: Date.now() - 60 * 60 * 1000
+        })]
+    );
+    await pool.query(
+        `INSERT INTO push_subscriptions (id, user_id, data)
+         VALUES ($1, $2, $3::jsonb)`,
+        [subscriptionId, user.id, JSON.stringify({ subscription: { endpoint } })]
+    );
+    await pool.query(
+        `INSERT INTO push_notification_outbox
+            (id, user_id, event_key, payload, status)
+         VALUES ($1, $2, $3, $4::jsonb, 'pending')`,
+        [outboxId, user.id, eventKey, JSON.stringify({
+            title: 'Напоминание',
+            data: { type: 'parking_reminder', sessionId }
+        })]
+    );
+    await pool.query(
+        `INSERT INTO push_notification_deliveries
+            (id, outbox_id, subscription_id, status)
+         VALUES ($1, $2, $3, 'pending')`,
+        [deliveryId, outboxId, subscriptionId]
+    );
+
+    const response = await request('/api/users/me/notification-preferences', {
+        token: user.token,
+        method: 'PATCH',
+        body: { parkingReminders: false }
+    });
+    assert.equal(response.status, 200);
+
+    const outbox = await pool.query(
+        'SELECT status FROM push_notification_outbox WHERE id = $1',
+        [outboxId]
+    );
+    const delivery = await pool.query(
+        'SELECT status FROM push_notification_deliveries WHERE id = $1',
+        [deliveryId]
+    );
+    assert.equal(outbox.rows[0].status, 'cancelled');
+    assert.equal(delivery.rows[0].status, 'cancelled');
+});
+
+
+test('push subscription check is scoped to authenticated user and exact device endpoint', async () => {
+    const user = await createUser();
+    const anotherUser = await createUser();
+    const endpoint = `https://push.example.test/${crypto.randomUUID()}`;
+    const subscriptionId = crypto.createHash('sha256').update(endpoint).digest('hex');
+
+    await pool.query(
+        `INSERT INTO push_subscriptions (id, user_id, data)
+         VALUES ($1, $2, $3::jsonb)`,
+        [subscriptionId, user.id, JSON.stringify({ subscription: { endpoint } })]
+    );
+
+    const ownResponse = await request('/api/push/subscriptions/check', {
+        token: user.token,
+        method: 'POST',
+        body: { endpoint }
+    });
+    const own = await ownResponse.json();
+    assert.equal(ownResponse.status, 200);
+    assert.equal(own.subscribed, true);
+
+    const otherResponse = await request('/api/push/subscriptions/check', {
+        token: anotherUser.token,
+        method: 'POST',
+        body: { endpoint }
+    });
+    const other = await otherResponse.json();
+    assert.equal(otherResponse.status, 200);
+    assert.equal(other.subscribed, false);
+
+    const invalid = await request('/api/push/subscriptions/check', {
+        token: user.token,
+        method: 'POST',
+        body: { endpoint: 'http://push.example.test/not-secure' }
+    });
+    assert.equal(invalid.status, 400);
+});
+
+test('push outbox deduplicates event keys and preserves the first payload', async () => {
+    const user = await createUser();
+    const eventKey = `integration-event:${crypto.randomUUID()}`;
+    const client = await pool.connect();
+    try {
+        await client.query('BEGIN');
+        await enqueuePushNotification(client, {
+            userId: user.id,
+            eventKey,
+            payload: {
+                title: 'ParkNear test',
+                body: 'Первое событие',
+                data: { type: 'moderation_approved' }
+            }
+        });
+        await enqueuePushNotification(client, {
+            userId: user.id,
+            eventKey,
+            payload: { title: 'Не должно перезаписать', body: 'Дубликат' }
+        });
+        await client.query('COMMIT');
+    } catch (error) {
+        await client.query('ROLLBACK');
+        throw error;
+    } finally {
+        client.release();
+    }
+
+    const stored = await pool.query(
+        `SELECT user_id, event_key, payload, status
+         FROM push_notification_outbox
+         WHERE event_key = $1`,
+        [eventKey]
+    );
+    assert.equal(stored.rowCount, 1);
+    assert.equal(stored.rows[0].user_id, user.id);
+    assert.equal(stored.rows[0].status, 'pending');
+    assert.equal(stored.rows[0].payload.body, 'Первое событие');
+});
+
+test('due reminder is atomically transferred into push outbox', async () => {
+    const user = await createUser('user', {
+        notificationPreferences: {
+            parkingReminders: true,
+            parkingReminderDelayMinutes: 60
+        }
+    });
+    const sessionId = crypto.randomUUID();
+    const eventKey = `parking-reminder:${sessionId}`;
+
+    await pool.query(
+        `INSERT INTO parking_sessions (id, data)
+         VALUES ($1, $2::jsonb)`,
+        [sessionId, JSON.stringify({
+            userId: user.id,
+            parkingId: 'outbox-test-parking',
+            parkingName: 'Тестовая парковка',
+            active: true,
+            startedAt: Date.now() - 2 * 60 * 60 * 1000
+        })]
+    );
+    await pool.query(
+        `INSERT INTO notification_jobs
+            (id, user_id, session_id, type, event_key, scheduled_at)
+         VALUES ($1, $2, $3, 'parking_reminder', $4, NOW() - INTERVAL '1 minute')`,
+        [crypto.randomUUID(), user.id, sessionId, eventKey]
+    );
+
+    const processed = await processDueNotificationJobs(50);
+    assert.ok(processed >= 1);
+
+    const job = await pool.query(
+        'SELECT status FROM notification_jobs WHERE event_key = $1',
+        [eventKey]
+    );
+    assert.equal(job.rows[0].status, 'sent');
+
+    const queued = await pool.query(
+        'SELECT user_id, event_key, payload, status FROM push_notification_outbox WHERE event_key = $1',
+        [eventKey]
+    );
+    assert.equal(queued.rowCount, 1);
+    assert.equal(queued.rows[0].status, 'pending');
+    assert.equal(queued.rows[0].user_id, user.id);
+    assert.equal(queued.rows[0].payload.data.sessionId, sessionId);
+    assert.equal(queued.rows[0].payload.data.type, 'parking_reminder');
+});
+
+test('moderation notification details are visible only to the owning user', async () => {
+    const user = await createUser();
+    const anotherUser = await createUser();
+    const moderationId = crypto.randomUUID();
+
+    await pool.query(
+        `INSERT INTO parking_moderation
+            (id, parking_id, user_id, action, proposed_data, status, review_comment, reviewed_at)
+         VALUES ($1, $2, $3, 'create', '{}'::jsonb, 'rejected', 'Недостаточно данных', NOW())`,
+        [moderationId, 'notification-test-parking', user.id]
+    );
+
+    const ownResponse = await request(`/api/users/me/moderation/${moderationId}`, {
+        token: user.token
+    });
+    const own = await ownResponse.json();
+    assert.equal(ownResponse.status, 200);
+    assert.equal(own.moderation.id, moderationId);
+    assert.equal(own.moderation.status, 'rejected');
+    assert.equal(own.moderation.reviewComment, 'Недостаточно данных');
+
+    const listResponse = await request('/api/users/me/moderation?limit=10', {
+        token: user.token
+    });
+    const list = await listResponse.json();
+    assert.equal(listResponse.status, 200);
+    assert.equal(list.moderations.some(item => item.id === moderationId), true);
+
+    const otherListResponse = await request('/api/users/me/moderation', {
+        token: anotherUser.token
+    });
+    const otherList = await otherListResponse.json();
+    assert.equal(otherListResponse.status, 200);
+    assert.equal(otherList.moderations.some(item => item.id === moderationId), false);
+
+    const otherResponse = await request(`/api/users/me/moderation/${moderationId}`, {
+        token: anotherUser.token
+    });
+    assert.equal(otherResponse.status, 404);
 });
