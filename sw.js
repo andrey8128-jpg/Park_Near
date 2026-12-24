@@ -1,4 +1,4 @@
-const CACHE_NAME = 'parknear-shell-v225';
+const CACHE_NAME = 'parknear-shell-v226';
 const BASE_PATH = new URL('.', self.location.href).pathname;
 const DEFAULT_ICON = `${BASE_PATH}assets/images/logo.png`;
 
@@ -25,7 +25,7 @@ const APP_FILES = [
     './js/app.js?v=20261223-1',
     './js/online-counter.js?v=20261212-1',
     './js/parking-capacity.js?v=20261208-1',
-    './js/push-notifications.js?v=20261211-4',
+    './js/push-notifications.js?v=20261224-2',
     './js/navigation.js?v=20261205-5',
     './js/city-selector.js?v=20261205-5',
     './js/icons.js?v=20261207-1',
@@ -36,7 +36,7 @@ const APP_FILES = [
     './js/profile.js?v=20261222-1',
     './js/my-addresses.js?v=20261220-3',
     './js/favorites.js?v=20261214-2',
-    './js/settings.js?v=20261223-1',
+    './js/settings.js?v=20261224-2',
     './js/onboarding.js?v=20261214-1',
 ];
 
@@ -170,22 +170,34 @@ self.addEventListener('push', event => {
 // Обработка клика по уведомлению
 self.addEventListener('notificationclick', event => {
     event.notification.close();
-
-    const parkingId = event.notification.data?.parkingId;
-    const url = parkingId
-        ? `${BASE_PATH}?parking=${encodeURIComponent(parkingId)}`
-        : BASE_PATH;
+    const notificationData = event.notification.data || {};
+    const parkingId = notificationData.parkingId ? String(notificationData.parkingId) : '';
+    const moderationId = notificationData.moderationId ? String(notificationData.moderationId) : '';
+    const action = moderationId ? 'focusModeration' : 'focusParking';
+    const targetUrl = new URL(BASE_PATH, self.location.origin);
+    if (parkingId) targetUrl.searchParams.set('parking', parkingId);
+    if (moderationId) targetUrl.searchParams.set('moderation', moderationId);
 
     event.waitUntil(
         clients.matchAll({ type: 'window', includeUncontrolled: true })
             .then(clientList => {
                 for (const client of clientList) {
-                    if (client.url.startsWith(self.location.origin) && 'focus' in client) {
-                        client.postMessage({ action: 'focusParking', parkingId });
+                    let clientUrl;
+                    try { clientUrl = new URL(client.url); } catch (error) { continue; }
+                    if (
+                        clientUrl.origin === self.location.origin &&
+                        clientUrl.pathname.startsWith(BASE_PATH) &&
+                        'focus' in client
+                    ) {
+                        client.postMessage({
+                            action,
+                            parkingId: parkingId || undefined,
+                            moderationId: moderationId || undefined
+                        });
                         return client.focus();
                     }
                 }
-                return clients.openWindow(url);
+                return clients.openWindow(targetUrl.href);
             })
     );
 });

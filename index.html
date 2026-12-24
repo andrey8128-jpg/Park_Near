@@ -1045,7 +1045,7 @@ try {
 <script src="js/app.js?v=20261223-1"></script>
 <script src="js/online-counter.js?v=20261212-1"></script>
 <script src="js/parking-capacity.js?v=20261208-1"></script>
-<script src="js/push-notifications.js?v=20261211-4"></script>
+<script src="js/push-notifications.js?v=20261224-2"></script>
 <script src="js/navigation.js?v=20261205-5"></script>
 <script src="js/car-selector.js?v=20261205-5"></script>
 <script src="js/parking-departure.js?v=20261224-1"></script>
@@ -1054,7 +1054,7 @@ try {
 <script src="js/profile.js?v=20261222-1"></script>
 <script src="js/my-addresses.js?v=20261220-3"></script>
 <script src="js/favorites.js?v=20261214-2"></script>
-<script src="js/settings.js?v=20261223-1"></script>
+<script src="js/settings.js?v=20261224-2"></script>
 <script src="js/onboarding.js?v=20261214-1"></script>
 
 <script>
@@ -1105,6 +1105,7 @@ async function startParkNear() {
         await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
 
         parkNearStarted = true;
+        window.dispatchEvent(new Event('parknear:started'));
         console.log('Park Near успешно запущен');
 
     } catch (error) {
