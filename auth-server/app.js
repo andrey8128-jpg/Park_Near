@@ -371,7 +371,52 @@ async function initializeDatabase() {
             data JSONB NOT NULL DEFAULT '{}'::jsonb,
             created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
         )
+        ,
+        `
+        CREATE TABLE IF NOT EXISTS push_notification_outbox (
+            id TEXT PRIMARY KEY,
+            user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+            event_key TEXT NOT NULL UNIQUE,
+            payload JSONB NOT NULL,
+            status TEXT NOT NULL DEFAULT 'pending'
+                CHECK (status IN ('pending', 'processing', 'sent', 'failed', 'skipped', 'cancelled')),
+            attempts INTEGER NOT NULL DEFAULT 0 CHECK (attempts >= 0),
+            next_attempt_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+            locked_at TIMESTAMPTZ,
+            sent_at TIMESTAMPTZ,
+            last_error TEXT,
+            created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+            updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+        )
         `,
+        `
+        CREATE INDEX IF NOT EXISTS idx_push_notification_outbox_due
+        ON push_notification_outbox (next_attempt_at, created_at)
+        WHERE status IN ('pending', 'processing')
+        `,
+        `
+        CREATE TABLE IF NOT EXISTS push_notification_deliveries (
+            id TEXT PRIMARY KEY,
+            outbox_id TEXT NOT NULL
+                REFERENCES push_notification_outbox(id) ON DELETE CASCADE,
+            subscription_id TEXT NOT NULL
+                REFERENCES push_subscriptions(id) ON DELETE CASCADE,
+            status TEXT NOT NULL DEFAULT 'pending'
+                CHECK (status IN ('pending', 'processing', 'sent', 'failed', 'cancelled')),
+            attempts INTEGER NOT NULL DEFAULT 0 CHECK (attempts >= 0),
+            next_attempt_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+            locked_at TIMESTAMPTZ,
+            sent_at TIMESTAMPTZ,
+            last_error TEXT,
+            created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+            updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+            UNIQUE (outbox_id, subscription_id)
+        )
+        `,
+        `
+        CREATE INDEX IF NOT EXISTS idx_push_notification_deliveries_due
+        ON push_notification_deliveries (outbox_id, status, next_attempt_at)
+        ``,
         `
         CREATE TABLE IF NOT EXISTS notification_jobs (
             id TEXT PRIMARY KEY,
@@ -657,69 +702,47 @@ if (isWebPushConfigured) {
 // ============================================
 // ОТПРАВКА WEB PUSH ПОЛЬЗОВАТЕЛЮ
 // ============================================
-async function sendPushToUser(userId, payload) {
-    const delivery = {
-        sent: 0,
-        failed: 0,
-        removed: 0,
-        skipped: 0
-    };
-    if (!isWebPushConfigured || !userId) {
-        return { ...delivery, reason: 'web_push_not_configured' };
+async function sendPushToSubscription(subscription, payload) {
+    if (!isWebPushConfigured) {
+        return { status: 'retry', reason: 'web_push_not_configured' };
     }
+    if (!subscription?.endpoint) {
+        return { status: 'expired', reason: 'invalid_subscription' };
+    }
+
+    let endpoint;
     try {
-        const result = await pool.query(
-            `SELECT id, data
-             FROM push_subscriptions
-             WHERE user_id = $1`,
-            [userId]
-        );
-        for (const row of result.rows) {
-            const subscription = row.data?.subscription;
-            if (!subscription?.endpoint) {
-                delivery.skipped += 1;
-                continue;
-            }
-            let endpoint;
-            try {
-                endpoint = await resolveSafePushEndpoint(subscription.endpoint);
-            } catch (error) {
-                delivery.failed += 1;
-                console.error('Push отклонён: небезопасный endpoint');
-                continue;
-            }
-            const agent = createPinnedHttpsAgent(endpoint);
-            try {
-                await webpush.sendNotification(
-                    subscription,
-                    JSON.stringify(payload),
-                    { agent, timeout: 10000 }
-                );
-                delivery.sent += 1;
-            } catch (error) {
-                if (error.statusCode === 404 || error.statusCode === 410) {
-                    await pool.query(
-                        `DELETE FROM push_subscriptions
-                         WHERE id = $1 AND user_id = $2`,
-                        [row.id, userId]
-                    );
-                    delivery.removed += 1;
-                } else {
-                    delivery.failed += 1;
-                    console.error(
-                        'Ошибка отправки Web Push:',
-                        error.statusCode || error.message
-                    );
-                }
-            } finally {
-                agent.destroy();
-            }
-        }
+        endpoint = await resolveSafePushEndpoint(subscription.endpoint);
     } catch (error) {
-        delivery.failed += 1;
-        console.error('Ошибка получения push-подписок:', error.message);
+        return { status: 'expired', reason: 'unsafe_or_invalid_endpoint' };
     }
-    return delivery;
+
+    const agent = createPinnedHttpsAgent(endpoint);
+    try {
+        await webpush.sendNotification(
+            subscription,
+            JSON.stringify(payload || {}),
+            { agent, timeout: 10000 }
+        );
+        return { status: 'sent' };
+    } catch (error) {
+        const statusCode = Number(error.statusCode || 0);
+        if (statusCode === 404 || statusCode === 410) {
+            return { status: 'expired', reason: `push_endpoint_${statusCode}` };
+        }
+        const retryable =
+            !statusCode ||
+            statusCode === 408 ||
+            statusCode === 425 ||
+            statusCode === 429 ||
+            statusCode >= 500;
+        return {
+            status: retryable ? 'retry' : 'failed',
+            reason: statusCode ? `push_http_${statusCode}` : 'push_network_error'
+        };
+    } finally {
+        agent.destroy();
+    }
 }
 const DEFAULT_NOTIFICATION_PREFERENCES = Object.freeze({
     parkingReminders: false,
@@ -738,6 +761,326 @@ function normalizeNotificationPreferences(value) {
             ? delay
             : DEFAULT_NOTIFICATION_PREFERENCES.parkingReminderDelayMinutes
     };
+}
+
+async function enqueuePushNotification(client, { userId, eventKey, payload }) {
+    const normalizedUserId = String(userId || '').trim();
+    const normalizedEventKey = String(eventKey || '').trim();
+    if (!normalizedUserId || !normalizedEventKey || normalizedEventKey.length > 200) {
+        throw new Error('Некорректные данные события Push-уведомления');
+    }
+    await client.query(
+        `INSERT INTO push_notification_outbox
+            (id, user_id, event_key, payload)
+         VALUES ($1, $2, $3, $4::jsonb)
+         ON CONFLICT (event_key) DO NOTHING`,
+        [
+            crypto.randomUUID(),
+            normalizedUserId,
+            normalizedEventKey,
+            JSON.stringify(payload || {})
+        ]
+    );
+}
+
+async function isParkingReminderEligible(userId, sessionId) {
+    const result = await pool.query(
+        `SELECT users.data AS user_data, sessions.data AS session_data
+         FROM parking_sessions AS sessions
+         JOIN users ON users.id = sessions.data->>'userId'
+         WHERE sessions.id = $1
+           AND sessions.data->>'userId' = $2`,
+        [String(sessionId), String(userId)]
+    );
+    const row = result.rows[0];
+    if (!row) return false;
+    const active =
+        row.session_data?.active === true ||
+        row.session_data?.active === 'true';
+    const preferences = normalizeNotificationPreferences(
+        row.user_data?.notificationPreferences
+    );
+    return active && preferences.parkingReminders;
+}
+
+async function processPushNotificationOutbox(batchSize = 10) {
+    if (!isWebPushConfigured) return 0;
+    const safeBatchSize = Number.isInteger(batchSize)
+        ? Math.min(Math.max(batchSize, 1), 50)
+        : 10;
+    const client = await pool.connect();
+    let jobs = [];
+    try {
+        await client.query('BEGIN');
+        const claimed = await client.query(
+            `WITH due_events AS (
+                SELECT id
+                FROM push_notification_outbox
+                WHERE (
+                    status = 'pending'
+                    AND next_attempt_at <= NOW()
+                ) OR (
+                    status = 'processing'
+                    AND locked_at < NOW() - INTERVAL '2 minutes'
+                )
+                ORDER BY next_attempt_at ASC, created_at ASC, id ASC
+                LIMIT $1
+                FOR UPDATE SKIP LOCKED
+            )
+            UPDATE push_notification_outbox AS events
+            SET status = 'processing',
+                attempts = events.attempts + 1,
+                locked_at = NOW(),
+                updated_at = NOW()
+            FROM due_events
+            WHERE events.id = due_events.id
+            RETURNING events.id, events.user_id, events.payload, events.attempts`,
+            [safeBatchSize]
+        );
+        jobs = claimed.rows;
+        await client.query('COMMIT');
+    } catch (error) {
+        try { await client.query('ROLLBACK'); } catch (rollbackError) {
+            console.error('Ошибка отката захвата Push outbox:', rollbackError.message);
+        }
+        throw error;
+    } finally {
+        client.release();
+    }
+
+    for (const job of jobs) {
+        try {
+            const currentResult = await pool.query(
+                `SELECT payload, status
+                 FROM push_notification_outbox
+                 WHERE id = $1`,
+                [job.id]
+            );
+            const current = currentResult.rows[0];
+            if (!current || current.status !== 'processing') continue;
+            const payload = current.payload || {};
+            const isReminder = payload.data?.type === 'parking_reminder';
+            const sessionId = String(payload.data?.sessionId || '');
+
+            if (
+                isReminder &&
+                (!sessionId || !(await isParkingReminderEligible(job.user_id, sessionId)))
+            ) {
+                await pool.query(
+                    `UPDATE push_notification_outbox
+                     SET status = 'cancelled', locked_at = NULL, updated_at = NOW()
+                     WHERE id = $1 AND status = 'processing'`,
+                    [job.id]
+                );
+                await pool.query(
+                    `UPDATE push_notification_deliveries
+                     SET status = 'cancelled', locked_at = NULL, updated_at = NOW()
+                     WHERE outbox_id = $1 AND status IN ('pending', 'processing')`,
+                    [job.id]
+                );
+                continue;
+            }
+
+            const subscriptions = await pool.query(
+                `SELECT id
+                 FROM push_subscriptions
+                 WHERE user_id = $1
+                 ORDER BY created_at ASC, id ASC`,
+                [job.user_id]
+            );
+            if (!subscriptions.rows.length) {
+                await pool.query(
+                    `UPDATE push_notification_outbox
+                     SET status = 'skipped',
+                         locked_at = NULL,
+                         last_error = 'no_active_push_subscription',
+                         updated_at = NOW()
+                     WHERE id = $1 AND status = 'processing'`,
+                    [job.id]
+                );
+                continue;
+            }
+
+            for (const subscriptionRow of subscriptions.rows) {
+                await pool.query(
+                    `INSERT INTO push_notification_deliveries
+                        (id, outbox_id, subscription_id)
+                     VALUES ($1, $2, $3)
+                     ON CONFLICT (outbox_id, subscription_id) DO NOTHING`,
+                    [crypto.randomUUID(), job.id, subscriptionRow.id]
+                );
+            }
+
+            const deliveries = await pool.query(
+                `SELECT
+                    deliveries.id,
+                    deliveries.subscription_id,
+                    subscriptions.data AS subscription_data
+                 FROM push_notification_deliveries AS deliveries
+                 JOIN push_subscriptions AS subscriptions
+                   ON subscriptions.id = deliveries.subscription_id
+                 WHERE deliveries.outbox_id = $1
+                   AND (
+                       (deliveries.status = 'pending'
+                        AND deliveries.next_attempt_at <= NOW())
+                       OR
+                       (deliveries.status = 'processing'
+                        AND deliveries.locked_at < NOW() - INTERVAL '2 minutes')
+                   )
+                 ORDER BY deliveries.created_at ASC, deliveries.id ASC`,
+                [job.id]
+            );
+
+            for (const item of deliveries.rows) {
+                const eventState = await pool.query(
+                    'SELECT status FROM push_notification_outbox WHERE id = $1',
+                    [job.id]
+                );
+                if (eventState.rows[0]?.status !== 'processing') break;
+
+                if (
+                    isReminder &&
+                    !(await isParkingReminderEligible(job.user_id, sessionId))
+                ) {
+                    await pool.query(
+                        `UPDATE push_notification_outbox
+                         SET status = 'cancelled', locked_at = NULL, updated_at = NOW()
+                         WHERE id = $1 AND status = 'processing'`,
+                        [job.id]
+                    );
+                    await pool.query(
+                        `UPDATE push_notification_deliveries
+                         SET status = 'cancelled', locked_at = NULL, updated_at = NOW()
+                         WHERE outbox_id = $1 AND status IN ('pending', 'processing')`,
+                        [job.id]
+                    );
+                    break;
+                }
+
+                const claimedDelivery = await pool.query(
+                    `UPDATE push_notification_deliveries
+                     SET status = 'processing',
+                         attempts = attempts + 1,
+                         locked_at = NOW(),
+                         updated_at = NOW()
+                     WHERE id = $1
+                       AND (
+                           (status = 'pending' AND next_attempt_at <= NOW())
+                           OR
+                           (status = 'processing'
+                            AND locked_at < NOW() - INTERVAL '2 minutes')
+                       )
+                     RETURNING attempts`,
+                    [item.id]
+                );
+                if (!claimedDelivery.rowCount) continue;
+
+                await pool.query(
+                    `UPDATE push_notification_outbox
+                     SET locked_at = NOW(), updated_at = NOW()
+                     WHERE id = $1 AND status = 'processing'`,
+                    [job.id]
+                );
+
+                const subscription = item.subscription_data?.subscription;
+                const result = await sendPushToSubscription(subscription, payload);
+                const attempts = claimedDelivery.rows[0].attempts;
+
+                if (result.status === 'sent') {
+                    await pool.query(
+                        `UPDATE push_notification_deliveries
+                         SET status = 'sent',
+                             sent_at = NOW(),
+                             locked_at = NULL,
+                             last_error = NULL,
+                             updated_at = NOW()
+                         WHERE id = $1 AND status = 'processing'`,
+                        [item.id]
+                    );
+                } else if (result.status === 'expired') {
+                    await pool.query(
+                        `DELETE FROM push_subscriptions
+                         WHERE id = $1 AND user_id = $2`,
+                        [item.subscription_id, job.user_id]
+                    );
+                } else if (result.status === 'retry' && attempts < 5) {
+                    const retryMinutes = Math.min(60, 2 ** attempts);
+                    await pool.query(
+                        `UPDATE push_notification_deliveries
+                         SET status = 'pending',
+                             next_attempt_at = NOW() + ($2::integer * INTERVAL '1 minute'),
+                             locked_at = NULL,
+                             last_error = $3,
+                             updated_at = NOW()
+                         WHERE id = $1 AND status = 'processing'`,
+                        [item.id, retryMinutes, String(result.reason || 'push_delivery_failed')]
+                    );
+                } else {
+                    await pool.query(
+                        `UPDATE push_notification_deliveries
+                         SET status = 'failed',
+                             locked_at = NULL,
+                             last_error = $2,
+                             updated_at = NOW()
+                         WHERE id = $1 AND status = 'processing'`,
+                        [item.id, String(result.reason || 'push_delivery_failed').slice(0, 250)]
+                    );
+                }
+            }
+
+            const totalsResult = await pool.query(
+                `SELECT
+                    COUNT(*) FILTER (WHERE status IN ('pending', 'processing'))::int AS outstanding,
+                    COUNT(*) FILTER (WHERE status = 'failed')::int AS failed,
+                    COUNT(*) FILTER (WHERE status = 'sent')::int AS sent,
+                    MIN(next_attempt_at) FILTER (WHERE status = 'pending') AS next_attempt_at
+                 FROM push_notification_deliveries
+                 WHERE outbox_id = $1`,
+                [job.id]
+            );
+            const totals = totalsResult.rows[0] || {};
+            if (Number(totals.outstanding) > 0) {
+                await pool.query(
+                    `UPDATE push_notification_outbox
+                     SET status = 'pending',
+                         next_attempt_at = COALESCE($2, NOW() + INTERVAL '1 minute'),
+                         locked_at = NULL,
+                         updated_at = NOW()
+                     WHERE id = $1 AND status = 'processing'`,
+                    [job.id, totals.next_attempt_at]
+                );
+            } else {
+                const finalStatus = Number(totals.failed) > 0
+                    ? 'failed'
+                    : Number(totals.sent) > 0
+                        ? 'sent'
+                        : 'skipped';
+                await pool.query(
+                    `UPDATE push_notification_outbox
+                     SET status = $2,
+                         sent_at = CASE WHEN $2 = 'sent' THEN NOW() ELSE sent_at END,
+                         locked_at = NULL,
+                         last_error = CASE WHEN $2 = 'failed' THEN 'one_or_more_device_deliveries_failed' ELSE NULL END,
+                         updated_at = NOW()
+                     WHERE id = $1 AND status = 'processing'`,
+                    [job.id, finalStatus]
+                );
+            }
+        } catch (error) {
+            console.error('Ошибка обработки Push outbox:', job.id, error.message);
+            await pool.query(
+                `UPDATE push_notification_outbox
+                 SET status = CASE WHEN attempts >= 5 THEN 'failed' ELSE 'pending' END,
+                     next_attempt_at = NOW() + INTERVAL '5 minutes',
+                     locked_at = NULL,
+                     last_error = $2,
+                     updated_at = NOW()
+                 WHERE id = $1 AND status = 'processing'`,
+                [job.id, String(error.message || 'push_outbox_failed').slice(0, 250)]
+            );
+        }
+    }
+    return jobs.length;
 }
 
 async function scheduleParkingReminder(
