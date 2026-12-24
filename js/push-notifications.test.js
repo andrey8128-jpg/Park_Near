@@ -133,8 +133,8 @@ test('existing browser subscription is synchronized to the authenticated account
     assert.equal(harness.calls.length, 2);
 });
 
-test('browser subscription is not reported as enabled when backend rejects its save', async () => {
-    const harness = createPushStateHarness({ responseStatus: 503 });
+test('browser subscription is not reported as enabled when server status check fails', async () => {
+    const harness = createPushStateHarness({ checkResponseStatus: 503 });
 
     await assert.rejects(harness.getState(), /Push subscription check failed/);
     assert.equal(harness.calls.length, 1);
@@ -165,4 +165,14 @@ test('no browser subscription remains disabled without writing to the backend', 
     assert.equal(state.supported, true);
     assert.equal(state.subscribed, false);
     assert.equal(harness.calls.length, 0);
+});
+
+test('existing server-side subscription skips redundant subscription upsert', async () => {
+    const harness = createPushStateHarness({ checkSubscribed: true });
+    const state = await harness.getState();
+
+    assert.equal(state.supported, true);
+    assert.equal(state.subscribed, true);
+    assert.equal(harness.calls.length, 1);
+    assert.match(harness.calls[0].url, /\/api\/push\/subscriptions\/check$/);
 });

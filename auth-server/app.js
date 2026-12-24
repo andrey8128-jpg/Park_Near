@@ -714,6 +714,9 @@ async function sendPushToSubscription(subscription, payload) {
     try {
         endpoint = await resolveSafePushEndpoint(subscription.endpoint);
     } catch (error) {
+        if (error.code === 'EAI_AGAIN' || error.code === 'ETIMEDOUT') {
+            return { status: 'retry', reason: `push_dns_${error.code.toLowerCase()}` };
+        }
         return { status: 'expired', reason: 'unsafe_or_invalid_endpoint' };
     }
 
