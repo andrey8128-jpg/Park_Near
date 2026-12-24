@@ -413,14 +413,11 @@ async function handlePushNotificationDeepLink() {
     }
 }
 window.addEventListener('parknear:started', handlePushNotificationDeepLink);
-if (document.readyState === 'complete') setTimeout(handlePushNotificationDeepLink, 0);
+if (typeof document !== 'undefined' && document.readyState === 'complete') {
+    setTimeout(handlePushNotificationDeepLink, 0);
+}
 
 // ГЛОБАЛЬНЫЕ ФУНКЦИИ
-window.initPushNotifications = initPushNotifications;
-window.unsubscribePush = unsubscribePush;
-window.isPushSupportedBrowser = isPushSupportedBrowser;
-window.getPushNotificationState = getPushNotificationState;// ГЛОБАЛЬНЫЕ ФУНКЦИИ
-// ============================================
 window.initPushNotifications = initPushNotifications;
 window.unsubscribePush = unsubscribePush;
 window.isPushSupportedBrowser = isPushSupportedBrowser;
