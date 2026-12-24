@@ -371,7 +371,7 @@ async function initializeDatabase() {
             data JSONB NOT NULL DEFAULT '{}'::jsonb,
             created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
         )
-        ,
+        `,
         `
         CREATE TABLE IF NOT EXISTS push_notification_outbox (
             id TEXT PRIMARY KEY,
@@ -416,7 +416,7 @@ async function initializeDatabase() {
         `
         CREATE INDEX IF NOT EXISTS idx_push_notification_deliveries_due
         ON push_notification_deliveries (outbox_id, status, next_attempt_at)
-        ``,
+        `,
         `
         CREATE TABLE IF NOT EXISTS notification_jobs (
             id TEXT PRIMARY KEY,
