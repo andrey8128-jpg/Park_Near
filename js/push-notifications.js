@@ -442,7 +442,9 @@ function renderModerationHistoryModal(items, selectedId) {
         if (selectedButton) {
             selectedButton.style.outline = 'none';
         }
-        selectedButton = list.querySelector(`button[data-moderation-id="${CSS.escape(String(item.id))}"]`);
+        selectedButton = Array.from(
+            list.querySelectorAll('button[data-moderation-id]')
+        ).find(button => button.dataset.moderationId === String(item.id)) || null;
         if (selectedButton) selectedButton.style.outline = '2px solid var(--accent)';
     }
 
