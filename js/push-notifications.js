@@ -348,25 +348,172 @@ async function openParkingFromNotification(parkingId) {
     if (typeof closePanel === 'function') closePanel();
     return true;
 }
+function renderModerationHistoryModal(items, selectedId) {
+    document.getElementById('pnNotificationHistoryOverlay')?.remove();
+
+    const overlay = document.createElement('div');
+    overlay.id = 'pnNotificationHistoryOverlay';
+    overlay.style.cssText = [
+        'position:fixed',
+        'inset:0',
+        'z-index:9000',
+        'display:flex',
+        'align-items:center',
+        'justify-content:center',
+        'padding:16px',
+        'background:rgba(0,0,0,.62)'
+    ].join(';');
+
+    const dialog = document.createElement('section');
+    dialog.setAttribute('role', 'dialog');
+    dialog.setAttribute('aria-modal', 'true');
+    dialog.setAttribute('aria-labelledby', 'pnNotificationHistoryTitle');
+    dialog.style.cssText = [
+        'display:flex',
+        'flex-direction:column',
+        'width:min(100%,520px)',
+        'max-height:min(82dvh,720px)',
+        'padding:18px',
+        'border:1px solid var(--card-border)',
+        'border-radius:18px',
+        'background:var(--bg-elevated)',
+        'color:var(--text-primary)',
+        'box-shadow:0 20px 60px rgba(0,0,0,.3)'
+    ].join(';');
+
+    const header = document.createElement('div');
+    header.style.cssText = 'display:flex;align-items:center;justify-content:space-between;gap:12px;margin-bottom:14px;';
+    const title = document.createElement('h2');
+    title.id = 'pnNotificationHistoryTitle';
+    title.textContent = 'История заявок';
+    title.style.cssText = 'margin:0;font-size:18px;';
+    const closeButton = document.createElement('button');
+    closeButton.type = 'button';
+    closeButton.textContent = 'Закрыть';
+    closeButton.style.cssText = 'min-height:40px;padding:8px 12px;border:0;border-radius:10px;background:var(--surface-soft);color:var(--text-primary);font:inherit;';
+    header.append(title, closeButton);
+
+    const content = document.createElement('div');
+    content.style.cssText = 'display:grid;grid-template-columns:minmax(0,1fr);gap:14px;min-height:0;overflow:hidden;';
+
+    const list = document.createElement('div');
+    list.style.cssText = 'display:flex;flex-direction:column;gap:7px;max-height:30dvh;overflow:auto;padding-right:2px;';
+
+    const details = document.createElement('div');
+    details.style.cssText = 'min-height:100px;overflow:auto;padding:14px;border:1px solid var(--card-border);border-radius:12px;background:var(--surface-soft);';
+
+    const actionLabels = {
+        create: 'Создание парковки',
+        update: 'Изменение парковки',
+        delete: 'Удаление парковки'
+    };
+    const statusLabels = {
+        pending: 'На рассмотрении',
+        approved: 'Одобрена',
+        rejected: 'Отклонена'
+    };
+    let selectedButton = null;
+
+    function renderDetails(item) {
+        details.replaceChildren();
+        const heading = document.createElement('strong');
+        heading.textContent = actionLabels[item.action] || 'Заявка';
+        const state = document.createElement('p');
+        state.textContent = `Статус: ${statusLabels[item.status] || item.status || 'Неизвестен'}`;
+        const idLine = document.createElement('p');
+        idLine.textContent = `Номер заявки: ${item.id}`;
+        const parkingLine = document.createElement('p');
+        parkingLine.textContent = item.parkingId ? `Парковка: ${item.parkingId}` : '';
+        const when = document.createElement('p');
+        const dateValue = item.reviewedAt || item.createdAt;
+        when.textContent = dateValue
+            ? `Дата: ${new Date(dateValue).toLocaleString('ru-RU')}`
+            : '';
+        const reason = document.createElement('p');
+        reason.textContent = item.reviewComment
+            ? `Комментарий модератора: ${item.reviewComment}`
+            : 'Комментарий модератора отсутствует.';
+        [heading, state, idLine, parkingLine, when, reason].forEach(node => {
+            if (node.textContent) {
+                node.style.cssText = 'display:block;margin:0 0 8px;line-height:1.45;overflow-wrap:anywhere;';
+                details.append(node);
+            }
+        });
+        if (selectedButton) {
+            selectedButton.style.outline = 'none';
+        }
+        selectedButton = list.querySelector(`button[data-moderation-id="${CSS.escape(String(item.id))}"]`);
+        if (selectedButton) selectedButton.style.outline = '2px solid var(--accent)';
+    }
+
+    const safeItems = Array.isArray(items) ? items : [];
+    if (!safeItems.length) {
+        const empty = document.createElement('p');
+        empty.textContent = 'Заявок пока нет.';
+        list.append(empty);
+        details.textContent = 'История заявок будет отображаться здесь.';
+    }
+
+    for (const item of safeItems) {
+        const button = document.createElement('button');
+        button.type = 'button';
+        button.dataset.moderationId = String(item.id);
+        button.textContent = `${actionLabels[item.action] || 'Заявка'} · ${statusLabels[item.status] || item.status}`;
+        button.style.cssText = 'width:100%;min-height:42px;padding:10px 12px;text-align:left;border:1px solid var(--card-border);border-radius:10px;background:var(--bg-primary);color:var(--text-primary);font:inherit;';
+        button.addEventListener('click', () => renderDetails(item));
+        list.append(button);
+    }
+
+    const selected = safeItems.find(item => String(item.id) === String(selectedId)) || safeItems[0];
+    if (selected) renderDetails(selected);
+
+    const close = () => overlay.remove();
+    closeButton.addEventListener('click', close);
+    overlay.addEventListener('click', event => {
+        if (event.target === overlay) close();
+    });
+    dialog.addEventListener('keydown', event => {
+        if (event.key === 'Escape') {
+            event.preventDefault();
+            close();
+        }
+    });
+
+    content.append(list, details);
+    dialog.append(header, content);
+    overlay.append(dialog);
+    document.body.append(overlay);
+    closeButton.focus();
+}
+
 async function openModerationFromNotification(moderationId) {
     const response = await fetch(
-        `${window.PARKNEAR_API_URL}/api/users/me/moderation/${encodeURIComponent(moderationId)}`,
-        { headers: notificationApiHeaders(), cache: 'no-store' }
+        `${window.PARKNEAR_API_URL}/api/users/me/moderation?limit=50`,
+        {
+            headers: notificationApiHeaders(),
+            cache: 'no-store'
+        }
     );
     const result = await response.json().catch(() => ({}));
-    if (!response.ok || !result.success || !result.moderation) throw new Error(result.error || 'Не удалось загрузить заявку');
-    const item = result.moderation;
-    const actionLabels = { create: 'Создание парковки', update: 'Изменение парковки', delete: 'Удаление парковки' };
-    const statusLabels = { pending: 'На рассмотрении', approved: 'Одобрена', rejected: 'Отклонена' };
-    const parts = [
-        actionLabels[item.action] || 'Заявка',
-        statusLabels[item.status] || item.status,
-        item.parkingId ? `Парковка: ${item.parkingId}` : ''
-    ];
-    if (item.reviewComment) parts.push(`Комментарий модератора: ${item.reviewComment}`);
-    window.alert(parts.filter(Boolean).join('\n\n'));
+    if (!response.ok || !result.success || !Array.isArray(result.moderations)) {
+        throw new Error(result.error || 'Не удалось загрузить историю заявок');
+    }
+
+    const items = result.moderations;
+    if (!items.some(item => String(item.id) === String(moderationId))) {
+        const detailResponse = await fetch(
+            `${window.PARKNEAR_API_URL}/api/users/me/moderation/${encodeURIComponent(moderationId)}`,
+            { headers: notificationApiHeaders(), cache: 'no-store' }
+        );
+        const detailResult = await detailResponse.json().catch(() => ({}));
+        if (detailResponse.ok && detailResult.success && detailResult.moderation) {
+            items.unshift(detailResult.moderation);
+        }
+    }
+    renderModerationHistoryModal(items, moderationId);
     return true;
 }
+
 function clearPushDeepLinkParameter(name) {
     const url = new URL(window.location.href);
     url.searchParams.delete(name);

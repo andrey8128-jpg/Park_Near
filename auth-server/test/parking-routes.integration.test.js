@@ -2505,6 +2505,20 @@ test('moderation notification details are visible only to the owning user', asyn
     assert.equal(own.moderation.status, 'rejected');
     assert.equal(own.moderation.reviewComment, 'Недостаточно данных');
 
+    const listResponse = await request('/api/users/me/moderation?limit=10', {
+        token: user.token
+    });
+    const list = await listResponse.json();
+    assert.equal(listResponse.status, 200);
+    assert.equal(list.moderations.some(item => item.id === moderationId), true);
+
+    const otherListResponse = await request('/api/users/me/moderation', {
+        token: anotherUser.token
+    });
+    const otherList = await otherListResponse.json();
+    assert.equal(otherListResponse.status, 200);
+    assert.equal(otherList.moderations.some(item => item.id === moderationId), false);
+
     const otherResponse = await request(`/api/users/me/moderation/${moderationId}`, {
         token: anotherUser.token
     });

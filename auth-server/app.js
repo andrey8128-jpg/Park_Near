@@ -3196,6 +3196,50 @@ app.post(
     }
 );
 // ============================================
+// СПИСОК СОБСТВЕННЫХ ЗАЯВОК ДЛЯ ИСТОРИИ УВЕДОМЛЕНИЙ
+app.get(
+    '/api/users/me/moderation',
+    requireAuth,
+    requireRegisteredUser,
+    userHistoryRateLimiter,
+    async (req, res) => {
+        try {
+            const requestedLimit = Number(req.query?.limit || 20);
+            const limit = Number.isInteger(requestedLimit)
+                ? Math.min(Math.max(requestedLimit, 1), 50)
+                : 20;
+            const result = await pool.query(
+                `SELECT id, parking_id, action, status, review_comment,
+                        created_at, reviewed_at
+                 FROM parking_moderation
+                 WHERE user_id = $1
+                 ORDER BY created_at DESC, id DESC
+                 LIMIT $2`,
+                [String(req.authUser.id), limit]
+            );
+            return res.json({
+                success: true,
+                count: result.rows.length,
+                moderations: result.rows.map(item => ({
+                    id: item.id,
+                    parkingId: item.parking_id,
+                    action: item.action,
+                    status: item.status,
+                    reviewComment: item.review_comment,
+                    createdAt: item.created_at,
+                    reviewedAt: item.reviewed_at
+                }))
+            });
+        } catch (error) {
+            console.error('Ошибка получения истории заявок пользователя:', error.message);
+            return res.status(500).json({
+                success: false,
+                error: 'Не удалось загрузить историю заявок'
+            });
+        }
+    }
+);
+
 // ИНФОРМАЦИЯ О СОБСТВЕННОЙ ЗАЯВКЕ ИЗ PUSH-УВЕДОМЛЕНИЯ
 // ============================================
 app.get(
