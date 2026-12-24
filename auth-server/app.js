@@ -1270,6 +1270,28 @@ async function processDueNotificationJobs(batchSize = 50) {
     return jobs.length;
 }
 
+async function cleanupOldPushNotificationOutbox(batchSize = 1000) {
+    const safeBatchSize = Number.isInteger(batchSize)
+        ? Math.min(Math.max(batchSize, 1), 5000)
+        : 1000;
+    const result = await pool.query(
+        `WITH expired_events AS (
+            SELECT id
+            FROM push_notification_outbox
+            WHERE status IN ('sent', 'failed', 'skipped', 'cancelled')
+              AND updated_at < NOW() - INTERVAL '30 days'
+            ORDER BY updated_at ASC, id ASC
+            LIMIT $1
+        )
+        DELETE FROM push_notification_outbox AS events
+        USING expired_events
+        WHERE events.id = expired_events.id
+        RETURNING events.id`,
+        [safeBatchSize]
+    );
+    return result.rowCount;
+}
+
 async function cleanupOldNotificationJobs(batchSize = 1000) {
     const safeBatchSize = Number.isInteger(batchSize)
         ? Math.min(Math.max(batchSize, 1), 5000)
@@ -7118,6 +7140,7 @@ await cleanupExpiredAuthSessions();
 await cleanupExpiredLoginTokens();
 await cleanupExpiredOnlineVisitors();
 await cleanupOldNotificationJobs();
+await cleanupOldPushNotificationOutbox();
 await processDueNotificationJobs().catch(error => {
     console.error('Ошибка первичной постановки напоминаний в очередь:', error.message);
 });
@@ -7203,10 +7226,17 @@ notificationJobsTimer.unref();
 
 const notificationJobsCleanupTimer = setInterval(() => {
     cleanupOldNotificationJobs().catch(error => {
-        console.error('Ошибка очистки очереди уведомлений:', error.message);
+        console.error('Ошибка очистки очереди напоминаний:', error.message);
     });
 }, 24 * 60 * 60 * 1000);
 notificationJobsCleanupTimer.unref();
+
+const pushOutboxCleanupTimer = setInterval(() => {
+    cleanupOldPushNotificationOutbox().catch(error => {
+        console.error('Ошибка очистки Push outbox:', error.message);
+    });
+}, 24 * 60 * 60 * 1000);
+pushOutboxCleanupTimer.unref();
 
 backgroundTimers.push(
     onlineVisitorsCleanupTimer,
@@ -7218,7 +7248,8 @@ backgroundTimers.push(
     loginTokenCleanupTimer,
     notificationJobsTimer,
     pushNotificationOutboxTimer,
-    notificationJobsCleanupTimer
+    notificationJobsCleanupTimer,
+    pushOutboxCleanupTimer
 );
 
 httpServer = app.listen(PORT, '0.0.0.0', () => {
@@ -7278,6 +7309,7 @@ module.exports = {
     processPushNotificationOutbox,
     enqueuePushNotification,
     cleanupOldNotificationJobs,
+    cleanupOldPushNotificationOutbox,
     shutdownServer,
     pool
 };

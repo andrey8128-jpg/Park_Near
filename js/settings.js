@@ -307,6 +307,9 @@ function renderSettings() {
                         <span class="theme-slider"></span>
                     </label>
                 </div>
+                <p id="pushSubscriptionStatus" class="pn-notification-status">
+                    Проверяем Push-подписку этого устройства...
+                </p>
                 <div class="pn-notification-preferences">
                     <label class="pn-notification-preference-row" for="parkingReminderToggle">
                         <span>

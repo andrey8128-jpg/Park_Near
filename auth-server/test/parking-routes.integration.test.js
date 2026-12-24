@@ -2288,3 +2288,69 @@ test('expired Yandex handoff code does not create a user or auth session', async
     assert.equal(users.rowCount, 0);
     assert.equal(sessions.rowCount, 0);
 });
+
+
+test('disabling parking reminders cancels queued outbox events and per-device deliveries', async () => {
+    const user = await createUser('user', {
+        notificationPreferences: {
+            parkingReminders: true,
+            parkingReminderDelayMinutes: 60
+        }
+    });
+    const sessionId = crypto.randomUUID();
+    const eventKey = `parking-reminder:${sessionId}`;
+    const endpoint = `https://push.example.test/${crypto.randomUUID()}`;
+    const subscriptionId = crypto.createHash('sha256').update(endpoint).digest('hex');
+    const outboxId = crypto.randomUUID();
+    const deliveryId = crypto.randomUUID();
+
+    await pool.query(
+        `INSERT INTO parking_sessions (id, data)
+         VALUES ($1, $2::jsonb)`,
+        [sessionId, JSON.stringify({
+            userId: user.id,
+            parkingId: 'cancel-test-parking',
+            parkingName: 'Тестовая парковка',
+            active: true,
+            startedAt: Date.now() - 60 * 60 * 1000
+        })]
+    );
+    await pool.query(
+        `INSERT INTO push_subscriptions (id, user_id, data)
+         VALUES ($1, $2, $3::jsonb)`,
+        [subscriptionId, user.id, JSON.stringify({ subscription: { endpoint } })]
+    );
+    await pool.query(
+        `INSERT INTO push_notification_outbox
+            (id, user_id, event_key, payload, status)
+         VALUES ($1, $2, $3, $4::jsonb, 'pending')`,
+        [outboxId, user.id, eventKey, JSON.stringify({
+            title: 'Напоминание',
+            data: { type: 'parking_reminder', sessionId }
+        })]
+    );
+    await pool.query(
+        `INSERT INTO push_notification_deliveries
+            (id, outbox_id, subscription_id, status)
+         VALUES ($1, $2, $3, 'pending')`,
+        [deliveryId, outboxId, subscriptionId]
+    );
+
+    const response = await request('/api/users/me/notification-preferences', {
+        token: user.token,
+        method: 'PATCH',
+        body: { parkingReminders: false }
+    });
+    assert.equal(response.status, 200);
+
+    const outbox = await pool.query(
+        'SELECT status FROM push_notification_outbox WHERE id = $1',
+        [outboxId]
+    );
+    const delivery = await pool.query(
+        'SELECT status FROM push_notification_deliveries WHERE id = $1',
+        [deliveryId]
+    );
+    assert.equal(outbox.rows[0].status, 'cancelled');
+    assert.equal(delivery.rows[0].status, 'cancelled');
+});

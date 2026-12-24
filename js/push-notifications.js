@@ -233,7 +233,7 @@ async function ensurePushSubscriptionSynced(subscription) {
     }
 }
 
-// УДАЛЕНИЕ ПОДПИСКИ ИЗ POSTGRESQL// УДАЛЕНИЕ ПОДПИСКИ ИЗ POSTGRESQL
+// УДАЛЕНИЕ ПОДПИСКИ ИЗ POSTGRESQL
 // ============================================
 async function removePushSubscription(subscription) {
     if (!subscription) return;
