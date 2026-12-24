@@ -64,6 +64,8 @@ jobs:
       - name: Run Push subscription state tests
         run: node --test js/push-notifications.test.js
 
+      - name: Run parking departure tests
+        run: node --test js/parking-departure.test.js
       - name: Run parking capacity tests
         run: node --test js/parking-capacity.test.js
 
