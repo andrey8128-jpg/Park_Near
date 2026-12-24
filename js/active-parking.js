@@ -18,7 +18,6 @@
     let departureWatchSessionId = null;
     let departureWatchLoading = false;
     let departureOutsideSince = null;
-    let departurePromptedSessionId = null;
 
     function stopDepartureWatch() {
         departureWatchGeneration += 1;
@@ -94,6 +93,18 @@
             if (event.key === 'Escape') {
                 event.preventDefault();
                 stay();
+                return;
+            }
+            if (event.key !== 'Tab') return;
+            const focusable = [stayButton, finishButton].filter(button => !button.disabled);
+            const first = focusable[0];
+            const last = focusable[focusable.length - 1];
+            if (event.shiftKey && document.activeElement === first) {
+                event.preventDefault();
+                last.focus();
+            } else if (!event.shiftKey && document.activeElement === last) {
+                event.preventDefault();
+                first.focus();
             }
         });
 
@@ -115,7 +126,6 @@
             document.visibilityState === 'hidden' ||
             departureWatchId !== null ||
             departureWatchLoading ||
-            departurePromptedSessionId === session.parkingId
         ) {
             return;
         }
@@ -371,7 +381,6 @@ window.setLocalActiveParking = function (parkingId, parkingName, startedAt) {
         leaving = false;
         stopDepartureWatch();
         departureWatchSessionId = null;
-        departurePromptedSessionId = null;
         departureSnoozedUntil = 0;
         closeDepartureDialog();
         renderBanner();
