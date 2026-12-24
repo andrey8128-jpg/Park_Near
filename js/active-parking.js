@@ -10,6 +10,9 @@
     const DEPARTURE_DISTANCE_METERS = 200;
     const DEPARTURE_CONFIRMATION_MS = 15000;
     const MAX_GEOLOCATION_ACCURACY_METERS = 75;
+    const DEPARTURE_SNOOZE_MS = 10 * 60 * 1000;
+    let departureSnoozedUntil = 0;
+    let departureDialog = null;
     let departureWatchId = null;
     let departureWatchGeneration = 0;
     let departureWatchSessionId = null;
@@ -27,20 +30,81 @@
         departureOutsideSince = null;
     }
 
-    function getDistanceInMeters(lat1, lng1, lat2, lng2) {
-        const toRadians = value => value * Math.PI / 180;
-        const latitudeDelta = toRadians(lat2 - lat1);
-        const longitudeDelta = toRadians(lng2 - lng1);
-        const haversine =
-            Math.sin(latitudeDelta / 2) ** 2 +
-            Math.cos(toRadians(lat1)) *
-            Math.cos(toRadians(lat2)) *
-            Math.sin(longitudeDelta / 2) ** 2;
-        return 6371000 * 2 * Math.atan2(
-            Math.sqrt(haversine),
-            Math.sqrt(1 - haversine)
-        );
+    function closeDepartureDialog() {
+        if (!departureDialog) return;
+        departureDialog.remove();
+        departureDialog = null;
     }
+
+    function showDepartureDialog(session) {
+        if (departureDialog || !document.body) return;
+        const overlay = document.createElement('div');
+        overlay.className = 'pn-departure-overlay';
+        overlay.setAttribute('role', 'presentation');
+
+        const dialog = document.createElement('section');
+        dialog.className = 'pn-departure-dialog';
+        dialog.setAttribute('role', 'dialog');
+        dialog.setAttribute('aria-modal', 'true');
+        dialog.setAttribute('aria-labelledby', 'pnDepartureTitle');
+        dialog.setAttribute('aria-describedby', 'pnDepartureDescription');
+
+        const title = document.createElement('h2');
+        title.id = 'pnDepartureTitle';
+        title.textContent = 'Вы покинули парковку?';
+
+        const description = document.createElement('p');
+        description.id = 'pnDepartureDescription';
+        description.textContent =
+            `Похоже, вы удалились от парковки «${session.parkingName || 'Парковка'}». Завершить парковочную сессию?`;
+
+        const actions = document.createElement('div');
+        actions.className = 'pn-departure-actions';
+
+        const stayButton = document.createElement('button');
+        stayButton.type = 'button';
+        stayButton.className = 'pn-departure-stay';
+        stayButton.textContent = 'Я ещё здесь';
+
+        const finishButton = document.createElement('button');
+        finishButton.type = 'button';
+        finishButton.className = 'pn-departure-finish';
+        finishButton.textContent = 'Завершить парковку';
+
+        const stay = () => {
+            departureSnoozedUntil = Date.now() + DEPARTURE_SNOOZE_MS;
+            departureOutsideSince = null;
+            closeDepartureDialog();
+        };
+
+        stayButton.addEventListener('click', stay);
+        finishButton.addEventListener('click', async () => {
+            finishButton.disabled = true;
+            finishButton.textContent = 'Завершение…';
+            closeDepartureDialog();
+            if (typeof window.endParkingSession === 'function') {
+                const finished = await window.endParkingSession(session.parkingId);
+                if (!finished) {
+                    departureSnoozedUntil = Date.now() + DEPARTURE_SNOOZE_MS;
+                }
+            }
+        });
+
+        dialog.addEventListener('keydown', event => {
+            if (event.key === 'Escape') {
+                event.preventDefault();
+                stay();
+            }
+        });
+
+        actions.append(stayButton, finishButton);
+        dialog.append(title, description, actions);
+        overlay.append(dialog);
+        document.body.append(overlay);
+        departureDialog = overlay;
+        stayButton.focus();
+    }
+
 
     async function startDepartureWatch() {
         const session = getSavedParking();
@@ -110,7 +174,7 @@
                         return;
                     }
 
-                    const distance = getDistanceInMeters(
+                    const distance = window.ParkNearDeparture?.getDistanceInMeters(
                         position.coords.latitude,
                         position.coords.longitude,
                         parkingLatitude,
@@ -119,7 +183,13 @@
 
                     // Учитываем погрешность геолокации, чтобы не реагировать
                     // на неточные координаты рядом с границей порога.
-                    if (distance - accuracy < DEPARTURE_DISTANCE_METERS) {
+                    if (
+                        !window.ParkNearDeparture?.isDefinitelyOutside(
+                            distance,
+                            accuracy,
+                            DEPARTURE_DISTANCE_METERS
+                        ) || Date.now() < departureSnoozedUntil
+                    ) {
                         departureOutsideSince = null;
                         return;
                     }
@@ -133,14 +203,8 @@
                         return;
                     }
 
-                    departurePromptedSessionId = activeSession.parkingId;
-                    stopDepartureWatch();
-                    const shouldFinish = window.confirm(
-                        `Похоже, вы удалились более чем на ${DEPARTURE_DISTANCE_METERS} м от парковки «${activeSession.parkingName || 'Парковка'}». Завершить парковочную сессию?`
-                    );
-                    if (shouldFinish && typeof window.endParkingSession === 'function') {
-                        window.endParkingSession(activeSession.parkingId);
-                    }
+                    departureOutsideSince = null;
+                    showDepartureDialog(activeSession);
                 },
                 error => {
                     console.warn(
@@ -308,6 +372,8 @@ window.setLocalActiveParking = function (parkingId, parkingName, startedAt) {
         stopDepartureWatch();
         departureWatchSessionId = null;
         departurePromptedSessionId = null;
+        departureSnoozedUntil = 0;
+        closeDepartureDialog();
         renderBanner();
         updateParkingButtonHighlight();
     };
