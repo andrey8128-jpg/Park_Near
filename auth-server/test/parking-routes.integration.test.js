@@ -323,6 +323,27 @@ test('parking reminder still-here action consumes its capability and schedules t
     assert.ok(new Date(job.rows[0].scheduled_at).getTime() > Date.now());
     const duplicate = await request('/api/push/parking-reminder-actions/still-here', { method: 'POST', body: { actionToken } });
     assert.equal(duplicate.status, 410);
+
+    // Re-saving preferences must update the same job, not create a duplicate
+    // after the still-here action has rotated its event_key.
+    const updatePreferences = await request('/api/users/me/notification-preferences', {
+        token: user.token,
+        method: 'PATCH',
+        body: {
+            parkingReminders: true,
+            parkingReminderDelayMinutes: 120
+        }
+    });
+    assert.equal(updatePreferences.status, 200);
+    const jobsAfterPreferenceUpdate = await pool.query(
+        `SELECT id, status, event_key
+         FROM notification_jobs
+         WHERE session_id = $1 AND type = 'parking_reminder'`,
+        [started.session.id]
+    );
+    assert.equal(jobsAfterPreferenceUpdate.rowCount, 1);
+    assert.equal(jobsAfterPreferenceUpdate.rows[0].status, 'pending');
+
     await request('/api/parking-sessions/active/' + parking.id, { token: user.token, method: 'DELETE' });
 });
 
