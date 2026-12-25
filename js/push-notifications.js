@@ -770,6 +770,9 @@ async function handlePushNotificationDeepLink() {
     }
 }
 window.addEventListener('parknear:started', handlePushNotificationDeepLink);
+// WindowClient.navigate может изменить только fragment без полной перезагрузки
+// уже открытой PWA, поэтому обрабатываем и hashchange.
+window.addEventListener('hashchange', handlePushNotificationDeepLink);
 if (typeof document !== 'undefined' && document.readyState === 'complete') {
     setTimeout(handlePushNotificationDeepLink, 0);
 }
