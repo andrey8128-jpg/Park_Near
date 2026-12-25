@@ -4691,6 +4691,10 @@ async function initApp() {
     } else {
         await initAuth();
     }
+    // Плашка подключения Push появляется только после определения авторизации.
+    if (typeof window.refreshPushOptInBanner === 'function') {
+        await window.refreshPushOptInBanner();
+    }
     // Восстанавливаем предпочтения пользователя отдельно от города карты.
     // Последний явно выбранный город карты имеет приоритет над профилем.
     const selectedMapCity = String(
