@@ -770,6 +770,9 @@ if (addBtn) {
                     myLocationPlacemark.properties.set('caption', 'Вы здесь');
                     map.geoObjects.add(myLocationPlacemark);
                     map.setCenter([coords.lat, coords.lng], 16, { duration: 500 });
+                    if (typeof window.startParkingVisitDetection === 'function') {
+                        window.startParkingVisitDetection(true);
+                    }
                 })
                 .catch(function(err) {
                     btn.innerHTML = originalContent;
