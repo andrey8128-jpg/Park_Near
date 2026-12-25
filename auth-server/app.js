@@ -1075,21 +1075,13 @@ async function processPushNotificationOutbox(batchSize = 10) {
                         [item.id]
                     );
                 } else if (result.status === 'expired') {
+                    // FK ON DELETE CASCADE удаляет и связанную delivery-запись.
+                    // Если это была последняя подписка, итоговая outbox-сводка
+                    // станет skipped и планировщик ограниченно повторит напоминание.
                     await pool.query(
                         `DELETE FROM push_subscriptions
                          WHERE id = $1 AND user_id = $2`,
                         [item.subscription_id, job.user_id]
-                    );
-                    // Не оставляем delivery в processing после удаления endpoint:
-                    // иначе outbox будет бесконечно ждать несуществующую подписку.
-                    await pool.query(
-                        `UPDATE push_notification_deliveries
-                         SET status = 'failed',
-                             locked_at = NULL,
-                             last_error = $2,
-                             updated_at = NOW()
-                         WHERE id = $1 AND status = 'processing'`,
-                        [item.id, String(result.reason || 'expired_push_subscription').slice(0, 250)]
                     );
                 } else if (result.status === 'retry' && attempts < 5) {
                     const retryMinutes = Math.min(60, 2 ** attempts);
