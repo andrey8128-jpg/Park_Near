@@ -2982,3 +2982,38 @@ body.dark-theme .online-history-title {
         width: min(100%, 460px);
     }
 }
+
+
+/* Компактная плашка подключения Push на главном экране */
+.pn-push-optin {
+    position: fixed;
+    z-index: 1450;
+    left: 12px;
+    right: 12px;
+    bottom: calc(78px + env(safe-area-inset-bottom, 0px));
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    max-width: 560px;
+    margin: 0 auto;
+    padding: 12px 14px;
+    border: 1px solid var(--card-border);
+    border-radius: 17px;
+    background: var(--bg-elevated, var(--bg-secondary));
+    color: var(--text-primary);
+    box-shadow: 0 8px 28px rgba(0, 0, 0, .22);
+}
+.pn-push-optin[hidden] { display: none !important; }
+.pn-push-optin-copy { display: flex; align-items: center; gap: 10px; min-width: 0; }
+.pn-push-optin-icon { display: grid; place-items: center; flex: 0 0 38px; width: 38px; height: 38px; border-radius: 12px; background: var(--bg-primary); color: var(--accent); }
+.pn-push-optin-text { display: flex; flex-direction: column; gap: 3px; min-width: 0; }
+.pn-push-optin-text strong { font-size: 13px; line-height: 1.25; }
+.pn-push-optin-text span { color: var(--text-secondary); font-size: 11px; line-height: 1.35; }
+.pn-push-optin-switch { flex: 0 0 51px; width: 51px; height: 31px; }
+.pn-push-optin-switch input:disabled + .theme-slider { opacity: .55; cursor: not-allowed; }
+@media (max-width: 360px) {
+    .pn-push-optin { left: 8px; right: 8px; padding: 10px; gap: 8px; }
+    .pn-push-optin-text strong { font-size: 12px; }
+    .pn-push-optin-text span { font-size: 10px; }
+}
