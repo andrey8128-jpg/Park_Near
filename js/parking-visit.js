@@ -181,7 +181,7 @@
             if (activeVisit) {
                 const activeParking = allParkings.find(parking => parking.id === activeVisit.parkingId);
                 const stillNearActiveParking = activeParking &&
-                    activeParking.distance <= config.radiusMeters + accuracy;
+                    activeParking.distance <= config.radiusMeters;
                 if (stillNearActiveParking) {
                     outsideSince = null;
                     persist();
@@ -201,7 +201,7 @@
             }
 
             const closest = allParkings
-                .filter(parking => parking.distance <= config.radiusMeters + accuracy)
+                .filter(parking => parking.distance <= config.radiusMeters)
                 .sort((a, b) => a.distance - b.distance)[0];
             if (!closest) {
                 resetCandidate();
