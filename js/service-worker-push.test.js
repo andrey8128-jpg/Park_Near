@@ -12,6 +12,7 @@ function createHarness({ existingClient = false, fetchStatus = 200 } = {}) {
     const openedUrls = [];
     const navigatedUrls = [];
     const fetchedRequests = [];
+    const messages = [];
     let focused = false;
     let closed = false;
 
@@ -26,7 +27,7 @@ function createHarness({ existingClient = false, fetchStatus = 200 } = {}) {
             focused = true;
             return this;
         },
-        postMessage() {}
+        postMessage(message) { messages.push(message); }
     };
 
     const clients = {
@@ -72,6 +73,7 @@ function createHarness({ existingClient = false, fetchStatus = 200 } = {}) {
         openedUrls,
         navigatedUrls,
         fetchedRequests,
+        messages,
         get focused() { return focused; },
         get closed() { return closed; },
         setClosed() { closed = true; },
@@ -139,6 +141,22 @@ test('tapping a parking reminder navigates an already open PWA to the confirmati
     assert.equal(harness.openedUrls.length, 0);
     assert.equal(harness.navigatedUrls.length, 1);
     assert.equal(new URL(harness.navigatedUrls[0]).hash.includes(ACTION_TOKEN), true);
+    assert.equal(harness.focused, true);
+});
+
+test('non-reminder push keeps the existing postMessage navigation behavior', async () => {
+    const harness = createHarness({ existingClient: true });
+    const click = createClickEvent({
+        data: { parkingId: 'parking-321' }
+    });
+
+    harness.listeners.get('notificationclick')(click.event);
+    await click.wait();
+
+    assert.equal(harness.navigatedUrls.length, 0);
+    assert.equal(harness.messages.length, 1);
+    assert.equal(harness.messages[0].action, 'focusParking');
+    assert.equal(harness.messages[0].parkingId, 'parking-321');
     assert.equal(harness.focused, true);
 });
 
