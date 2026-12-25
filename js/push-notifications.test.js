@@ -234,3 +234,13 @@ test('in-app opt-in banner is hidden when subscription state cannot be verified'
     assert.equal(harness.banner.hidden, true);
     assert.equal(harness.toggle.checked, false);
 });
+
+
+test('iOS Safari without installed PWA shows installation guidance and disables the switch', async () => {
+    const harness = createPushStateHarness({ isIos: true, installed: false, hasSubscription: false });
+    await harness.refreshBanner();
+
+    assert.equal(harness.banner.hidden, false);
+    assert.equal(harness.toggle.disabled, true);
+    assert.match(harness.description.textContent, /добавьте ParkNear на экран «Домой»/);
+});
