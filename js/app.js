@@ -1857,6 +1857,96 @@ function getCurrentUserLocation() {
         );
     });
 }
+let parkingVisitDetector = null;
+let parkingVisitWatchId = null;
+let parkingVisitPermissionDenied = false;
+let parkingVisitLifecycleBound = false;
+
+function stopParkingVisitDetection() {
+    if (parkingVisitWatchId !== null && navigator.geolocation) {
+        navigator.geolocation.clearWatch(parkingVisitWatchId);
+    }
+    parkingVisitWatchId = null;
+    if (parkingVisitDetector) parkingVisitDetector.pause();
+}
+
+window.startParkingVisitDetection = function(permissionConfirmed = false) {
+    if (permissionConfirmed) parkingVisitPermissionDenied = false;
+    if (
+        parkingVisitPermissionDenied ||
+        !navigator.geolocation ||
+        !window.ParkNearVisitDetection ||
+        document.hidden
+    ) return false;
+    if (parkingVisitWatchId !== null) return true;
+
+    if (!parkingVisitDetector) {
+        parkingVisitDetector = window.ParkNearVisitDetection.createDetector({
+            onVisit: visit => {
+                window.dispatchEvent(new CustomEvent(
+                    'parknear:parking-visit-detected',
+                    {
+                        detail: {
+                            visitId: visit.id,
+                            parkingId: visit.parkingId,
+                            startedAt: visit.startedAt,
+                            detectedAt: visit.detectedAt,
+                            distanceMeters: visit.distanceMeters
+                        }
+                    }
+                ));
+            }
+        });
+    }
+
+    try {
+        parkingVisitWatchId = navigator.geolocation.watchPosition(
+            position => {
+                const parkings = Object.values(parkingDataCache || {});
+                const result = parkingVisitDetector.processPosition(position, parkings);
+                if (result?.type === 'visit-ended') {
+                    window.dispatchEvent(new CustomEvent(
+                        'parknear:parking-visit-ended',
+                        { detail: { parkingId: result.parkingId } }
+                    ));
+                }
+            },
+            error => {
+                if (error?.code === 1) {
+                    parkingVisitPermissionDenied = true;
+                    stopParkingVisitDetection();
+                }
+                console.info(
+                    'ParkNear: отслеживание посещения парковки приостановлено:',
+                    error?.message || error
+                );
+            },
+            {
+                enableHighAccuracy: true,
+                maximumAge: 0,
+                timeout: 20000
+            }
+        );
+    } catch (error) {
+        console.warn('ParkNear: не удалось запустить геолокацию для посещения парковки:', error);
+        stopParkingVisitDetection();
+        return false;
+    }
+
+    if (!parkingVisitLifecycleBound) {
+        parkingVisitLifecycleBound = true;
+        document.addEventListener('visibilitychange', () => {
+            if (document.hidden) stopParkingVisitDetection();
+            else window.startParkingVisitDetection();
+        });
+        window.addEventListener('pagehide', stopParkingVisitDetection);
+        window.addEventListener('pageshow', () => {
+            if (!document.hidden) window.startParkingVisitDetection();
+        });
+    }
+    return true;
+};
+
 async function startParkingSession(parkingId) {
 
     if (!currentUser?.id) {
