@@ -1220,7 +1220,7 @@ async function scheduleParkingReminder(
     // напоминаний после ответа "Я ещё здесь" могло создать вторую строку,
     // потому что event_key у существующей задачи уже менялся.
     const existing = await client.query(
-        `SELECT id
+        `SELECT id, status
          FROM notification_jobs
          WHERE user_id = $1
            AND session_id = $2
@@ -1236,6 +1236,10 @@ async function scheduleParkingReminder(
 
     if (existing.rowCount > 0) {
         const keepId = existing.rows[0].id;
+        // Уже отправленное в outbox или обрабатываемое напоминание не нужно
+        // ставить второй раз только потому, что пользователь сохранил настройки.
+        if (['sent', 'processing'].includes(existing.rows[0].status)) return;
+
         await client.query(
             `UPDATE notification_jobs
              SET event_key = $2,
