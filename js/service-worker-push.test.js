@@ -117,11 +117,12 @@ test('tapping a parking reminder opens the PWA with a one-time action token in t
     const opened = new URL(harness.openedUrls[0]);
     const fragment = new URLSearchParams(opened.hash.slice(1));
     assert.equal(opened.pathname, '/Park_Near/');
-    assert.equal(opened.search, '');
+    assert.equal(opened.searchParams.get('pn_push'), 'parking-reminder');
+    assert.equal(opened.search.includes(ACTION_TOKEN), false);
     assert.equal(fragment.get('parking-reminder'), ACTION_TOKEN);
     assert.equal(fragment.get('parkingId'), 'parking-123');
     assert.equal(fragment.get('sessionId'), 'session-456');
-    assert.equal(opened.href.includes('?'), false);
+    assert.equal(opened.href.includes('?'), true);
 });
 
 test('tapping a parking reminder navigates an already open PWA to the confirmation screen', async () => {
@@ -140,7 +141,10 @@ test('tapping a parking reminder navigates an already open PWA to the confirmati
 
     assert.equal(harness.openedUrls.length, 0);
     assert.equal(harness.navigatedUrls.length, 1);
-    assert.equal(new URL(harness.navigatedUrls[0]).hash.includes(ACTION_TOKEN), true);
+    const navigated = new URL(harness.navigatedUrls[0]);
+    assert.equal(navigated.hash.includes(ACTION_TOKEN), true);
+    assert.equal(navigated.searchParams.get('pn_push'), 'parking-reminder');
+    assert.equal(navigated.search.includes(ACTION_TOKEN), false);
     assert.equal(harness.focused, true);
 });
 
@@ -227,8 +231,8 @@ test('failed direct notification action falls back to the PWA confirmation scree
 
     assert.equal(harness.fetchedRequests.length, 1);
     assert.equal(harness.openedUrls.length, 1);
-    assert.equal(
-        new URL(harness.openedUrls[0]).hash.includes(ACTION_TOKEN),
-        true
-    );
+    const opened = new URL(harness.openedUrls[0]);
+    assert.equal(opened.hash.includes(ACTION_TOKEN), true);
+    assert.equal(opened.searchParams.get('pn_push'), 'parking-reminder');
+    assert.equal(opened.search.includes(ACTION_TOKEN), false);
 });
