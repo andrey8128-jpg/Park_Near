@@ -2540,6 +2540,25 @@ test('due reminder is atomically transferred into push outbox', async () => {
     assert.equal(queued.rows[0].user_id, user.id);
     assert.equal(queued.rows[0].payload.data.sessionId, sessionId);
     assert.equal(queued.rows[0].payload.data.type, 'parking_reminder');
+
+    // Saving a changed interval while the reminder is already in the outbox
+    // must not enqueue a second copy of the same session reminder.
+    const preferencesResponse = await request('/api/users/me/notification-preferences', {
+        token: user.token,
+        method: 'PATCH',
+        body: {
+            parkingReminders: true,
+            parkingReminderDelayMinutes: 180
+        }
+    });
+    assert.equal(preferencesResponse.status, 200);
+    const jobsAfterResave = await pool.query(
+        `SELECT status FROM notification_jobs
+         WHERE user_id = $1 AND session_id = $2 AND type = 'parking_reminder'`,
+        [user.id, sessionId]
+    );
+    assert.equal(jobsAfterResave.rowCount, 1);
+    assert.equal(jobsAfterResave.rows[0].status, 'sent');
 });
 
 test('undelivered parking reminder is rescheduled with a new idempotency key', async () => {
