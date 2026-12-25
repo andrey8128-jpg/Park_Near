@@ -450,6 +450,10 @@ window.centerMapOnUserLocation = function() {
             map.geoObjects.add(myLocationPlacemark);
             // Zoom 17 даёт на мобильном экране обзор ближайшего района (~500 м).
             map.setCenter([coords.lat, coords.lng], 17, { duration: 500 });
+            // Запускаем геозону только после успешного получения разрешённой геолокации.
+            if (typeof window.startParkingVisitDetection === 'function') {
+                window.startParkingVisitDetection(true);
+            }
             return true;
         })
         .catch(error => {
