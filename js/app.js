@@ -1099,6 +1099,9 @@ function finishLogout() {
     if (typeof updateAuthUI === 'function') {
         updateAuthUI();
     }
+    if (typeof window.refreshPushOptInBanner === 'function') {
+        window.refreshPushOptInBanner();
+    }
     showAuthScreen();
 }
 // ============================================
@@ -4059,6 +4062,9 @@ async function continueAsGuest() {
         // Сохраняем профиль гостя.
         currentUser = user;
         window.currentUser = user;
+        if (typeof window.refreshPushOptInBanner === 'function') {
+            window.refreshPushOptInBanner();
+        }
         localStorage.setItem(
             'tgUser',
             JSON.stringify(user)
