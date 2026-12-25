@@ -212,7 +212,7 @@
             }
             outsideSince = null;
             if (!Number.isFinite(speed) || speed > config.maxSpeedMetersPerSecond ||
-                sampleGap > config.maxSampleGapMs) {
+                sampleGap <= 0 || sampleGap > config.maxSampleGapMs) {
                 resetCandidate();
                 return null;
             }
