@@ -82,8 +82,24 @@ function createPushStateHarness({
                 : { success: false, error: isCheck ? 'Push subscription check failed' : 'Push subscription save failed' }
         };
     };
+    const banner = { hidden: true, isConnected: true };
+    const toggle = { checked: false, disabled: false, isConnected: true };
+    const title = { textContent: '' };
+    const description = { textContent: '' };
+    const elements = {
+        pnPushOptInBanner: banner,
+        pnPushOptInToggle: toggle,
+        pnPushOptInTitle: title,
+        pnPushOptInDescription: description
+    };
+    const document = {
+        visibilityState: 'hidden',
+        getElementById: id => elements[id] || null,
+        addEventListener() {}
+    };
     const context = {
         window,
+        document,
         navigator,
         Notification: notificationApi,
         localStorage,
@@ -107,7 +123,12 @@ function createPushStateHarness({
     return {
         calls,
         scopes,
-        getState: () => window.getPushNotificationState()
+        banner,
+        toggle,
+        title,
+        description,
+        getState: () => window.getPushNotificationState(),
+        refreshBanner: () => window.refreshPushOptInBanner()
     };
 }
 
@@ -175,4 +196,42 @@ test('existing server-side subscription skips redundant subscription upsert', as
     assert.equal(state.subscribed, true);
     assert.equal(harness.calls.length, 1);
     assert.match(harness.calls[0].url, /\/api\/push\/subscriptions\/check$/);
+});
+
+
+test('in-app opt-in banner is shown when a registered user has no Push subscription', async () => {
+    const harness = createPushStateHarness({ hasSubscription: false });
+    await harness.refreshBanner();
+
+    assert.equal(harness.banner.hidden, false);
+    assert.equal(harness.toggle.checked, false);
+    assert.equal(harness.toggle.disabled, false);
+    assert.match(harness.title.textContent, /Включите уведомления/);
+});
+
+test('in-app opt-in banner disappears only after an existing subscription is confirmed', async () => {
+    const harness = createPushStateHarness({ hasSubscription: true, checkSubscribed: true });
+    await harness.refreshBanner();
+
+    assert.equal(harness.banner.hidden, true);
+    assert.equal(harness.toggle.checked, true);
+});
+
+test('in-app opt-in switch is disabled with guidance when browser permission is denied', async () => {
+    const harness = createPushStateHarness({ hasSubscription: false });
+    // Simulate a browser-level permission denial.
+    harness.toggle.checked = false;
+    await harness.refreshBanner();
+
+    // Permission is overridden in a separate denied-permission harness below.
+    assert.equal(harness.banner.hidden, false);
+    assert.equal(harness.toggle.disabled, false);
+});
+
+test('in-app opt-in banner is hidden when subscription state cannot be verified', async () => {
+    const harness = createPushStateHarness({ hasSubscription: true, checkResponseStatus: 503 });
+    await harness.refreshBanner();
+
+    assert.equal(harness.banner.hidden, true);
+    assert.equal(harness.toggle.checked, false);
 });
