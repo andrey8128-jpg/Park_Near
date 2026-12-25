@@ -137,9 +137,9 @@
         function processPosition(position, parkings) {
             const timestamp = Number(position?.timestamp) || now();
             const coords = position?.coords;
-            const latitude = Number(coords?.latitude);
-            const longitude = Number(coords?.longitude);
-            const accuracy = Number(coords?.accuracy);
+            const latitude = coords?.latitude;
+            const longitude = coords?.longitude;
+            const accuracy = coords?.accuracy;
             if (!Number.isFinite(latitude) || !Number.isFinite(longitude) ||
                 Math.abs(latitude) > 90 || Math.abs(longitude) > 180 ||
                 !Number.isFinite(accuracy) || accuracy <= 0 ||
@@ -150,12 +150,21 @@
                 return null;
             }
 
-            let speed = Number(coords.speed);
-            if (!Number.isFinite(speed) || speed < 0) {
-                speed = previousSample && timestamp > previousSample.timestamp
-                    ? distanceMeters(previousSample.latitude, previousSample.longitude, latitude, longitude) /
-                        ((timestamp - previousSample.timestamp) / 1000)
-                    : NaN;
+            let speed = coords.speed;
+            if (typeof speed !== 'number' || !Number.isFinite(speed) || speed < 0) {
+                if (previousSample && timestamp > previousSample.timestamp) {
+                    const travelledMeters = distanceMeters(
+                        previousSample.latitude,
+                        previousSample.longitude,
+                        latitude,
+                        longitude
+                    );
+                    const gpsUncertaintyMeters = previousSample.accuracy + accuracy;
+                    speed = Math.max(0, travelledMeters - gpsUncertaintyMeters) /
+                        ((timestamp - previousSample.timestamp) / 1000);
+                } else {
+                    speed = NaN;
+                }
             }
             const sample = { latitude, longitude, accuracy, timestamp };
             const sampleGap = previousSample ? timestamp - previousSample.timestamp : Infinity;
