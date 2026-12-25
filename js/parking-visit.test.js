@@ -138,3 +138,14 @@ test('restored visit expires immediately when the user has been away long enough
     assert.equal(result.type, 'visit-ended');
     assert.equal(restored.getActiveVisit(), null);
 });
+
+
+test('does not count duplicate GPS timestamps toward dwell time', () => {
+    const detector = createDetector({ storage: createStorage(), now: () => clock });
+    const parking = { id: 'p1', coordinates: polygon };
+    detector.processPosition(position(1000), [parking]);
+    detector.processPosition(position(16000), [parking]);
+    detector.processPosition(position(16000), [parking]);
+    detector.processPosition(position(31000), [parking]);
+    assert.equal(detector.getActiveVisit(), null);
+});
