@@ -1099,6 +1099,9 @@ function finishLogout() {
     if (typeof updateAuthUI === 'function') {
         updateAuthUI();
     }
+    if (typeof window.refreshPushOptInBanner === 'function') {
+        window.refreshPushOptInBanner();
+    }
     showAuthScreen();
 }
 // ============================================
@@ -4059,6 +4062,9 @@ async function continueAsGuest() {
         // Сохраняем профиль гостя.
         currentUser = user;
         window.currentUser = user;
+        if (typeof window.refreshPushOptInBanner === 'function') {
+            window.refreshPushOptInBanner();
+        }
         localStorage.setItem(
             'tgUser',
             JSON.stringify(user)
@@ -4690,6 +4696,10 @@ async function initApp() {
         showPanel('home');
     } else {
         await initAuth();
+    }
+    // Плашка подключения Push появляется только после определения авторизации.
+    if (typeof window.refreshPushOptInBanner === 'function') {
+        await window.refreshPushOptInBanner();
     }
     // Восстанавливаем предпочтения пользователя отдельно от города карты.
     // Последний явно выбранный город карты имеет приоритет над профилем.

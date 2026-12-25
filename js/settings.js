@@ -188,26 +188,6 @@ function renderSettingsInline() {
                 </p>
             </div>
         `;
-        window.togglePushNotifications = async function() {
-            const toggle = document.getElementById('pushToggle');
-            if (!toggle) return;
-            toggle.disabled = true;
-            try {
-                if (toggle.checked) {
-                    const success = await initPushNotifications();
-                    if (!success) {
-                        toggle.checked = false;
-                    }
-                } else {
-                    const success = await unsubscribePush();
-                    if (!success) {
-                        toggle.checked = true;
-                    }
-                }
-            } finally {
-                toggle.disabled = false;
-            }
-        };
         // Удалить аккаунт
         html += `
             <div class="settings-row" style="border-bottom: none;">
@@ -233,9 +213,11 @@ function renderSettingsInline() {
         if (toggle.checked) {
             const success = await initPushNotifications();
             if (!success) toggle.checked = false;
+            if (typeof window.refreshPushOptInBanner === 'function') await window.refreshPushOptInBanner();
         } else {
             const success = await unsubscribePush();
             if (!success) toggle.checked = true;
+            if (typeof window.refreshPushOptInBanner === 'function') await window.refreshPushOptInBanner();
         }
     } finally {
         toggle.disabled = false;
@@ -253,6 +235,7 @@ async function initializePushSettingsControls() {
         if (!pushToggle.isConnected) return;
         pushToggle.checked = Boolean(state.subscribed);
         pushToggle.disabled = !state.supported;
+        if (typeof window.refreshPushOptInBanner === 'function') await window.refreshPushOptInBanner();
         pushToggle.title = state.reason || '';
         if (status) {
             status.textContent = state.subscribed

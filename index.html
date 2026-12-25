@@ -38,7 +38,7 @@ try {
 }
 </script>
 <!-- Стили -->
-<link rel="stylesheet" href="css/style.css?v=20261224-1">
+<link rel="stylesheet" href="css/style.css?v=20261225-1">
 <link rel="stylesheet" href="css/splash.css?v=20261208-2">
 <link rel="stylesheet" href="css/edit.park.css?v=20261220-2">
 <link rel="stylesheet" href="css/park.card.css?v=20261223-1">
@@ -50,6 +50,19 @@ try {
 <body>
 <!-- Toast -->
 <div id="toast" aria-live="polite"></div>
+<div id="pnPushOptInBanner" class="pn-push-optin" hidden aria-live="polite">
+    <div class="pn-push-optin-copy">
+        <span class="pn-push-optin-icon" aria-hidden="true"><span data-pn-icon="bell" data-size="20"></span></span>
+        <div class="pn-push-optin-text">
+            <strong id="pnPushOptInTitle">Включите уведомления ParkNear</strong>
+            <span id="pnPushOptInDescription">Получайте напоминания о парковке и важные обновления.</span>
+        </div>
+    </div>
+    <label class="theme-switch pn-push-optin-switch" aria-label="Включить Push-уведомления">
+        <input id="pnPushOptInToggle" type="checkbox" role="switch" aria-label="Включить Push-уведомления" onchange="togglePushOptInBanner()">
+        <span class="theme-slider"></span>
+    </label>
+</div>
 <!-- Splash Screen -->
 <div id="splashScreen">
     <div class="splash-bg">
@@ -1042,10 +1055,10 @@ try {
 <script src="js/parking-layout.js?v=20261215-4"></script>
 <script src="js/map.js?v=20261220-3"></script>
 <script src="js/city-selector.js?v=20261205-5"></script>
-<script src="js/app.js?v=20261223-1"></script>
+<script src="js/app.js?v=20261225-1"></script>
 <script src="js/online-counter.js?v=20261212-1"></script>
 <script src="js/parking-capacity.js?v=20261208-1"></script>
-<script src="js/push-notifications.js?v=20261225-1"></script>
+<script src="js/push-notifications.js?v=20261225-2"></script>
 <script src="js/navigation.js?v=20261205-5"></script>
 <script src="js/car-selector.js?v=20261205-5"></script>
 <script src="js/parking-departure.js?v=20261224-1"></script>
@@ -1054,7 +1067,7 @@ try {
 <script src="js/profile.js?v=20261222-1"></script>
 <script src="js/my-addresses.js?v=20261220-3"></script>
 <script src="js/favorites.js?v=20261214-2"></script>
-<script src="js/settings.js?v=20261224-2"></script>
+<script src="js/settings.js?v=20261225-1"></script>
 <script src="js/onboarding.js?v=20261214-1"></script>
 
 <script>
