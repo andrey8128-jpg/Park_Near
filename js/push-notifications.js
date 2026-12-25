@@ -673,10 +673,13 @@ function consumeParkingReminderFragment() {
         sessionId: params.get('sessionId') || ''
     };
 
+    const cleanUrl = new URL(window.location.href);
+    cleanUrl.hash = '';
+    cleanUrl.searchParams.delete('pn_push');
     window.history.replaceState(
         window.history.state,
         document.title,
-        window.location.pathname + window.location.search
+        cleanUrl.pathname + cleanUrl.search
     );
     return reminderData;
 }
