@@ -210,6 +210,10 @@ function buildParkingReminderUrl(notificationData) {
     const targetUrl = new URL(BASE_PATH, self.location.origin);
     const token = String(notificationData.actionToken || '');
     if (/^[a-f0-9]{64}$/i.test(token)) {
+        // Нейтральный query-параметр заставляет WindowClient.navigate выполнить
+        // полноценную навигацию даже когда меняется только hash. Сам capability
+        // token остаётся во fragment и не отправляется в HTTP-запросе.
+        targetUrl.searchParams.set('pn_push', 'parking-reminder');
         const fragment = new URLSearchParams({
             'parking-reminder': token,
             parkingId: String(notificationData.parkingId || ''),
