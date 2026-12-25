@@ -169,7 +169,7 @@ self.addEventListener('push', event => {
 
 // Открывает существующую PWA на нужном экране. Для напоминаний capability-токен
 // передаётся во fragment, поэтому он не попадает в HTTP-запрос к серверу.
-async function openNotificationTarget(targetUrl, message) {
+async function openNotificationTarget(targetUrl, message, forceNavigate = false) {
     const clientList = await clients.matchAll({
         type: 'window',
         includeUncontrolled: true
@@ -189,12 +189,17 @@ async function openNotificationTarget(targetUrl, message) {
             continue;
         }
 
-        // navigate гарантирует запуск актуального frontend даже если открытая
-        // вкладка ещё использует старый JS без обработчика нового сообщения.
-        if (typeof client.navigate === 'function') {
-            await client.navigate(targetUrl.href);
-            return client.focus();
+        if (forceNavigate) {
+            // Для нового экрана напоминания перезагружаем существующую PWA,
+            // чтобы даже старая вкладка получила актуальный обработчик deep link.
+            if (typeof client.navigate === 'function') {
+                await client.navigate(targetUrl.href);
+                return client.focus();
+            }
+            continue;
         }
+
+        // Остальные типы Push сохраняют прежнее поведение без перезагрузки.
         if (message) client.postMessage(message);
         return client.focus();
     }
@@ -256,7 +261,7 @@ self.addEventListener('notificationclick', event => {
                     await openNotificationTarget(targetUrl, {
                         action: 'focusParkingReminder',
                         ...notificationData
-                    });
+                    }, true);
                 }
             })());
             return;
@@ -266,7 +271,7 @@ self.addEventListener('notificationclick', event => {
         event.waitUntil(openNotificationTarget(targetUrl, {
             action: 'focusParkingReminder',
             ...notificationData
-        }));
+        }, true));
         return;
     }
 
