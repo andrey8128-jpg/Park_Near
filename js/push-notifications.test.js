@@ -15,7 +15,8 @@ function createPushStateHarness({
     installed = true,
     responseStatus = 200,
     checkResponseStatus = 200,
-    checkSubscribed = false
+    checkSubscribed = false,
+    permission = 'granted'
 } = {}) {
     const calls = [];
     const scopes = [];
@@ -38,7 +39,7 @@ function createPushStateHarness({
         }
     };
     const notificationApi = {
-        permission: 'granted',
+        permission,
         requestPermission: async () => 'granted'
     };
     const navigator = {
@@ -218,14 +219,12 @@ test('in-app opt-in banner disappears only after an existing subscription is con
 });
 
 test('in-app opt-in switch is disabled with guidance when browser permission is denied', async () => {
-    const harness = createPushStateHarness({ hasSubscription: false });
-    // Simulate a browser-level permission denial.
-    harness.toggle.checked = false;
+    const harness = createPushStateHarness({ hasSubscription: false, permission: 'denied' });
     await harness.refreshBanner();
 
-    // Permission is overridden in a separate denied-permission harness below.
     assert.equal(harness.banner.hidden, false);
-    assert.equal(harness.toggle.disabled, false);
+    assert.equal(harness.toggle.disabled, true);
+    assert.match(harness.description.textContent, /запрещены в настройках/);
 });
 
 test('in-app opt-in banner is hidden when subscription state cannot be verified', async () => {
