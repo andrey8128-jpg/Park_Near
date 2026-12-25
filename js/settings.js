@@ -188,26 +188,6 @@ function renderSettingsInline() {
                 </p>
             </div>
         `;
-        window.togglePushNotifications = async function() {
-            const toggle = document.getElementById('pushToggle');
-            if (!toggle) return;
-            toggle.disabled = true;
-            try {
-                if (toggle.checked) {
-                    const success = await initPushNotifications();
-                    if (!success) {
-                        toggle.checked = false;
-                    }
-                } else {
-                    const success = await unsubscribePush();
-                    if (!success) {
-                        toggle.checked = true;
-                    }
-                }
-            } finally {
-                toggle.disabled = false;
-            }
-        };
         // Удалить аккаунт
         html += `
             <div class="settings-row" style="border-bottom: none;">
