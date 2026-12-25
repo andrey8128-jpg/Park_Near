@@ -822,6 +822,55 @@ async function isParkingReminderEligible(userId, sessionId) {
     return active && preferences.parkingReminders;
 }
 
+// Повторно планируем напоминание только если ни одно устройство не получило
+// событие. Ограничение по attempts предотвращает бесконечный цикл при
+// отсутствующей или постоянно недоступной Push-подписке.
+const PARKING_REMINDER_DELIVERY_RETRY_DELAY_MINUTES = 15;
+const MAX_PARKING_REMINDER_DELIVERY_ATTEMPTS = 3;
+
+async function rescheduleUndeliveredParkingReminder({
+    userId,
+    sessionId,
+    eventKey,
+    reason = 'push_delivery_not_confirmed'
+}) {
+    if (!userId || !sessionId || !eventKey) return false;
+    if (!(await isParkingReminderEligible(userId, sessionId))) return false;
+
+    const nextEventKey =
+        `parking-reminder:${String(sessionId)}:retry:${crypto.randomUUID()}`;
+    const result = await pool.query(
+        `UPDATE notification_jobs
+         SET event_key = $4,
+             scheduled_at = NOW() + ($5::integer * INTERVAL '1 minute'),
+             status = CASE
+                 WHEN attempts < $6 THEN 'pending'
+                 ELSE 'failed'
+             END,
+             locked_at = NULL,
+             sent_at = NULL,
+             last_error = $7,
+             updated_at = NOW()
+         WHERE user_id = $1
+           AND session_id = $2
+           AND type = 'parking_reminder'
+           AND event_key = $3
+           AND status = 'sent'
+         RETURNING status`,
+        [
+            String(userId),
+            String(sessionId),
+            String(eventKey),
+            nextEventKey,
+            PARKING_REMINDER_DELIVERY_RETRY_DELAY_MINUTES,
+            MAX_PARKING_REMINDER_DELIVERY_ATTEMPTS,
+            String(reason).slice(0, 250)
+        ]
+    );
+
+    return result.rows[0]?.status || false;
+}
+
 async function processPushNotificationOutbox(batchSize = 10) {
     if (!isWebPushConfigured) return 0;
     const safeBatchSize = Number.isInteger(batchSize)
@@ -853,7 +902,7 @@ async function processPushNotificationOutbox(batchSize = 10) {
                 updated_at = NOW()
             FROM due_events
             WHERE events.id = due_events.id
-            RETURNING events.id, events.user_id, events.payload, events.attempts`,
+            RETURNING events.id, events.user_id, events.payload, events.attempts, events.event_key`,
             [safeBatchSize]
         );
         jobs = claimed.rows;
@@ -870,7 +919,7 @@ async function processPushNotificationOutbox(batchSize = 10) {
     for (const job of jobs) {
         try {
             const currentResult = await pool.query(
-                `SELECT payload, status
+                `SELECT payload, status, event_key
                  FROM push_notification_outbox
                  WHERE id = $1`,
                 [job.id]
@@ -917,6 +966,14 @@ async function processPushNotificationOutbox(batchSize = 10) {
                      WHERE id = $1 AND status = 'processing'`,
                     [job.id]
                 );
+                if (isReminder && sessionId) {
+                    await rescheduleUndeliveredParkingReminder({
+                        userId: job.user_id,
+                        sessionId,
+                        eventKey: current.event_key,
+                        reason: 'no_active_push_subscription'
+                    });
+                }
                 continue;
             }
 
@@ -1023,6 +1080,17 @@ async function processPushNotificationOutbox(batchSize = 10) {
                          WHERE id = $1 AND user_id = $2`,
                         [item.subscription_id, job.user_id]
                     );
+                    // Не оставляем delivery в processing после удаления endpoint:
+                    // иначе outbox будет бесконечно ждать несуществующую подписку.
+                    await pool.query(
+                        `UPDATE push_notification_deliveries
+                         SET status = 'failed',
+                             locked_at = NULL,
+                             last_error = $2,
+                             updated_at = NOW()
+                         WHERE id = $1 AND status = 'processing'`,
+                        [item.id, String(result.reason || 'expired_push_subscription').slice(0, 250)]
+                    );
                 } else if (result.status === 'retry' && attempts < 5) {
                     const retryMinutes = Math.min(60, 2 ** attempts);
                     await pool.query(
@@ -1070,34 +1138,62 @@ async function processPushNotificationOutbox(batchSize = 10) {
                     [job.id, totals.next_attempt_at]
                 );
             } else {
-                const finalStatus = Number(totals.failed) > 0
-                    ? 'failed'
-                    : Number(totals.sent) > 0
-                        ? 'sent'
+                // Частичная доставка считается успехом: хотя бы одно устройство
+                // уже получило уведомление, поэтому не создаём дубликат повторно.
+                const sentCount = Number(totals.sent) || 0;
+                const failedCount = Number(totals.failed) || 0;
+                const finalStatus = sentCount > 0
+                    ? 'sent'
+                    : failedCount > 0
+                        ? 'failed'
                         : 'skipped';
                 await pool.query(
                     `UPDATE push_notification_outbox
                      SET status = $2,
                          sent_at = CASE WHEN $2 = 'sent' THEN NOW() ELSE sent_at END,
                          locked_at = NULL,
-                         last_error = CASE WHEN $2 = 'failed' THEN 'one_or_more_device_deliveries_failed' ELSE NULL END,
+                         last_error = CASE WHEN $2 = 'failed' THEN 'all_device_deliveries_failed' ELSE NULL END,
                          updated_at = NOW()
                      WHERE id = $1 AND status = 'processing'`,
                     [job.id, finalStatus]
                 );
+                if (isReminder && sessionId && sentCount === 0) {
+                    await rescheduleUndeliveredParkingReminder({
+                        userId: job.user_id,
+                        sessionId,
+                        eventKey: current.event_key,
+                        reason: finalStatus === 'skipped'
+                            ? 'push_delivery_skipped'
+                            : 'all_device_deliveries_failed'
+                    });
+                }
             }
         } catch (error) {
             console.error('Ошибка обработки Push outbox:', job.id, error.message);
-            await pool.query(
+            const failedOutbox = await pool.query(
                 `UPDATE push_notification_outbox
                  SET status = CASE WHEN attempts >= 5 THEN 'failed' ELSE 'pending' END,
                      next_attempt_at = NOW() + INTERVAL '5 minutes',
                      locked_at = NULL,
                      last_error = $2,
                      updated_at = NOW()
-                 WHERE id = $1 AND status = 'processing'`,
+                 WHERE id = $1 AND status = 'processing'
+                 RETURNING status`,
                 [job.id, String(error.message || 'push_outbox_failed').slice(0, 250)]
             );
+            const failedPayload = job.payload || {};
+            if (
+                failedOutbox.rows[0]?.status === 'failed' &&
+                failedPayload.data?.type === 'parking_reminder' &&
+                failedPayload.data?.sessionId
+            ) {
+                await rescheduleUndeliveredParkingReminder({
+                    userId: job.user_id,
+                    sessionId: String(failedPayload.data.sessionId),
+                    eventKey: job.event_key,
+                    reason: 'push_outbox_retries_exhausted'
+                });
+            }
         }
     }
     return jobs.length;
@@ -7468,6 +7564,7 @@ module.exports = {
     cleanupExpiredRateLimits,
     processDueNotificationJobs,
     processPushNotificationOutbox,
+    rescheduleUndeliveredParkingReminder,
     enqueuePushNotification,
     cleanupOldNotificationJobs,
     cleanupOldPushNotificationOutbox,
