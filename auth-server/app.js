@@ -1210,29 +1210,74 @@ async function scheduleParkingReminder(
     if (!Number.isFinite(startedAtMs) || startedAtMs <= 0) {
         throw new Error('Некорректное время начала парковочной сессии');
     }
+    const normalizedUserId = String(userId);
+    const normalizedSessionId = String(sessionId);
     const scheduledAt = new Date(
         Math.max(Date.now(), startedAtMs + delay * 60 * 1000)
     );
+
+    // Один parking_reminder job на сессию. Ранее повторное включение
+    // напоминаний после ответа "Я ещё здесь" могло создать вторую строку,
+    // потому что event_key у существующей задачи уже менялся.
+    const existing = await client.query(
+        `SELECT id
+         FROM notification_jobs
+         WHERE user_id = $1
+           AND session_id = $2
+           AND type = 'parking_reminder'
+         ORDER BY
+             CASE WHEN status IN ('pending', 'processing', 'sent') THEN 0 ELSE 1 END,
+             created_at DESC,
+             id DESC
+         LIMIT 1
+         FOR UPDATE`,
+        [normalizedUserId, normalizedSessionId]
+    );
+
+    if (existing.rowCount > 0) {
+        const keepId = existing.rows[0].id;
+        await client.query(
+            `UPDATE notification_jobs
+             SET event_key = $2,
+                 scheduled_at = $3,
+                 status = 'pending',
+                 attempts = 0,
+                 locked_at = NULL,
+                 sent_at = NULL,
+                 last_error = NULL,
+                 updated_at = NOW()
+             WHERE id = $1`,
+            [
+                keepId,
+                `parking-reminder:${normalizedSessionId}:schedule:${crypto.randomUUID()}`,
+                scheduledAt
+            ]
+        );
+        await client.query(
+            `UPDATE notification_jobs
+             SET status = 'cancelled',
+                 locked_at = NULL,
+                 updated_at = NOW()
+             WHERE user_id = $1
+               AND session_id = $2
+               AND type = 'parking_reminder'
+               AND id <> $3
+               AND status IN ('pending', 'processing')`,
+            [normalizedUserId, normalizedSessionId, keepId]
+        );
+        return;
+    }
+
     await client.query(
         `INSERT INTO notification_jobs (
             id, user_id, session_id, type, event_key, scheduled_at
          )
-         VALUES ($1, $2, $3, 'parking_reminder', $4, $5)
-         ON CONFLICT (event_key) DO UPDATE SET
-            scheduled_at = EXCLUDED.scheduled_at,
-            status = 'pending',
-            attempts = 0,
-            locked_at = NULL,
-            last_error = NULL,
-            updated_at = NOW()
-         WHERE notification_jobs.status IN (
-            'pending', 'cancelled', 'skipped', 'failed'
-         )`,
+         VALUES ($1, $2, $3, 'parking_reminder', $4, $5)`,
         [
             crypto.randomUUID(),
-            String(userId),
-            String(sessionId),
-            `parking-reminder:${String(sessionId)}`,
+            normalizedUserId,
+            normalizedSessionId,
+            `parking-reminder:${normalizedSessionId}`,
             scheduledAt
         ]
     );
