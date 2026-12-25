@@ -53,10 +53,106 @@ async function getPushNotificationState() {
         subscribed: Boolean(subscription),
         permission: Notification.permission,
         reason: Notification.permission === 'denied'
-            ? 'Разрешение на уведомления запрещено в настройках устройства или браузера'
+            ? 'Уведомления запрещены в настройках браузера или устройства. Разрешите их там, чтобы подключить Push.'
             : null
     };
+// ============================================
+// ПЛАШКА ПОДКЛЮЧЕНИЯ PUSH НА ГЛАВНОМ ЭКРАНЕ
+// ============================================
+let pushOptInStateRequest = null;
+let pushOptInActionPending = false;
+
+function setPushOptInBannerVisible(visible) {
+    const banner = document.getElementById('pnPushOptInBanner');
+    if (banner) banner.hidden = !visible;
 }
+
+async function refreshPushOptInBanner() {
+    const banner = document.getElementById('pnPushOptInBanner');
+    const toggle = document.getElementById('pnPushOptInToggle');
+    const title = document.getElementById('pnPushOptInTitle');
+    const description = document.getElementById('pnPushOptInDescription');
+    if (!banner || !toggle) return;
+
+    const userId = String(currentUser?.id || '');
+    if (!userId || userId.startsWith('guest_') || window.isOfflineSession) {
+        setPushOptInBannerVisible(false);
+        return;
+    }
+
+    if (pushOptInStateRequest) return pushOptInStateRequest;
+    pushOptInStateRequest = (async () => {
+        toggle.disabled = true;
+        try {
+            const state = await getPushNotificationState();
+            if (!banner.isConnected) return;
+            toggle.checked = state.subscribed === true;
+            toggle.disabled = pushOptInActionPending || (!state.supported || state.permission === 'denied');
+            if (state.subscribed) {
+                setPushOptInBannerVisible(false);
+                return;
+            }
+            if (title) title.textContent = state.supported
+                ? 'Включите уведомления ParkNear'
+                : 'Подключите уведомления ParkNear';
+            if (description) description.textContent = state.reason ||
+                'Получайте напоминания о парковке и важные обновления.';
+            setPushOptInBannerVisible(true);
+        } catch (error) {
+            console.warn('ParkNear: не удалось проверить состояние Push для плашки:', error);
+            // При сетевой ошибке не делаем вывод, что подписка отключена.
+            setPushOptInBannerVisible(false);
+        } finally {
+            pushOptInStateRequest = null;
+        }
+    })();
+    return pushOptInStateRequest;
+}
+
+async function togglePushOptInBanner() {
+    const toggle = document.getElementById('pnPushOptInToggle');
+    if (!toggle || pushOptInActionPending) return;
+    pushOptInActionPending = true;
+    toggle.disabled = true;
+    try {
+        if (!toggle.checked) {
+            // Плашка предназначена для подключения. Отключение доступно в настройках.
+            toggle.checked = false;
+            return;
+        }
+        const success = await initPushNotifications();
+        if (!success) {
+            toggle.checked = false;
+            return;
+        }
+        const state = await getPushNotificationState();
+        toggle.checked = state.subscribed === true;
+        if (state.subscribed) {
+            setPushOptInBannerVisible(false);
+            if (typeof showToast === 'function') showToast('Уведомления ParkNear включены');
+        } else {
+            toggle.checked = false;
+            const description = document.getElementById('pnPushOptInDescription');
+            if (description) description.textContent = 'Не удалось подтвердить подписку. Проверьте соединение и попробуйте ещё раз.';
+        }
+    } catch (error) {
+        toggle.checked = false;
+        const description = document.getElementById('pnPushOptInDescription');
+        if (description) description.textContent = error.message || 'Не удалось включить уведомления. Попробуйте ещё раз.';
+    } finally {
+        pushOptInActionPending = false;
+        if (toggle.isConnected) toggle.disabled = false;
+        await refreshPushOptInBanner();
+    }
+}
+
+window.refreshPushOptInBanner = refreshPushOptInBanner;
+window.togglePushOptInBanner = togglePushOptInBanner;
+window.addEventListener('focus', refreshPushOptInBanner);
+document.addEventListener('visibilitychange', () => {
+    if (document.visibilityState === 'visible') refreshPushOptInBanner();
+});
+
 // ============================================
 // ОБЩАЯ ФУНКЦИЯ ЗАПРОСОВ К API
 // ============================================
@@ -276,6 +372,9 @@ async function initPushNotifications() {
         }
         await ensurePushSubscriptionSynced(subscription);
         console.log('Web Push-подписка сохранена');
+        if (typeof window.refreshPushOptInBanner === 'function') {
+            await window.refreshPushOptInBanner();
+        }
         return true;
     } catch (error) {
         console.error('Ошибка включения push-уведомлений:', error);
@@ -311,6 +410,9 @@ async function unsubscribePush() {
             pushSyncCache.delete(`${String(currentUser.id)}:${subscription.endpoint}`);
         }
         console.log('Web Push-подписка удалена');
+        if (typeof window.refreshPushOptInBanner === 'function') {
+            await window.refreshPushOptInBanner();
+        }
         return true;
     } catch (error) {
         console.error('Ошибка отключения push-уведомлений:', error);
