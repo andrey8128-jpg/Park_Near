@@ -82,11 +82,16 @@ async function refreshPushOptInBanner() {
     }
 
     if (pushOptInStateRequest) return pushOptInStateRequest;
+    const requestedUserId = userId;
     pushOptInStateRequest = (async () => {
         toggle.disabled = true;
         try {
             const state = await getPushNotificationState();
             if (!banner.isConnected) return;
+            if (String(currentUser?.id || '') !== requestedUserId || window.isOfflineSession) {
+                setPushOptInBannerVisible(false);
+                return;
+            }
             toggle.checked = state.subscribed === true;
             toggle.disabled = pushOptInActionPending || (!state.supported || state.permission === 'denied');
             if (state.subscribed) {
@@ -150,6 +155,7 @@ async function togglePushOptInBanner() {
 window.refreshPushOptInBanner = refreshPushOptInBanner;
 window.togglePushOptInBanner = togglePushOptInBanner;
 window.addEventListener('focus', refreshPushOptInBanner);
+window.addEventListener('online', refreshPushOptInBanner);
 if (typeof document !== 'undefined') {
     document.addEventListener('visibilitychange', () => {
         if (document.visibilityState === 'visible') refreshPushOptInBanner();
