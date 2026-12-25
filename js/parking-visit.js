@@ -183,11 +183,14 @@
                 const stillNearActiveParking = activeParking &&
                     activeParking.distance <= config.radiusMeters;
                 if (stillNearActiveParking) {
+                    activeVisit.lastSeenAt = timestamp;
                     outsideSince = null;
                     persist();
                     return null;
                 }
-                if (outsideSince === null) outsideSince = timestamp;
+                if (outsideSince === null) {
+                    outsideSince = Number(activeVisit.lastSeenAt) || timestamp;
+                }
                 if (timestamp - outsideSince >= config.exitGraceMs) {
                     const parkingId = activeVisit.parkingId;
                     activeVisit = null;
@@ -231,7 +234,8 @@
                 parkingId: closest.id,
                 startedAt: candidate.since,
                 detectedAt: timestamp,
-                triggeredAt: timestamp
+                triggeredAt: timestamp,
+                lastSeenAt: timestamp
             };
             activeVisit = visit;
             candidate = null;
