@@ -17,6 +17,7 @@ const {
     cleanupExpiredLoginTokens,
     cleanupExpiredRateLimits,
     processDueNotificationJobs,
+    rescheduleUndeliveredParkingReminder,
     enqueuePushNotification,
     pool
 } = require('../app');
@@ -322,6 +323,27 @@ test('parking reminder still-here action consumes its capability and schedules t
     assert.ok(new Date(job.rows[0].scheduled_at).getTime() > Date.now());
     const duplicate = await request('/api/push/parking-reminder-actions/still-here', { method: 'POST', body: { actionToken } });
     assert.equal(duplicate.status, 410);
+
+    // Re-saving preferences must update the same job, not create a duplicate
+    // after the still-here action has rotated its event_key.
+    const updatePreferences = await request('/api/users/me/notification-preferences', {
+        token: user.token,
+        method: 'PATCH',
+        body: {
+            parkingReminders: true,
+            parkingReminderDelayMinutes: 120
+        }
+    });
+    assert.equal(updatePreferences.status, 200);
+    const jobsAfterPreferenceUpdate = await pool.query(
+        `SELECT id, status, event_key
+         FROM notification_jobs
+         WHERE session_id = $1 AND type = 'parking_reminder'`,
+        [started.session.id]
+    );
+    assert.equal(jobsAfterPreferenceUpdate.rowCount, 1);
+    assert.equal(jobsAfterPreferenceUpdate.rows[0].status, 'pending');
+
     await request('/api/parking-sessions/active/' + parking.id, { token: user.token, method: 'DELETE' });
 });
 
@@ -2518,6 +2540,167 @@ test('due reminder is atomically transferred into push outbox', async () => {
     assert.equal(queued.rows[0].user_id, user.id);
     assert.equal(queued.rows[0].payload.data.sessionId, sessionId);
     assert.equal(queued.rows[0].payload.data.type, 'parking_reminder');
+
+    // Saving a changed interval while the reminder is already in the outbox
+    // must not enqueue a second copy of the same session reminder.
+    const preferencesResponse = await request('/api/users/me/notification-preferences', {
+        token: user.token,
+        method: 'PATCH',
+        body: {
+            parkingReminders: true,
+            parkingReminderDelayMinutes: 180
+        }
+    });
+    assert.equal(preferencesResponse.status, 200);
+    const jobsAfterResave = await pool.query(
+        `SELECT status FROM notification_jobs
+         WHERE user_id = $1 AND session_id = $2 AND type = 'parking_reminder'`,
+        [user.id, sessionId]
+    );
+    assert.equal(jobsAfterResave.rowCount, 1);
+    assert.equal(jobsAfterResave.rows[0].status, 'sent');
+});
+
+test('undelivered parking reminder is rescheduled with a new idempotency key', async () => {
+    const user = await createUser('user', {
+        notificationPreferences: {
+            parkingReminders: true,
+            parkingReminderDelayMinutes: 60
+        }
+    });
+    const sessionId = crypto.randomUUID();
+    const eventKey = `parking-reminder:${sessionId}:original`;
+
+    await pool.query(
+        `INSERT INTO parking_sessions (id, data)
+         VALUES ($1, $2::jsonb)`,
+        [sessionId, JSON.stringify({
+            userId: user.id,
+            parkingId: 'reminder-retry-parking',
+            active: true,
+            startedAt: Date.now() - 60 * 60 * 1000
+        })]
+    );
+    await pool.query(
+        `INSERT INTO notification_jobs
+            (id, user_id, session_id, type, event_key, scheduled_at, status, attempts)
+         VALUES ($1, $2, $3, 'parking_reminder', $4, NOW(), 'sent', 1)`,
+        [crypto.randomUUID(), user.id, sessionId, eventKey]
+    );
+
+    const retryStatus = await rescheduleUndeliveredParkingReminder({
+        userId: user.id,
+        sessionId,
+        eventKey,
+        reason: 'test_delivery_failure'
+    });
+    assert.equal(retryStatus, 'pending');
+
+    const retried = await pool.query(
+        `SELECT status, attempts, event_key, scheduled_at, last_error
+         FROM notification_jobs
+         WHERE session_id = $1 AND type = 'parking_reminder'`,
+        [sessionId]
+    );
+    assert.equal(retried.rowCount, 1);
+    assert.equal(retried.rows[0].status, 'pending');
+    assert.equal(retried.rows[0].attempts, 1);
+    assert.notEqual(retried.rows[0].event_key, eventKey);
+    assert.match(retried.rows[0].event_key, new RegExp('^parking-reminder:' + sessionId + ':retry:'));
+    assert.equal(retried.rows[0].last_error, 'test_delivery_failure');
+    assert.ok(new Date(retried.rows[0].scheduled_at).getTime() > Date.now());
+
+    // Старое событие не может повторно изменить уже перепланированную задачу.
+    const staleRetry = await rescheduleUndeliveredParkingReminder({
+        userId: user.id,
+        sessionId,
+        eventKey,
+        reason: 'stale_event'
+    });
+    assert.equal(staleRetry, false);
+});
+
+test('parking reminder delivery retry stops after the configured attempt limit', async () => {
+    const user = await createUser('user', {
+        notificationPreferences: {
+            parkingReminders: true,
+            parkingReminderDelayMinutes: 60
+        }
+    });
+    const sessionId = crypto.randomUUID();
+    const eventKey = `parking-reminder:${sessionId}:last-attempt`;
+
+    await pool.query(
+        `INSERT INTO parking_sessions (id, data)
+         VALUES ($1, $2::jsonb)`,
+        [sessionId, JSON.stringify({
+            userId: user.id,
+            parkingId: 'reminder-retry-limit-parking',
+            active: true,
+            startedAt: Date.now() - 60 * 60 * 1000
+        })]
+    );
+    await pool.query(
+        `INSERT INTO notification_jobs
+            (id, user_id, session_id, type, event_key, scheduled_at, status, attempts)
+         VALUES ($1, $2, $3, 'parking_reminder', $4, NOW(), 'sent', 3)`,
+        [crypto.randomUUID(), user.id, sessionId, eventKey]
+    );
+
+    const retryStatus = await rescheduleUndeliveredParkingReminder({
+        userId: user.id,
+        sessionId,
+        eventKey
+    });
+    assert.equal(retryStatus, 'failed');
+
+    const job = await pool.query(
+        'SELECT status, attempts FROM notification_jobs WHERE session_id = $1',
+        [sessionId]
+    );
+    assert.equal(job.rows[0].status, 'failed');
+    assert.equal(job.rows[0].attempts, 3);
+});
+
+test('undelivered reminder is not retried after the session or preference is disabled', async () => {
+    const user = await createUser('user', {
+        notificationPreferences: {
+            parkingReminders: false,
+            parkingReminderDelayMinutes: 60
+        }
+    });
+    const sessionId = crypto.randomUUID();
+    const eventKey = `parking-reminder:${sessionId}:disabled`;
+
+    await pool.query(
+        `INSERT INTO parking_sessions (id, data)
+         VALUES ($1, $2::jsonb)`,
+        [sessionId, JSON.stringify({
+            userId: user.id,
+            parkingId: 'reminder-disabled-parking',
+            active: true,
+            startedAt: Date.now() - 60 * 60 * 1000
+        })]
+    );
+    await pool.query(
+        `INSERT INTO notification_jobs
+            (id, user_id, session_id, type, event_key, scheduled_at, status, attempts)
+         VALUES ($1, $2, $3, 'parking_reminder', $4, NOW(), 'sent', 1)`,
+        [crypto.randomUUID(), user.id, sessionId, eventKey]
+    );
+
+    const retryStatus = await rescheduleUndeliveredParkingReminder({
+        userId: user.id,
+        sessionId,
+        eventKey
+    });
+    assert.equal(retryStatus, false);
+
+    const job = await pool.query(
+        'SELECT status FROM notification_jobs WHERE session_id = $1',
+        [sessionId]
+    );
+    assert.equal(job.rows[0].status, 'sent');
 });
 
 test('moderation notification details are visible only to the owning user', async () => {

@@ -1,4 +1,4 @@
-const CACHE_NAME = 'parknear-shell-v228';
+const CACHE_NAME = 'parknear-shell-v229';
 const BASE_PATH = new URL('.', self.location.href).pathname;
 const DEFAULT_ICON = `${BASE_PATH}assets/images/logo.png`;
 
@@ -25,7 +25,7 @@ const APP_FILES = [
     './js/app.js?v=20261223-1',
     './js/online-counter.js?v=20261212-1',
     './js/parking-capacity.js?v=20261208-1',
-    './js/push-notifications.js?v=20261224-2',
+    './js/push-notifications.js?v=20261225-1',
     './js/navigation.js?v=20261205-5',
     './js/city-selector.js?v=20261205-5',
     './js/icons.js?v=20261207-1',
@@ -167,30 +167,118 @@ self.addEventListener('push', event => {
     );
 });
 
+// Открывает существующую PWA на нужном экране. Для напоминаний capability-токен
+// передаётся во fragment, поэтому он не попадает в HTTP-запрос к серверу.
+async function openNotificationTarget(targetUrl, message, forceNavigate = false) {
+    const clientList = await clients.matchAll({
+        type: 'window',
+        includeUncontrolled: true
+    });
+    for (const client of clientList) {
+        let clientUrl;
+        try {
+            clientUrl = new URL(client.url);
+        } catch {
+            continue;
+        }
+        if (
+            clientUrl.origin !== self.location.origin ||
+            !clientUrl.pathname.startsWith(BASE_PATH) ||
+            !('focus' in client)
+        ) {
+            continue;
+        }
+
+        if (forceNavigate) {
+            // Для нового экрана напоминания перезагружаем существующую PWA,
+            // чтобы даже старая вкладка получила актуальный обработчик deep link.
+            if (typeof client.navigate === 'function') {
+                await client.navigate(targetUrl.href);
+                return client.focus();
+            }
+            continue;
+        }
+
+        // Остальные типы Push сохраняют прежнее поведение без перезагрузки.
+        if (message) client.postMessage(message);
+        return client.focus();
+    }
+    return clients.openWindow(targetUrl.href);
+}
+
+function buildParkingReminderUrl(notificationData) {
+    const targetUrl = new URL(BASE_PATH, self.location.origin);
+    const token = String(notificationData.actionToken || '');
+    if (/^[a-f0-9]{64}$/i.test(token)) {
+        // Нейтральный query-параметр заставляет WindowClient.navigate выполнить
+        // полноценную навигацию даже когда меняется только hash. Сам capability
+        // token остаётся во fragment и не отправляется в HTTP-запросе.
+        targetUrl.searchParams.set('pn_push', 'parking-reminder');
+        const fragment = new URLSearchParams({
+            'parking-reminder': token,
+            parkingId: String(notificationData.parkingId || ''),
+            sessionId: String(notificationData.sessionId || '')
+        });
+        targetUrl.hash = fragment.toString();
+    }
+    return targetUrl;
+}
+
 // Обработка клика по уведомлению
 self.addEventListener('notificationclick', event => {
     const notificationData = event.notification.data || {};
-    if (notificationData.type === 'parking_reminder' && notificationData.actionToken && (event.action === 'still_here' || event.action === 'finish_parking')) {
+    const isParkingReminder = notificationData.type === 'parking_reminder';
+    const actionToken = String(notificationData.actionToken || '');
+    const validActionToken = /^[a-f0-9]{64}$/i.test(actionToken);
+
+    if (isParkingReminder) {
         event.notification.close();
-        event.waitUntil((async () => {
-            const token = String(notificationData.actionToken);
-            if (!/^[a-f0-9]{64}$/i.test(token)) return;
-            const apiBase = 'https://andrey8128-jpg-park-near-3eb7.twc1.net';
-            const response = event.action === 'still_here'
-                ? await fetch(apiBase + '/api/push/parking-reminder-actions/still-here', {
-                    method: 'POST',
-                    headers: { 'Content-Type': 'application/json' },
-                    body: JSON.stringify({ actionToken: token })
-                })
-                : await fetch(apiBase + '/api/parking-sessions/active/' + encodeURIComponent(String(notificationData.parkingId || '')), {
-                    method: 'DELETE',
-                    headers: { Authorization: 'Bearer ' + token }
-                });
-            if (!response.ok) console.warn('Не удалось выполнить действие Push-напоминания:', response.status);
-        })());
+
+        if (
+            validActionToken &&
+            (event.action === 'still_here' || event.action === 'finish_parking')
+        ) {
+            event.waitUntil((async () => {
+                const apiBase = 'https://andrey8128-jpg-park-near-3eb7.twc1.net';
+                try {
+                    const response = event.action === 'still_here'
+                        ? await fetch(apiBase + '/api/push/parking-reminder-actions/still-here', {
+                            method: 'POST',
+                            headers: { 'Content-Type': 'application/json' },
+                            body: JSON.stringify({ actionToken })
+                        })
+                        : await fetch(
+                            apiBase + '/api/parking-sessions/active/' +
+                            encodeURIComponent(String(notificationData.parkingId || '')),
+                            {
+                                method: 'DELETE',
+                                headers: { Authorization: 'Bearer ' + actionToken }
+                            }
+                        );
+
+                    if (!response.ok) {
+                        throw new Error('HTTP ' + response.status);
+                    }
+                } catch (error) {
+                    console.warn('Не удалось выполнить действие Push-напоминания:', error);
+                    const targetUrl = buildParkingReminderUrl(notificationData);
+                    await openNotificationTarget(targetUrl, {
+                        action: 'focusParkingReminder',
+                        ...notificationData
+                    }, true);
+                }
+            })());
+            return;
+        }
+
+        const targetUrl = buildParkingReminderUrl(notificationData);
+        event.waitUntil(openNotificationTarget(targetUrl, {
+            action: 'focusParkingReminder',
+            ...notificationData
+        }, true));
         return;
     }
-    event.notification.close();
+
     const parkingId = notificationData.parkingId ? String(notificationData.parkingId) : '';
     const moderationId = notificationData.moderationId ? String(notificationData.moderationId) : '';
     const action = moderationId ? 'focusModeration' : 'focusParking';
@@ -198,26 +286,10 @@ self.addEventListener('notificationclick', event => {
     if (parkingId) targetUrl.searchParams.set('parking', parkingId);
     if (moderationId) targetUrl.searchParams.set('moderation', moderationId);
 
-    event.waitUntil(
-        clients.matchAll({ type: 'window', includeUncontrolled: true })
-            .then(clientList => {
-                for (const client of clientList) {
-                    let clientUrl;
-                    try { clientUrl = new URL(client.url); } catch (error) { continue; }
-                    if (
-                        clientUrl.origin === self.location.origin &&
-                        clientUrl.pathname.startsWith(BASE_PATH) &&
-                        'focus' in client
-                    ) {
-                        client.postMessage({
-                            action,
-                            parkingId: parkingId || undefined,
-                            moderationId: moderationId || undefined
-                        });
-                        return client.focus();
-                    }
-                }
-                return clients.openWindow(targetUrl.href);
-            })
-    );
+    event.notification.close();
+    event.waitUntil(openNotificationTarget(targetUrl, {
+        action,
+        parkingId: parkingId || undefined,
+        moderationId: moderationId || undefined
+    }));
 });

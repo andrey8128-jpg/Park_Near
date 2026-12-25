@@ -488,6 +488,202 @@ function renderModerationHistoryModal(items, selectedId) {
     closeButton.focus();
 }
 
+let activeParkingReminderToken = null;
+
+function openParkingReminderPrompt(reminderData) {
+    const actionToken = String(reminderData?.actionToken || '');
+    const parkingId = String(reminderData?.parkingId || '');
+    const sessionId = String(reminderData?.sessionId || '');
+
+    if (!/^[a-f0-9]{64}$/i.test(actionToken)) {
+        throw new Error('Ссылка на действие парковки недействительна или устарела.');
+    }
+    if (activeParkingReminderToken === actionToken &&
+        document.getElementById('pnParkingReminderOverlay')) {
+        return true;
+    }
+
+    document.getElementById('pnParkingReminderOverlay')?.remove();
+    activeParkingReminderToken = actionToken;
+
+    const overlay = document.createElement('div');
+    overlay.id = 'pnParkingReminderOverlay';
+    overlay.style.cssText = [
+        'position:fixed',
+        'inset:0',
+        'z-index:10050',
+        'display:flex',
+        'align-items:center',
+        'justify-content:center',
+        'padding:18px',
+        'background:rgba(0,0,0,.68)',
+        'padding-bottom:calc(18px + env(safe-area-inset-bottom))'
+    ].join(';');
+
+    const dialog = document.createElement('section');
+    dialog.setAttribute('role', 'dialog');
+    dialog.setAttribute('aria-modal', 'true');
+    dialog.setAttribute('aria-labelledby', 'pnParkingReminderTitle');
+    dialog.style.cssText = [
+        'box-sizing:border-box',
+        'width:min(100%,440px)',
+        'padding:22px',
+        'border:1px solid var(--card-border)',
+        'border-radius:22px',
+        'background:var(--bg-elevated)',
+        'color:var(--text-primary)',
+        'box-shadow:0 24px 70px rgba(0,0,0,.36)'
+    ].join(';');
+
+    const title = document.createElement('h2');
+    title.id = 'pnParkingReminderTitle';
+    title.textContent = 'Вы всё ещё на парковке?';
+    title.style.cssText = 'margin:0 0 10px;font-size:21px;line-height:1.25;';
+
+    const description = document.createElement('p');
+    description.textContent = 'Подтвердите, что вы остались на месте, или завершите парковочную сессию.';
+    description.style.cssText = 'margin:0 0 20px;line-height:1.5;color:var(--text-secondary);';
+
+    const actions = document.createElement('div');
+    actions.style.cssText = 'display:grid;grid-template-columns:1fr;gap:10px;';
+
+    const stillHereButton = document.createElement('button');
+    stillHereButton.type = 'button';
+    stillHereButton.textContent = 'Я ещё здесь';
+    stillHereButton.style.cssText = [
+        'width:100%',
+        'min-height:54px',
+        'padding:13px 16px',
+        'border:0',
+        'border-radius:14px',
+        'background:var(--accent)',
+        'color:#fff',
+        'font:inherit',
+        'font-weight:700',
+        'font-size:16px'
+    ].join(';');
+
+    const finishButton = document.createElement('button');
+    finishButton.type = 'button';
+    finishButton.textContent = 'Завершить парковку';
+    finishButton.style.cssText = [
+        'width:100%',
+        'min-height:54px',
+        'padding:13px 16px',
+        'border:1px solid var(--card-border)',
+        'border-radius:14px',
+        'background:var(--surface-soft)',
+        'color:var(--text-primary)',
+        'font:inherit',
+        'font-weight:700',
+        'font-size:16px'
+    ].join(';');
+
+    const status = document.createElement('p');
+    status.setAttribute('role', 'status');
+    status.setAttribute('aria-live', 'polite');
+    status.style.cssText = 'min-height:20px;margin:14px 0 0;line-height:1.4;font-size:14px;color:var(--text-secondary);';
+
+    const closeAfterSuccess = () => {
+        overlay.remove();
+        activeParkingReminderToken = null;
+    };
+
+    async function submitAction(action) {
+        stillHereButton.disabled = true;
+        finishButton.disabled = true;
+        status.textContent = 'Обрабатываем действие...';
+
+        try {
+            const apiBase = String(window.PARKNEAR_API_URL || '').replace(/\/$/, '');
+            if (!apiBase) throw new Error('Сервер ParkNear недоступен.');
+
+            const response = action === 'still_here'
+                ? await fetch(apiBase + '/api/push/parking-reminder-actions/still-here', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ actionToken })
+                })
+                : await fetch(
+                    apiBase + '/api/parking-sessions/active/' + encodeURIComponent(parkingId),
+                    {
+                        method: 'DELETE',
+                        headers: { Authorization: 'Bearer ' + actionToken }
+                    }
+                );
+
+            const result = await response.json().catch(() => ({}));
+            if (!response.ok || result.success === false) {
+                throw new Error(result.error || 'Не удалось обработать действие. Попробуйте ещё раз.');
+            }
+
+            if (action === 'finish_parking' &&
+                typeof window.clearLocalActiveParking === 'function') {
+                window.clearLocalActiveParking();
+            }
+
+            actions.replaceChildren();
+            status.textContent = action === 'still_here'
+                ? 'Присутствие подтверждено. Напоминание будет повторено позже.'
+                : 'Парковочная сессия завершена. Спасибо!';
+            status.style.color = 'var(--success, var(--text-primary))';
+
+            const doneButton = document.createElement('button');
+            doneButton.type = 'button';
+            doneButton.textContent = 'Готово';
+            doneButton.style.cssText = stillHereButton.style.cssText;
+            doneButton.addEventListener('click', closeAfterSuccess);
+            actions.append(doneButton);
+            doneButton.focus();
+        } catch (error) {
+            status.textContent = error.message || 'Не удалось обработать действие.';
+            stillHereButton.disabled = false;
+            finishButton.disabled = false;
+        }
+    }
+
+    stillHereButton.addEventListener('click', () => submitAction('still_here'));
+    finishButton.addEventListener('click', () => {
+        if (!parkingId) {
+            status.textContent = 'Не удалось определить парковочную сессию. Откройте ParkNear и завершите её вручную.';
+            return;
+        }
+        submitAction('finish_parking');
+    });
+
+    actions.append(stillHereButton, finishButton);
+    dialog.append(title, description, actions, status);
+    overlay.append(dialog);
+    document.body.append(overlay);
+    stillHereButton.focus();
+    return true;
+}
+
+function consumeParkingReminderFragment() {
+    const rawHash = String(window.location.hash || '').replace(/^#/, '');
+    if (!rawHash) return null;
+
+    const params = new URLSearchParams(rawHash);
+    const actionToken = params.get('parking-reminder');
+    if (!actionToken) return null;
+
+    const reminderData = {
+        actionToken,
+        parkingId: params.get('parkingId') || '',
+        sessionId: params.get('sessionId') || ''
+    };
+
+    const cleanUrl = new URL(window.location.href);
+    cleanUrl.hash = '';
+    cleanUrl.searchParams.delete('pn_push');
+    window.history.replaceState(
+        window.history.state,
+        document.title,
+        cleanUrl.pathname + cleanUrl.search
+    );
+    return reminderData;
+}
+
 async function openModerationFromNotification(moderationId) {
     const response = await fetch(
         `${window.PARKNEAR_API_URL}/api/users/me/moderation?limit=50`,
@@ -528,6 +724,10 @@ function clearPushDeepLinkParameter(name) {
 async function handlePushNotificationMessage(event) {
     const data = event.data || {};
     try {
+        if (data.action === 'focusParkingReminder') {
+            openParkingReminderPrompt(data);
+            return;
+        }
         if (data.action === 'focusParking' && data.parkingId) {
             await openParkingFromNotification(data.parkingId);
             return;
@@ -544,6 +744,17 @@ if ('serviceWorker' in navigator) {
     navigator.serviceWorker.addEventListener('message', handlePushNotificationMessage);
 }
 async function handlePushNotificationDeepLink() {
+    const reminderData = consumeParkingReminderFragment();
+    if (reminderData) {
+        try {
+            openParkingReminderPrompt(reminderData);
+        } catch (error) {
+            console.error('Ошибка открытия подтверждения парковки из Push:', error);
+            if (typeof showToast === 'function') showToast(error.message || 'Не удалось открыть напоминание');
+        }
+        return;
+    }
+
     const url = new URL(window.location.href);
     const parkingId = url.searchParams.get('parking');
     const moderationId = url.searchParams.get('moderation');
@@ -562,6 +773,9 @@ async function handlePushNotificationDeepLink() {
     }
 }
 window.addEventListener('parknear:started', handlePushNotificationDeepLink);
+// WindowClient.navigate может изменить только fragment без полной перезагрузки
+// уже открытой PWA, поэтому обрабатываем и hashchange.
+window.addEventListener('hashchange', handlePushNotificationDeepLink);
 if (typeof document !== 'undefined' && document.readyState === 'complete') {
     setTimeout(handlePushNotificationDeepLink, 0);
 }
@@ -571,3 +785,4 @@ window.initPushNotifications = initPushNotifications;
 window.unsubscribePush = unsubscribePush;
 window.isPushSupportedBrowser = isPushSupportedBrowser;
 window.getPushNotificationState = getPushNotificationState;
+window.openParkingReminderPrompt = openParkingReminderPrompt;
