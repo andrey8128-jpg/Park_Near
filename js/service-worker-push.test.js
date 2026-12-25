@@ -185,6 +185,31 @@ test('Android notification action sends the still-here capability directly to th
     assert.equal(harness.openedUrls.length, 0);
 });
 
+test('Android finish action calls the authenticated active-session endpoint', async () => {
+    const harness = createHarness();
+    const click = createClickEvent({
+        action: 'finish_parking',
+        data: {
+            type: 'parking_reminder',
+            actionToken: ACTION_TOKEN,
+            parkingId: 'parking-789',
+            sessionId: 'session-987'
+        }
+    });
+
+    harness.listeners.get('notificationclick')(click.event);
+    await click.wait();
+
+    assert.equal(harness.fetchedRequests.length, 1);
+    assert.match(harness.fetchedRequests[0].url, /\/api\/parking-sessions\/active\/parking-789$/);
+    assert.equal(harness.fetchedRequests[0].options.method, 'DELETE');
+    assert.equal(
+        harness.fetchedRequests[0].options.headers.Authorization,
+        'Bearer ' + ACTION_TOKEN
+    );
+    assert.equal(harness.openedUrls.length, 0);
+});
+
 test('failed direct notification action falls back to the PWA confirmation screen', async () => {
     const harness = createHarness({ fetchStatus: 503 });
     const click = createClickEvent({
