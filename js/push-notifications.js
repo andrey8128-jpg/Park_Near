@@ -149,9 +149,11 @@ async function togglePushOptInBanner() {
 window.refreshPushOptInBanner = refreshPushOptInBanner;
 window.togglePushOptInBanner = togglePushOptInBanner;
 window.addEventListener('focus', refreshPushOptInBanner);
-document.addEventListener('visibilitychange', () => {
-    if (document.visibilityState === 'visible') refreshPushOptInBanner();
-});
+if (typeof document !== 'undefined') {
+    document.addEventListener('visibilitychange', () => {
+        if (document.visibilityState === 'visible') refreshPushOptInBanner();
+    });
+}
 
 // ============================================
 // ОБЩАЯ ФУНКЦИЯ ЗАПРОСОВ К API
