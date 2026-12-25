@@ -97,3 +97,24 @@ test('ends a visit only after the configured outside grace period', () => {
     assert.equal(detector.processPosition(position(210000, 55.002, 37.002), [parking]).type, 'visit-ended');
     assert.equal(detector.getActiveVisit(), null);
 });
+
+
+test('derives a conservative speed when the browser does not provide speed', () => {
+    const detector = createDetector({ storage: createStorage(), now: () => clock });
+    const parking = { id: 'p1', coordinates: polygon };
+    const stationary = { speed: null };
+    detector.processPosition(position(1000, 55.00025, 37.00025, stationary), [parking]);
+    detector.processPosition(position(16000, 55.00025, 37.00025, stationary), [parking]);
+    detector.processPosition(position(31000, 55.00025, 37.00025, stationary), [parking]);
+    const result = detector.processPosition(position(46000, 55.00025, 37.00025, stationary), [parking]);
+    assert.equal(result.type, 'visit-detected');
+});
+
+test('rejects a moving vehicle when the browser does not provide speed', () => {
+    const detector = createDetector({ storage: createStorage(), now: () => clock });
+    const parking = { id: 'p1', coordinates: polygon };
+    detector.processPosition(position(1000, 55.00025, 37.00025, { speed: null }), [parking]);
+    detector.processPosition(position(16000, 55.00025, 37.0012, { speed: null }), [parking]);
+    detector.processPosition(position(31000, 55.00025, 37.0022, { speed: null }), [parking]);
+    assert.equal(detector.getActiveVisit(), null);
+});
