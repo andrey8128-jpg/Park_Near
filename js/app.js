@@ -1493,6 +1493,9 @@ if (hasOccupancy) {
         )} назад`;
     }
     const lastCheckText = getLastCheckText(ageMinutes);
+    const capacityReportLabel = data.capacityVerifiedAt && totalSpots > 0
+        ? `Примерно ${totalSpots} мест · подтверждено`
+        : 'Указать примерное количество мест';
     // ===================== ПАРКОВОЧНАЯ СЕССИЯ =====================
     // Проверка сессии выполняется после показа карточки, чтобы сеть не блокировала её открытие.
     let parkingSessionButton = '';
@@ -1600,7 +1603,7 @@ if (hasOccupancy) {
                 onclick="window.openCapacityReportModal()"
                 aria-label="Указать примерное количество парковочных мест">
                 <span class="pn-capacity-report-trigger-icon">${window.pnIcon('car', {size:19})}</span>
-                <span>Указать примерное количество мест</span>
+                <span class="pn-capacity-report-trigger-copy">${capacityReportLabel}</span>
                 <span class="pn-capacity-report-trigger-arrow" aria-hidden="true">›</span>
             </button>
 
@@ -1632,6 +1635,24 @@ if (hasOccupancy) {
     `;
     // ===================== ОТКРЫТИЕ КАРТОЧКИ =====================
     sheet.classList.add('active');
+
+    // Показываем актуальное состояние предложения вместимости, не блокируя открытие карточки.
+    const capacityTrigger = content.querySelector('.pn-capacity-report-trigger');
+    const capacityToken = localStorage.getItem('parkNearSessionToken');
+    if (capacityTrigger && currentUser?.id && !String(currentUser.id).startsWith('guest_') && capacityToken) {
+        fetch(window.PARKNEAR_API_URL + '/api/parkings/' + encodeURIComponent(parkingId) + '/capacity-report', {
+            headers: { 'Authorization': 'Bearer ' + capacityToken },
+            cache: 'no-store'
+        }).then(response => response.json()).then(result => {
+            if (String(currentParkingId) !== String(parkingId) || !result.success) return;
+            const label = capacityTrigger.querySelector('.pn-capacity-report-trigger-copy');
+            if (!label) return;
+            if (result.report) {
+                label.textContent = 'Предложено ' + result.report.totalSpots + ' мест · подтверждения ' +
+                    result.report.confirmationCount + '/' + result.report.requiredConfirmations;
+            }
+        }).catch(error => console.warn('Не удалось обновить статус вместимости:', error));
+    }
 
     // Обновляем занятость в фоне: карточка уже видна и не зависит от ответа API.
     getParkingOccupancy(parkingId).then(latestOccupied => {
@@ -1763,7 +1784,7 @@ window.openCapacityReportModal = async function () {
     const modal = document.createElement('div');
     modal.id = 'pnCapacityReportModal';
     modal.className = 'pn-capacity-modal-backdrop';
-    const currentValue = Math.max(1, Math.min(500, Number(currentParkingData?.totalSpots) || 15));
+    const currentValue = Number(currentParkingData?.totalSpots) > 0 ? Math.min(500, Number(currentParkingData.totalSpots)) : '';
     let reportMarkup = '';
     if (report) {
         reportMarkup = '<div class="pn-capacity-pending">' +
@@ -1783,7 +1804,7 @@ window.openCapacityReportModal = async function () {
             '<input id="pnCapacityValue" type="number" min="1" max="500" step="1" inputmode="numeric" value="' + currentValue + '" required>' +
             '<button type="button" id="pnCapacityPlus" aria-label="Увеличить количество">+</button></div>' +
             '<div class="pn-capacity-presets">' +
-            [5, 10, 15, 20, 30].map(value => '<button type="button" data-capacity-value="' + value + '">' + (value === 30 ? '30+' : value) + '</button>').join('') +
+            [5, 10, 15, 20, 30].map(value => '<button type="button" data-capacity-value="' + value + '">' + value + '</button>').join('') +
             '</div><small>Предложение станет действующим только после двух подтверждений от других пользователей.</small>' +
             '<button type="submit" class="pn-capacity-primary">Отправить на подтверждение</button></form>';
     }

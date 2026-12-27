@@ -6147,7 +6147,7 @@ app.get('/api/parkings', parkingListRateLimiter, async (req, res) => {
         const requestedOffset = Number(req.query.offset);
         const limit = Number.isInteger(requestedLimit) && requestedLimit > 0 ? Math.min(requestedLimit, 500) : 500;
         const hasBounds = ['minLat', 'maxLat', 'minLng', 'maxLng'].some(key => req.query[key] !== undefined);
-        const PUBLIC_PARKING_FIELDS = ['name','description','address','city','addressCity','regionCity','region','street','addressStreet','houseNumber','house','lat','lng','latitude','longitude','coords','coordinates','layoutType','totalSpots','occupiedSpots','isPaid','status','lastUpdatedAt','timestamp','authorId'];
+        const PUBLIC_PARKING_FIELDS = ['name','description','address','city','addressCity','regionCity','region','street','addressStreet','houseNumber','house','lat','lng','latitude','longitude','coords','coordinates','layoutType','totalSpots','occupiedSpots','isPaid','status','lastUpdatedAt','timestamp','capacityVerifiedAt','capacityVerificationCount','authorId'];
         const serializeParkings = rows => rows.map(row => {
             const source = row.data || {};
             const publicData = {};
