@@ -1596,6 +1596,14 @@ if (hasOccupancy) {
                 </div>
             </div>
 
+            <button type="button" class="pn-capacity-report-trigger"
+                onclick="window.openCapacityReportModal()"
+                aria-label="Указать примерное количество парковочных мест">
+                <span class="pn-capacity-report-trigger-icon">${window.pnIcon('car', {size:19})}</span>
+                <span>Указать примерное количество мест</span>
+                <span class="pn-capacity-report-trigger-arrow" aria-hidden="true">›</span>
+            </button>
+
             <!-- Основные действия -->
             <div class="pn-card-bottom-actions">
                 ${parkingSessionButton}
@@ -1725,6 +1733,140 @@ if (hasOccupancy) {
         });
     }
 }
+window.openCapacityReportModal = async function () {
+    if (!currentParkingId) return;
+    if (!currentUser?.id || String(currentUser.id).startsWith('guest_')) {
+        showToast('Чтобы предложить или подтвердить количество мест, войдите в аккаунт');
+        return;
+    }
+    const parkingId = String(currentParkingId);
+    const token = localStorage.getItem('parkNearSessionToken');
+    if (!token) {
+        showToast('Войдите в аккаунт заново');
+        return;
+    }
+    let report = null;
+    try {
+        const response = await fetch(window.PARKNEAR_API_URL + '/api/parkings/' + encodeURIComponent(parkingId) + '/capacity-report', {
+            headers: { 'Authorization': 'Bearer ' + token },
+            cache: 'no-store'
+        });
+        const result = await response.json();
+        if (!response.ok || !result.success) throw new Error(result.error || 'Не удалось загрузить статус');
+        report = result.report;
+    } catch (error) {
+        showToast(error.message || 'Не удалось загрузить статус');
+        return;
+    }
+
+    document.getElementById('pnCapacityReportModal')?.remove();
+    const modal = document.createElement('div');
+    modal.id = 'pnCapacityReportModal';
+    modal.className = 'pn-capacity-modal-backdrop';
+    const currentValue = Math.max(1, Math.min(500, Number(currentParkingData?.totalSpots) || 15));
+    let reportMarkup = '';
+    if (report) {
+        reportMarkup = '<div class="pn-capacity-pending">' +
+            '<span class="pn-capacity-pending-status">' + (report.isMine ? 'Ваше предложение ожидает подтверждения' : 'Пользователь предлагает уточнить вместимость') + '</span>' +
+            '<strong>' + report.totalSpots + ' мест</strong>' +
+            '<span>Подтверждений: ' + report.confirmationCount + ' из ' + report.requiredConfirmations + '</span>' +
+            '<div class="pn-capacity-progress"><span style="width:' + Math.min(100, report.confirmationCount / report.requiredConfirmations * 100) + '%"></span></div>' +
+            (report.isMine
+                ? '<p>Другие пользователи должны подтвердить это значение. Пока оно не подтверждено, текущая вместимость не меняется.</p>'
+                : '<p>Если вы находитесь рядом с парковкой и считаете это количество правильным, подтвердите предложение.</p><button type="button" class="pn-capacity-primary" id="pnCapacityConfirm">Подтвердить количество</button>') +
+            '</div>';
+    } else {
+        reportMarkup = '<form id="pnCapacityReportForm" class="pn-capacity-form">' +
+            '<p>Укажите примерное общее количество мест на этой парковке, включая занятые.</p>' +
+            '<div class="pn-capacity-stepper">' +
+            '<button type="button" id="pnCapacityMinus" aria-label="Уменьшить количество">−</button>' +
+            '<input id="pnCapacityValue" type="number" min="1" max="500" step="1" inputmode="numeric" value="' + currentValue + '" required>' +
+            '<button type="button" id="pnCapacityPlus" aria-label="Увеличить количество">+</button></div>' +
+            '<div class="pn-capacity-presets">' +
+            [5, 10, 15, 20, 30].map(value => '<button type="button" data-capacity-value="' + value + '">' + (value === 30 ? '30+' : value) + '</button>').join('') +
+            '</div><small>Предложение станет действующим только после двух подтверждений от других пользователей.</small>' +
+            '<button type="submit" class="pn-capacity-primary">Отправить на подтверждение</button></form>';
+    }
+    modal.innerHTML = '<section class="pn-capacity-dialog" role="dialog" aria-modal="true" aria-labelledby="pnCapacityTitle">' +
+        '<button type="button" class="pn-capacity-close" aria-label="Закрыть">×</button>' +
+        '<div class="pn-capacity-dialog-icon">' + window.pnIcon('car', {size:23}) + '</div>' +
+        '<h2 id="pnCapacityTitle">Примерное количество мест</h2>' + reportMarkup + '</section>';
+    document.body.appendChild(modal);
+    const close = () => modal.remove();
+    modal.querySelector('.pn-capacity-close').addEventListener('click', close);
+    modal.addEventListener('click', event => { if (event.target === modal) close(); });
+
+    const input = modal.querySelector('#pnCapacityValue');
+    if (input) {
+        modal.querySelector('#pnCapacityMinus').addEventListener('click', () => { input.value = String(Math.max(1, (Number(input.value) || 1) - 1)); });
+        modal.querySelector('#pnCapacityPlus').addEventListener('click', () => { input.value = String(Math.min(500, (Number(input.value) || 1) + 1)); });
+        modal.querySelectorAll('[data-capacity-value]').forEach(button => {
+            button.addEventListener('click', () => { input.value = button.dataset.capacityValue; });
+        });
+        modal.querySelector('#pnCapacityReportForm').addEventListener('submit', async event => {
+            event.preventDefault();
+            const value = Number(input.value);
+            if (!Number.isInteger(value) || value < 1 || value > 500) {
+                showToast('Укажите целое число от 1 до 500');
+                return;
+            }
+            const submit = event.currentTarget.querySelector('[type="submit"]');
+            submit.disabled = true;
+            try {
+                const response = await fetch(window.PARKNEAR_API_URL + '/api/parkings/' + encodeURIComponent(parkingId) + '/capacity-report', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json', 'Authorization': 'Bearer ' + token },
+                    body: JSON.stringify({ totalSpots: value })
+                });
+                const result = await response.json();
+                if (!response.ok || !result.success) throw new Error(result.error || 'Не удалось отправить предложение');
+                showToast('Предложение отправлено. Ожидаются два подтверждения.');
+                close();
+                window.openCapacityReportModal();
+            } catch (error) {
+                showToast(error.message || 'Не удалось отправить предложение');
+                submit.disabled = false;
+            }
+        });
+    }
+
+    const confirmButton = modal.querySelector('#pnCapacityConfirm');
+    if (confirmButton) {
+        confirmButton.addEventListener('click', async () => {
+            confirmButton.disabled = true;
+            try {
+                const response = await fetch(window.PARKNEAR_API_URL + '/api/parkings/' + encodeURIComponent(parkingId) + '/capacity-report/confirm', {
+                    method: 'POST',
+                    headers: { 'Authorization': 'Bearer ' + token }
+                });
+                const result = await response.json();
+                if (!response.ok || !result.success) throw new Error(result.error || 'Не удалось подтвердить предложение');
+                if (result.status === 'confirmed') {
+                    showToast('Количество мест подтверждено и обновлено');
+                    const parkingResponse = await fetch(window.PARKNEAR_API_URL + '/api/parkings/' + encodeURIComponent(parkingId), { cache: 'no-store' });
+                    const parkingResult = await parkingResponse.json();
+                    if (parkingResponse.ok && parkingResult.success && parkingResult.parking) {
+                        currentParkingData = parkingResult.parking;
+                        parkingDataCache[parkingId] = parkingResult.parking;
+                        close();
+                        await window.openCenterSheet(parkingId, parkingResult.parking);
+                        if (typeof refreshParkingMarker === 'function') refreshParkingMarker(parkingId);
+                    } else {
+                        close();
+                    }
+                } else {
+                    showToast('Подтверждение учтено. Нужно ещё одно.');
+                    close();
+                    window.openCapacityReportModal();
+                }
+            } catch (error) {
+                showToast(error.message || 'Не удалось подтвердить предложение');
+                confirmButton.disabled = false;
+            }
+        });
+    }
+};
+
 async function getParkingOccupancy(parkingId) {
     if (!parkingId) {
         throw new Error('Не указан идентификатор парковки.');
