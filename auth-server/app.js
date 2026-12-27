@@ -261,6 +261,7 @@ async function initializeDatabase() {
             PRIMARY KEY (parking_id, user_id)
         )
         `,
+        `
         CREATE TABLE IF NOT EXISTS parking_capacity_reports (
             id TEXT PRIMARY KEY,
             parking_id TEXT NOT NULL REFERENCES parkings(id) ON DELETE CASCADE,
@@ -271,9 +272,11 @@ async function initializeDatabase() {
             updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
         )
         `,
+        `
         CREATE UNIQUE INDEX IF NOT EXISTS idx_capacity_reports_one_pending
         ON parking_capacity_reports (parking_id) WHERE status = 'pending'
         `,
+        `
         CREATE TABLE IF NOT EXISTS parking_capacity_report_confirmations (
             report_id TEXT NOT NULL REFERENCES parking_capacity_reports(id) ON DELETE CASCADE,
             user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
