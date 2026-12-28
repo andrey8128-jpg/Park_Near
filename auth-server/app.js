@@ -6213,9 +6213,15 @@ app.post('/api/parkings/:id/capacity-report/confirm', requireAuth, requireRegist
                     error: 'Предложение отклонено: количество мест меньше числа активных парковочных сессий'
                 });
             }
+            // Изменение вместимости делает прежнее подтверждение свободных мест
+            // недостоверным. Не пересчитываем его из occupancy: это разные источники данных.
             await client.query(
-                "UPDATE parkings SET data = jsonb_set(jsonb_set(jsonb_set(COALESCE(data, '{}'::jsonb), '{totalSpots}', to_jsonb($2::integer), true), '{capacityVerifiedAt}', to_jsonb(NOW()), true), '{capacityVerificationCount}', to_jsonb($3::integer), true) WHERE id = $1",
+                "UPDATE parkings SET data = ((COALESCE(data, '{}'::jsonb) - 'availableSpots' - 'availabilityUpdatedAt') || jsonb_build_object('totalSpots', $2::integer, 'capacityVerifiedAt', NOW(), 'capacityVerificationCount', $3::integer)) WHERE id = $1",
                 [parkingId, report.total_spots, confirmationCount + 1]
+            );
+            await client.query(
+                "UPDATE parking_availability_reports SET status = 'stale', updated_at = NOW() WHERE parking_id = $1 AND status = 'pending'",
+                [parkingId]
             );
             await client.query("UPDATE parking_capacity_reports SET status = 'confirmed', updated_at = NOW() WHERE id = $1", [report.id]);
             status = 'confirmed';
@@ -7379,7 +7385,7 @@ if (total > 0) {
         }
     }
 }
-const updatedParking = {
+const updatedParkingBase = {
     ...parking,
     manualOccupiedSpots: newManualOccupied,
     occupiedSpots: newOccupied,
@@ -7391,6 +7397,12 @@ const updatedParking = {
     historyEntry
 ])
 };
+const updatedParking = await applyParkingAvailabilitySessionDelta(
+    client,
+    req.params.id,
+    updatedParkingBase,
+    -delta
+);
         await client.query(
             'UPDATE parkings SET data = $2::jsonb WHERE id = $1',
             [req.params.id, JSON.stringify(updatedParking)]

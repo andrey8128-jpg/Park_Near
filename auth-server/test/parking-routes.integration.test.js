@@ -2907,6 +2907,116 @@ test('parking sessions adjust a fresh confirmed free-spots report and restore it
     assert.equal(finished.parking.availabilityVerificationCount, 2);
 });
 
+test('manual occupancy changes adjust fresh confirmed availability and stale pending reports', async () => {
+    const user = await createUser();
+    const reporter = await createUser();
+    const parking = await createParking(user.id, {
+        totalSpots: 10,
+        occupiedSpots: 4,
+        manualOccupiedSpots: 4,
+        availableSpots: 5,
+        availabilityUpdatedAt: Date.now(),
+        availabilityVerificationCount: 2
+    });
+
+    const pending = await request(
+        `/api/parkings/${parking.id}/availability-report`,
+        { token: reporter.token, method: 'POST', body: { freeSpots: 6 } }
+    );
+    assert.equal(pending.status, 201);
+
+    const occupied = await request(`/api/parkings/${parking.id}/occupancy`, {
+        token: user.token,
+        method: 'PATCH',
+        headers: { 'Idempotency-Key': `manual-occupied-${crypto.randomUUID()}` },
+        body: { delta: 1 }
+    });
+    const occupiedBody = await occupied.json();
+    assert.equal(occupied.status, 200);
+    assert.equal(occupiedBody.parking.occupiedSpots, 5);
+    assert.equal(occupiedBody.parking.availableSpots, 4);
+
+    const pendingState = await pool.query(
+        'SELECT status FROM parking_availability_reports WHERE parking_id = $1',
+        [parking.id]
+    );
+    assert.equal(pendingState.rows[0].status, 'stale');
+
+    const freed = await request(`/api/parkings/${parking.id}/occupancy`, {
+        token: user.token,
+        method: 'PATCH',
+        headers: { 'Idempotency-Key': `manual-freed-${crypto.randomUUID()}` },
+        body: { delta: -1 }
+    });
+    const freedBody = await freed.json();
+    assert.equal(freed.status, 200);
+    assert.equal(freedBody.parking.occupiedSpots, 4);
+    assert.equal(freedBody.parking.availableSpots, 5);
+});
+
+test('confirmed capacity change invalidates the previous free-spots value and pending report', async () => {
+    const author = await createUser();
+    const capacityConfirmerOne = await createUser();
+    const capacityConfirmerTwo = await createUser();
+    const availabilityReporter = await createUser();
+    const parking = await createParking(author.id, {
+        totalSpots: 10,
+        occupiedSpots: 4,
+        manualOccupiedSpots: 4,
+        availableSpots: 5,
+        availabilityUpdatedAt: Date.now(),
+        availabilityVerificationCount: 2
+    });
+
+    const availabilityProposal = await request(
+        `/api/parkings/${parking.id}/availability-report`,
+        {
+            token: availabilityReporter.token,
+            method: 'POST',
+            body: { freeSpots: 6 }
+        }
+    );
+    assert.equal(availabilityProposal.status, 201);
+
+    const capacityProposal = await request(
+        `/api/parkings/${parking.id}/capacity-report`,
+        {
+            token: author.token,
+            method: 'POST',
+            body: { totalSpots: 12 }
+        }
+    );
+    assert.equal(capacityProposal.status, 201);
+
+    const firstConfirmation = await request(
+        `/api/parkings/${parking.id}/capacity-report/confirm`,
+        { token: capacityConfirmerOne.token, method: 'POST' }
+    );
+    assert.equal(firstConfirmation.status, 200);
+    assert.equal((await firstConfirmation.json()).status, 'pending');
+
+    const secondConfirmation = await request(
+        `/api/parkings/${parking.id}/capacity-report/confirm`,
+        { token: capacityConfirmerTwo.token, method: 'POST' }
+    );
+    assert.equal(secondConfirmation.status, 200);
+    assert.equal((await secondConfirmation.json()).status, 'confirmed');
+
+    const stored = await pool.query(
+        'SELECT data FROM parkings WHERE id = $1',
+        [parking.id]
+    );
+    assert.equal(stored.rows[0].data.totalSpots, 12);
+    assert.equal(stored.rows[0].data.availableSpots, undefined);
+    assert.equal(stored.rows[0].data.availabilityUpdatedAt, undefined);
+
+    const pendingState = await pool.query(
+        'SELECT status FROM parking_availability_reports WHERE parking_id = $1',
+        [parking.id]
+    );
+    assert.equal(pendingState.rows[0].status, 'stale');
+});
+
 test('a parking session makes a pending free-spots report stale', async () => {
     const reporter = await createUser();
     const parker = await createUser();
