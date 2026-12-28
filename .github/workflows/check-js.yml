@@ -74,6 +74,9 @@ jobs:
       - name: Run parking capacity tests
         run: node --test js/parking-capacity.test.js
 
+      - name: Run Yandex Maps XSS regression tests
+        run: node --test js/map-xss.test.js
+
       - name: Run parking layout tests
         run: node --test js/parking-layout.test.js
 
