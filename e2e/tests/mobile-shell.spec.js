@@ -135,17 +135,29 @@ test.describe('viewport loader', () => {
             const cursor = url.searchParams.get('cursor') || '';
             const isFirstPage = cursor === '';
             const parkings = isFirstPage
-                ? [{ id: 'snapshot-1', lat: 55.1, lng: 37.1, totalSpots: 5, occupiedSpots: 1 }]
-                : [{ id: 'snapshot-2', lat: 55.2, lng: 37.2, totalSpots: 8, occupiedSpots: 2 }];
+                ? Array.from({ length: 500 }, (_, index) => ({
+                    id: `snapshot-${String(index + 1).padStart(3, '0')}`,
+                    lat: 55.1 + index / 10000,
+                    lng: 37.1,
+                    totalSpots: 5,
+                    occupiedSpots: 1
+                }))
+                : [{
+                    id: 'snapshot-501',
+                    lat: 55.2,
+                    lng: 37.2,
+                    totalSpots: 8,
+                    occupiedSpots: 2
+                }];
             await route.fulfill({
                 status: 200,
                 contentType: 'application/json',
                 body: JSON.stringify({
                     success: true,
                     parkings,
-                    count: 1,
-                    limit: 1,
-                    nextCursor: isFirstPage ? 'snapshot-1' : 'snapshot-2',
+                    count: parkings.length,
+                    limit: 500,
+                    nextCursor: isFirstPage ? 'snapshot-500' : 'snapshot-501',
                     hasMore: isFirstPage
                 })
             });
@@ -165,7 +177,7 @@ test.describe('viewport loader', () => {
         await expect.poll(() => requests.length).toBe(2);
 
         expect(requests[0].searchParams.get('cursor')).toBe('');
-        expect(requests[1].searchParams.get('cursor')).toBe('snapshot-1');
+        expect(requests[1].searchParams.get('cursor')).toBe('snapshot-500');
         for (const request of requests) {
             expect(request.searchParams.has('minLat')).toBe(false);
             expect(request.searchParams.has('maxLat')).toBe(false);
@@ -175,7 +187,9 @@ test.describe('viewport loader', () => {
         const cachedIds = await page.evaluate(() =>
             Object.keys(JSON.parse(localStorage.getItem('parkingCache') || '{}').data || {}).sort()
         );
-        expect(cachedIds).toEqual(['snapshot-1', 'snapshot-2']);
+        expect(cachedIds).toHaveLength(501);
+        expect(cachedIds[0]).toBe('snapshot-001');
+        expect(cachedIds[cachedIds.length - 1]).toBe('snapshot-501');
     });
 
     test('falls back to cached data during network loss and recovers online', async ({ page }) => {
@@ -320,6 +334,72 @@ test.describe('parking change feed validation', () => {
 
 test.describe('full parking resync validation', () => {
     test.use({ serviceWorkers: 'block' });
+
+    test('does not advance the change cursor when a full snapshot returns a mismatched nextCursor', async ({ page }) => {
+        let snapshotRequests = 0;
+        await page.route('**/api/parking-changes**', route => route.fulfill({
+            status: 200,
+            contentType: 'application/json',
+            body: JSON.stringify({
+                success: true,
+                resyncRequired: true,
+                minAvailableCursor: '20',
+                snapshotCursor: '25'
+            })
+        }));
+        await page.route('**/api/parkings**', async route => {
+            snapshotRequests++;
+            await route.fulfill({
+                status: 200,
+                contentType: 'application/json',
+                body: JSON.stringify({
+                    success: true,
+                    parkings: [{
+                        id: 'parking-page-1',
+                        name: 'Valid parking',
+                        lat: 55.1,
+                        lng: 37.1,
+                        totalSpots: 10,
+                        occupiedSpots: 2
+                    }],
+                    nextCursor: 'parking-skipped',
+                    hasMore: false
+                })
+            });
+        });
+
+        await prepareMapDataHarness(page);
+        await page.waitForFunction(() => Boolean(window.ParkNearOffline));
+        await page.evaluate(async () => {
+            parkingDataCache = {
+                'parking-existing': {
+                    id: 'parking-existing',
+                    name: 'Existing cached parking',
+                    lat: 55.1,
+                    lng: 37.1,
+                    totalSpots: 10,
+                    occupiedSpots: 2
+                }
+            };
+            await window.ParkNearOffline.saveParkings(parkingDataCache);
+            await window.ParkNearOffline.saveUserData('parkingChangesCursor', '10');
+            window.startParkingDataAutoRefresh();
+            window.dispatchEvent(new Event('online'));
+        });
+
+        await expect.poll(() => snapshotRequests).toBe(1);
+        await expect.poll(async () => page.evaluate(async () =>
+            window.ParkNearOffline.getUserData('parkingChangesCursor')
+        )).toBe('10');
+
+        const state = await page.evaluate(async () => ({
+            cursor: await window.ParkNearOffline.getUserData('parkingChangesCursor'),
+            parkings: await window.ParkNearOffline.getParkings()
+        }));
+        expect(state.cursor).toBe('10');
+        expect(state.parkings['parking-existing'].name).toBe('Existing cached parking');
+        expect(state.parkings['parking-page-1']).toBeUndefined();
+    });
 
     test('does not advance the change cursor when a full snapshot contains an invalid parking record', async ({ page }) => {
         let snapshotRequests = 0;

@@ -1542,7 +1542,31 @@ if (parkingsLoadPromise) {
                 typeof result.nextCursor !== 'string') {
                 throw new Error('Сервер вернул некорректный список парковок или курсор');
             }
-            if (result.hasMore && (!result.parkings.length || result.nextCursor === cursor)) {
+            if (requireCachePersistence) {
+                const pageIds = result.parkings.map(node => {
+                    if (!node || node.id === undefined || node.id === null) {
+                        throw new Error('Полный снимок содержит запись без идентификатора');
+                    }
+                    return String(node.id);
+                });
+                let previousId = cursor;
+                for (const id of pageIds) {
+                    if (!id || (previousId && id <= previousId)) {
+                        throw new Error('Полный снимок содержит нарушенную последовательность ID');
+                    }
+                    previousId = id;
+                }
+                const expectedNextCursor = pageIds.length
+                    ? pageIds[pageIds.length - 1]
+                    : cursor;
+                if (
+                    result.nextCursor !== expectedNextCursor ||
+                    (result.hasMore && result.parkings.length !== pageSize) ||
+                    (!result.hasMore && result.parkings.length > pageSize)
+                ) {
+                    throw new Error('Сервер вернул некорректный курсор пагинации полного снимка');
+                }
+            } else if (result.hasMore && (!result.parkings.length || result.nextCursor === cursor)) {
                 throw new Error('Сервер вернул некорректный курсор пагинации парковок');
             }
             cursor = result.nextCursor;
