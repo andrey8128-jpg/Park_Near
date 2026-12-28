@@ -260,3 +260,59 @@ test('app shell can be reopened offline after the service worker caches it', asy
     await expect(page.locator('#splashScreen')).toHaveCount(0);
     await expect(page.locator('#parkNearInitError')).toHaveCount(0);
 });
+
+
+test.describe('parking change feed validation', () => {
+    test.use({ serviceWorkers: 'block' });
+
+    test('rejects a malformed change page without advancing the cursor or changing cached parking data', async ({ page }) => {
+        let changeRequests = 0;
+        await page.route('**/api/parking-changes**', async route => {
+            changeRequests++;
+            await route.fulfill({
+                status: 200,
+                contentType: 'application/json',
+                body: JSON.stringify({
+                    success: true,
+                    changes: [{
+                        cursor: '11',
+                        parkingId: 'parking-1',
+                        operation: 'unknown',
+                        parking: null
+                    }],
+                    nextCursor: '11',
+                    hasMore: false
+                })
+            });
+        });
+
+        await prepareMapDataHarness(page);
+        await page.waitForFunction(() => Boolean(window.ParkNearOffline));
+
+        await page.evaluate(async () => {
+            const cachedParking = {
+                id: 'parking-1',
+                name: 'Existing cached parking',
+                lat: 55.1,
+                lng: 37.1,
+                totalSpots: 10,
+                occupiedSpots: 2
+            };
+            parkingDataCache = { 'parking-1': cachedParking };
+            await window.ParkNearOffline.saveParkings(parkingDataCache);
+            await window.ParkNearOffline.saveUserData('parkingChangesCursor', '10');
+            window.startParkingDataAutoRefresh();
+            window.dispatchEvent(new Event('online'));
+        });
+
+        await expect.poll(() => changeRequests).toBe(1);
+
+        const state = await page.evaluate(async () => ({
+            cursor: await window.ParkNearOffline.getUserData('parkingChangesCursor'),
+            parkings: await window.ParkNearOffline.getParkings()
+        }));
+        expect(state.cursor).toBe('10');
+        expect(state.parkings['parking-1'].name).toBe('Existing cached parking');
+        expect(state.parkings['parking-1'].occupiedSpots).toBe(2);
+    });
+});
