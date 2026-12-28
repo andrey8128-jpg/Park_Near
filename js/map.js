@@ -1696,7 +1696,7 @@ async function syncParkingChanges() {
             !Array.isArray(result.changes) ||
             typeof result.hasMore !== 'boolean' ||
             typeof result.nextCursor !== 'string' ||
-            !/^\\d{1,19}$/.test(result.nextCursor) ||
+            !/^\d{1,19}$/.test(result.nextCursor) ||
             BigInt(result.nextCursor) > 9223372036854775807n
         ) {
             throw new Error('Сервер вернул некорректный ответ синхронизации парковок');
@@ -1710,7 +1710,7 @@ async function syncParkingChanges() {
                 !change ||
                 typeof change !== 'object' ||
                 typeof change.cursor !== 'string' ||
-                !/^\\d{1,19}$/.test(change.cursor) ||
+                !/^\d{1,19}$/.test(change.cursor) ||
                 BigInt(change.cursor) > 9223372036854775807n ||
                 BigInt(change.cursor) <= BigInt(previousChangeCursor) ||
                 BigInt(change.cursor) > BigInt(result.nextCursor) ||
