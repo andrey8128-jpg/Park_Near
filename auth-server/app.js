@@ -3175,12 +3175,25 @@ app.post(
                     proposerData.username ||
                     'Пользователь';
 
-                await client.query(
-                    `UPDATE parkings
-                     SET data = data || $2::jsonb
-                     WHERE id = $1`,
-                    [moderation.parking_id, JSON.stringify(updates)]
-                );
+                if (updates.totalSpots !== undefined) {
+                    await client.query(
+                        `UPDATE parkings
+                         SET data = (
+                             COALESCE(data, '{}'::jsonb)
+                             - 'availableSpots'
+                             - 'availabilityUpdatedAt'
+                         ) || $2::jsonb
+                         WHERE id = $1`,
+                        [moderation.parking_id, JSON.stringify(updates)]
+                    );
+                } else {
+                    await client.query(
+                        `UPDATE parkings
+                         SET data = data || $2::jsonb
+                         WHERE id = $1`,
+                        [moderation.parking_id, JSON.stringify(updates)]
+                    );
+                }
                 await client.query(
                     `UPDATE users
                      SET data = jsonb_set(
