@@ -6210,12 +6210,6 @@ app.post('/api/parkings/:id/availability-report', requireAuth, requireRegistered
             await client.query('ROLLBACK');
             return res.status(404).json({ success: false, error: 'Парковка не найдена' });
         }
-        const current = parkingResult.rows[0].data || {};
-        if (Number.isInteger(Number(current.totalSpots)) && Number(current.totalSpots) >= 0 &&
-            freeSpots > Number(current.totalSpots)) {
-            await client.query('ROLLBACK');
-            return res.status(409).json({ success: false, error: 'Свободных мест не может быть больше общей вместимости парковки' });
-        }
         const pending = await client.query(
             "SELECT id FROM parking_availability_reports WHERE parking_id = $1 AND status = 'pending'",
             [parkingId]
@@ -6290,18 +6284,6 @@ app.post('/api/parkings/:id/availability-report/confirm', requireAuth, requireRe
         const confirmationCount = Number(countResult.rows[0].count) || 0;
         let status = 'pending';
         if (confirmationCount >= 2) {
-            const parking = parkingResult.rows[0].data || {};
-            if (Number.isInteger(Number(parking.totalSpots)) &&
-                Number(parking.totalSpots) >= 0 &&
-                report.free_spots > Number(parking.totalSpots)) {
-                await client.query("UPDATE parking_availability_reports SET status = 'rejected', updated_at = NOW() WHERE id = $1", [report.id]);
-                await client.query('COMMIT');
-                return res.status(409).json({
-                    success: false,
-                    status: 'rejected',
-                    error: 'Предложение отклонено: свободных мест больше общей вместимости парковки'
-                });
-            }
             await client.query(
                 "UPDATE parkings SET data = jsonb_set(jsonb_set(jsonb_set(COALESCE(data, '{}'::jsonb), '{availableSpots}', to_jsonb($2::integer), true), '{availabilityUpdatedAt}', to_jsonb((EXTRACT(EPOCH FROM NOW()) * 1000)::bigint), true), '{availabilityVerificationCount}', to_jsonb($3::integer), true) WHERE id = $1",
                 [parkingId, report.free_spots, confirmationCount + 1]
