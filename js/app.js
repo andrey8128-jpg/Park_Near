@@ -1577,18 +1577,18 @@ if (hasOccupancy) {
                         getLastCheckText(availabilityAgeMinutes) +
                         (isAvailabilityFresh ? '' : ' · данные устарели')}</span>
             </div>
+            <div class="pn-card-pending-report" hidden aria-live="polite">
+                <div class="pn-card-pending-report-heading">
+                    <strong>Новое предложение</strong>
+                    <span>Проверяется</span>
+                </div>
+                <div class="pn-card-pending-report-value">
+                    <strong class="pn-card-pending-report-spots"></strong>
+                    <span>свободных мест</span>
+                </div>
+                <div class="pn-card-pending-report-confirmations"></div>
+            </div>
         </section>
-        <div class="pn-card-pending-report" hidden aria-live="polite">
-            <div class="pn-card-pending-report-heading">
-                <strong>Новое предложение</strong>
-                <span>Проверяется</span>
-            </div>
-            <div class="pn-card-pending-report-value">
-                <strong class="pn-card-pending-report-spots"></strong>
-                <span>свободных мест</span>
-            </div>
-            <div class="pn-card-pending-report-confirmations"></div>
-        </div>
     `;
     scheduleAvailabilityExpiry();
     // ===================== HTML КАРТОЧКИ =====================
@@ -1662,7 +1662,7 @@ if (hasOccupancy) {
                 onclick="window.openCapacityReportModal()"
                 aria-label="Указать количество свободных парковочных мест">
                 <span class="pn-capacity-report-trigger-icon">${window.pnIcon('car', {size:19})}</span>
-                <span class="pn-capacity-report-trigger-copy">${capacityReportLabel}</span>
+                <span class="pn-capacity-report-trigger-copy">Сообщить / подтвердить места</span>
                 <span class="pn-capacity-report-trigger-arrow" aria-hidden="true">›</span>
             </button>
 
@@ -1696,22 +1696,6 @@ if (hasOccupancy) {
     sheet.classList.add('active');
 
     // Показываем актуальное состояние предложения вместимости, не блокируя открытие карточки.
-    const capacityTrigger = content.querySelector('.pn-capacity-report-trigger');
-    const capacityToken = localStorage.getItem('parkNearSessionToken');
-    if (capacityTrigger && currentUser?.id && !String(currentUser.id).startsWith('guest_') && capacityToken) {
-        fetch(window.PARKNEAR_API_URL + '/api/parkings/' + encodeURIComponent(parkingId) + '/availability-report', {
-            headers: { 'Authorization': 'Bearer ' + capacityToken },
-            cache: 'no-store'
-        }).then(response => response.json()).then(result => {
-            if (String(currentParkingId) !== String(parkingId) || !result.success) return;
-            const label = capacityTrigger.querySelector('.pn-capacity-report-trigger-copy');
-            if (label && result.report) {
-                label.textContent = 'Предложено свободных мест: ' + result.report.freeSpots +
-                    ' · подтверждения ' + result.report.confirmationCount + '/' + result.report.requiredConfirmations;
-            }
-        }).catch(error => console.warn('Не удалось обновить статус свободных мест:', error));
-    }
-
     // Показываем ожидающее предложение всем посетителям, в том числе без аккаунта.
     fetch(window.PARKNEAR_API_URL + '/api/parkings/' + encodeURIComponent(parkingId) + '/availability-report/status', { cache: 'no-store' })
         .then(response => response.json())

@@ -1780,3 +1780,38 @@ body.pn-history-modal-open {
 .pn-capacity-progress { height:7px; overflow:hidden; border-radius:99px; background:var(--bg-primary); }
 .pn-capacity-progress span { display:block; height:100%; border-radius:inherit; background:var(--brand); }
 @media (min-width:600px) { .pn-capacity-modal-backdrop { align-items:center; } }
+
+
+/* Компактная единая панель доступности: подтверждённые данные и pending-предложение */
+.pn-card-availability {
+    padding: 11px 12px;
+    margin-bottom: 10px;
+}
+.pn-card-pending-report {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+    margin: 9px 0 0;
+    padding: 9px 0 0;
+    border: 0;
+    border-top: 1px solid var(--card-border);
+    border-radius: 0;
+    background: transparent;
+}
+.pn-card-pending-report-heading strong { font-size: 12px; }
+.pn-card-pending-report-heading span {
+    padding: 3px 8px;
+    border-radius: 999px;
+    background: var(--status-limited-bg);
+    font-size: 10px;
+}
+.pn-card-pending-report-value strong { font-size: 20px; }
+.pn-card-pending-report-value span,
+.pn-card-pending-report-confirmations {
+    font-size: 11px;
+    line-height: 1.35;
+}
+@media (max-width: 420px) {
+    .pn-card-availability { padding: 10px; margin-bottom: 9px; }
+    .pn-card-pending-report { margin-top: 8px; padding-top: 8px; }
+}
