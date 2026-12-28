@@ -1525,6 +1525,39 @@ if (hasOccupancy) {
     const availabilityAgeMinutes = availabilityUpdatedAt > 0 && availabilityAgeMs >= 0
         ? Math.floor(availabilityAgeMs / 60000)
         : null;
+    let availabilityExpiryTimer = null;
+    function scheduleAvailabilityExpiry() {
+        if (availabilityExpiryTimer !== null) {
+            window.clearTimeout(availabilityExpiryTimer);
+            availabilityExpiryTimer = null;
+        }
+        if (String(currentParkingId) !== String(parkingId)) return;
+
+        const latest = currentParkingData || data;
+        const updatedAt = Number(latest.availabilityUpdatedAt) || 0;
+        if (updatedAt <= 0) return;
+
+        const remainingMs = 30 * 60 * 1000 - (Date.now() - updatedAt);
+        if (remainingMs <= 0) {
+            const section = content.querySelector('.pn-card-availability');
+            if (!section) return;
+            const age = Math.max(0, Math.floor((Date.now() - updatedAt) / 60000));
+            section.className = 'pn-card-availability unknown';
+            section.querySelector('.pn-card-availability-state strong').textContent = 'Данные устарели';
+            section.querySelector('.pn-card-availability-icon').innerHTML =
+                window.pnIcon('info', {size:20});
+            section.querySelector('.pn-card-availability-count strong').textContent = '—';
+            section.querySelector('.pn-card-availability-legend').innerHTML =
+                '<span>Последнее обновление: ' + getLastCheckText(age) + ' · данные устарели</span>';
+            return;
+        }
+
+        availabilityExpiryTimer = window.setTimeout(() => {
+            availabilityExpiryTimer = null;
+            scheduleAvailabilityExpiry();
+        }, remainingMs);
+    }
+
     const availabilityHtml = `
         <section class="pn-card-availability ${availabilityStatus}" aria-label="Актуальное количество свободных парковочных мест">
             <div class="pn-card-availability-top">
@@ -1546,6 +1579,7 @@ if (hasOccupancy) {
             </div>
         </section>
     `;
+    scheduleAvailabilityExpiry();
     // ===================== HTML КАРТОЧКИ =====================
     content.innerHTML = `
         <div class="parking-card-compact pn-card">
@@ -1701,6 +1735,7 @@ if (hasOccupancy) {
                     : (isFresh ? 'Обновлено: ' : 'Последнее обновление: ') +
                         getLastCheckText(age) +
                         (isFresh ? '' : ' · данные устарели')) + '</span>';
+            scheduleAvailabilityExpiry();
         })
         .catch(error => console.warn('Не удалось обновить свободные места:', error));
 
