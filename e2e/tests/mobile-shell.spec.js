@@ -135,17 +135,29 @@ test.describe('viewport loader', () => {
             const cursor = url.searchParams.get('cursor') || '';
             const isFirstPage = cursor === '';
             const parkings = isFirstPage
-                ? [{ id: 'snapshot-1', lat: 55.1, lng: 37.1, totalSpots: 5, occupiedSpots: 1 }]
-                : [{ id: 'snapshot-2', lat: 55.2, lng: 37.2, totalSpots: 8, occupiedSpots: 2 }];
+                ? Array.from({ length: 500 }, (_, index) => ({
+                    id: `snapshot-${String(index + 1).padStart(3, '0')}`,
+                    lat: 55.1 + index / 10000,
+                    lng: 37.1,
+                    totalSpots: 5,
+                    occupiedSpots: 1
+                }))
+                : [{
+                    id: 'snapshot-501',
+                    lat: 55.2,
+                    lng: 37.2,
+                    totalSpots: 8,
+                    occupiedSpots: 2
+                }];
             await route.fulfill({
                 status: 200,
                 contentType: 'application/json',
                 body: JSON.stringify({
                     success: true,
                     parkings,
-                    count: 1,
-                    limit: 1,
-                    nextCursor: isFirstPage ? 'snapshot-1' : 'snapshot-2',
+                    count: parkings.length,
+                    limit: 500,
+                    nextCursor: isFirstPage ? 'snapshot-500' : 'snapshot-501',
                     hasMore: isFirstPage
                 })
             });
@@ -165,7 +177,7 @@ test.describe('viewport loader', () => {
         await expect.poll(() => requests.length).toBe(2);
 
         expect(requests[0].searchParams.get('cursor')).toBe('');
-        expect(requests[1].searchParams.get('cursor')).toBe('snapshot-1');
+        expect(requests[1].searchParams.get('cursor')).toBe('snapshot-500');
         for (const request of requests) {
             expect(request.searchParams.has('minLat')).toBe(false);
             expect(request.searchParams.has('maxLat')).toBe(false);
@@ -175,7 +187,9 @@ test.describe('viewport loader', () => {
         const cachedIds = await page.evaluate(() =>
             Object.keys(JSON.parse(localStorage.getItem('parkingCache') || '{}').data || {}).sort()
         );
-        expect(cachedIds).toEqual(['snapshot-1', 'snapshot-2']);
+        expect(cachedIds).toHaveLength(501);
+        expect(cachedIds[0]).toBe('snapshot-001');
+        expect(cachedIds[cachedIds.length - 1]).toBe('snapshot-501');
     });
 
     test('falls back to cached data during network loss and recovers online', async ({ page }) => {
