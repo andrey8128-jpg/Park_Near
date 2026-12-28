@@ -2743,3 +2743,107 @@ test('moderation notification details are visible only to the owning user', asyn
     });
     assert.equal(otherResponse.status, 404);
 });
+
+
+test('parking sessions adjust a fresh confirmed free-spots report and restore it on departure', async () => {
+    const user = await createUser();
+    const parking = await createParking(user.id, {
+        totalSpots: 10,
+        occupiedSpots: 4,
+        manualOccupiedSpots: 4,
+        availableSpots: 5,
+        availabilityUpdatedAt: Date.now(),
+        availabilityVerificationCount: 2
+    });
+
+    const startResponse = await request('/api/parking-sessions', {
+        token: user.token,
+        method: 'POST',
+        body: {
+            parkingId: parking.id,
+            latitude: 52.52,
+            longitude: 13.405,
+            accuracy: 10
+        }
+    });
+    const started = await startResponse.json();
+    assert.equal(startResponse.status, 200);
+    assert.equal(started.parking.occupiedSpots, 5);
+    assert.equal(started.parking.availableSpots, 4);
+
+    const finishResponse = await request(
+        `/api/parking-sessions/active/${parking.id}`,
+        { token: user.token, method: 'DELETE' }
+    );
+    const finished = await finishResponse.json();
+    assert.equal(finishResponse.status, 200);
+    assert.equal(finished.parking.occupiedSpots, 4);
+    assert.equal(finished.parking.availableSpots, 5);
+    assert.equal(finished.parking.availabilityVerificationCount, 2);
+});
+
+test('a parking session makes a pending free-spots report stale', async () => {
+    const reporter = await createUser();
+    const parker = await createUser();
+    const confirmer = await createUser();
+    const parking = await createParking(reporter.id, {
+        totalSpots: 10,
+        occupiedSpots: 4,
+        manualOccupiedSpots: 4
+    });
+
+    const reportResponse = await request(
+        `/api/parkings/${parking.id}/availability-report`,
+        {
+            token: reporter.token,
+            method: 'POST',
+            body: { freeSpots: 5 }
+        }
+    );
+    assert.equal(reportResponse.status, 201);
+
+    const startResponse = await request('/api/parking-sessions', {
+        token: parker.token,
+        method: 'POST',
+        body: {
+            parkingId: parking.id,
+            latitude: 52.52,
+            longitude: 13.405,
+            accuracy: 10
+        }
+    });
+    assert.equal(startResponse.status, 200);
+
+    const reportState = await pool.query(
+        'SELECT status FROM parking_availability_reports WHERE parking_id = $1',
+        [parking.id]
+    );
+    assert.equal(reportState.rows[0].status, 'stale');
+
+    const confirmResponse = await request(
+        `/api/parkings/${parking.id}/availability-report/confirm`,
+        { token: confirmer.token, method: 'POST' }
+    );
+    assert.equal(confirmResponse.status, 404);
+
+    const finishResponse = await request(
+        `/api/parking-sessions/active/${parking.id}`,
+        { token: parker.token, method: 'DELETE' }
+    );
+    assert.equal(finishResponse.status, 200);
+});
+
+test('free-spots reports cannot exceed the parking capacity', async () => {
+    const user = await createUser();
+    const parking = await createParking(user.id, { totalSpots: 10 });
+
+    const response = await request(
+        `/api/parkings/${parking.id}/availability-report`,
+        {
+            token: user.token,
+            method: 'POST',
+            body: { freeSpots: 11 }
+        }
+    );
+    assert.equal(response.status, 400);
+});

@@ -291,10 +291,19 @@ async function initializeDatabase() {
             reported_by TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
             free_spots INTEGER NOT NULL CHECK (free_spots BETWEEN 0 AND 500),
             status TEXT NOT NULL DEFAULT 'pending'
-                CHECK (status IN ('pending', 'confirmed', 'rejected')),
+                CHECK (status IN ('pending', 'confirmed', 'rejected', 'stale')),
             created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
             updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
         )
+        `,
+        `
+        ALTER TABLE parking_availability_reports
+        DROP CONSTRAINT IF EXISTS parking_availability_reports_status_check
+        `,
+        `
+        ALTER TABLE parking_availability_reports
+        ADD CONSTRAINT parking_availability_reports_status_check
+        CHECK (status IN ('pending', 'confirmed', 'rejected', 'stale'))
         `,
         `
         CREATE UNIQUE INDEX IF NOT EXISTS idx_availability_reports_one_pending
@@ -4879,6 +4888,39 @@ async function getParkingOccupancyBreakdown(client, parkingId, parking) {
         totalOccupied: manualOccupied + activeSessions
     };
 }
+
+// Сдвигаем подтверждённое значение на одну единицу при въезде/выезде.
+// Исходный срок актуальности (30 минут) не продлеваем: это не новое подтверждение.
+async function applyParkingAvailabilitySessionDelta(client, parkingId, parking, delta) {
+    const updatedParking = { ...parking };
+    const totalSpots = Number(parking.totalSpots);
+    const availableSpots = Number(parking.availableSpots);
+    const updatedAt = Number(parking.availabilityUpdatedAt);
+    const now = Date.now();
+    const isFresh =
+        Number.isInteger(totalSpots) && totalSpots > 0 &&
+        Number.isInteger(availableSpots) &&
+        availableSpots >= 0 && availableSpots <= totalSpots &&
+        Number.isFinite(updatedAt) && updatedAt > 0 &&
+        updatedAt <= now && now - updatedAt <= 30 * 60 * 1000;
+
+    if (isFresh) {
+        updatedParking.availableSpots = Math.max(
+            0,
+            Math.min(totalSpots, availableSpots + delta)
+        );
+    }
+
+    // Абсолютное предложение больше не соответствует парковке после въезда/выезда.
+    await client.query(
+        `UPDATE parking_availability_reports
+         SET status = 'stale', updated_at = NOW()
+         WHERE parking_id = $1 AND status = 'pending'`,
+        [String(parkingId)]
+    );
+
+    return updatedParking;
+}
 // ============================================
 // НАЧАЛО ПАРКОВОЧНОЙ СЕССИИ
 // ============================================
@@ -5133,18 +5175,23 @@ const historyEntry = {
     newOccupied,
     car: carSnapshot
 };
-const updatedParking = {
-    ...parking,
-    manualOccupiedSpots: occupancyAfter.manualOccupied,
-    occupiedSpots: newOccupied,
-    status,
-    lastUpdatedAt: startedAt,
-    lastUpdatedBy: username,
-    history: pruneParkingHistory([
-    ...previousHistory,
-    historyEntry
-])
-};
+const updatedParking = await applyParkingAvailabilitySessionDelta(
+    client,
+    parkingId,
+    {
+        ...parking,
+        manualOccupiedSpots: occupancyAfter.manualOccupied,
+        occupiedSpots: newOccupied,
+        status,
+        lastUpdatedAt: startedAt,
+        lastUpdatedBy: username,
+        history: pruneParkingHistory([
+            ...previousHistory,
+            historyEntry
+        ])
+    },
+    -1
+);
 await client.query(
     `UPDATE parkings
      SET data = $2::jsonb
@@ -5405,19 +5452,24 @@ const historyEntry = {
     newOccupied,
     car: session.car || {}
 };
-const updatedParking = {
-    ...parking,
-    manualOccupiedSpots: occupancyBefore.manualOccupied,
-    occupiedSpots: newOccupied,
-    status,
-    lastUpdatedAt: endedAt,
-    lastUpdatedBy: username,
-    history: pruneParkingHistory([
-    ...previousHistory,
-    historyEntry
-])
-};
-            // Обновляем количество занятых мест и историю.
+const updatedParking = await applyParkingAvailabilitySessionDelta(
+    client,
+    parkingId,
+    {
+        ...parking,
+        manualOccupiedSpots: occupancyBefore.manualOccupied,
+        occupiedSpots: newOccupied,
+        status,
+        lastUpdatedAt: endedAt,
+        lastUpdatedBy: username,
+        history: pruneParkingHistory([
+            ...previousHistory,
+            historyEntry
+        ])
+    },
+    1
+);
+            // Обновляем количество занятых и свободных мест, а также историю.
             await client.query(
                 `UPDATE parkings
                  SET data = $2::jsonb
@@ -6234,6 +6286,13 @@ app.post('/api/parkings/:id/availability-report', requireAuth, requireRegistered
             await client.query('ROLLBACK');
             return res.status(404).json({ success: false, error: 'Парковка не найдена' });
         }
+        if (freeSpots > Number(parkingResult.rows[0].data?.totalSpots)) {
+            await client.query('ROLLBACK');
+            return res.status(400).json({
+                success: false,
+                error: 'Количество свободных мест не может превышать общую вместимость парковки'
+            });
+        }
         const pending = await client.query(
             "SELECT id FROM parking_availability_reports WHERE parking_id = $1 AND status = 'pending'",
             [parkingId]
@@ -6288,6 +6347,19 @@ app.post('/api/parkings/:id/availability-report/confirm', requireAuth, requireRe
             return res.status(404).json({ success: false, error: 'Нет предложения, ожидающего подтверждения' });
         }
         const report = reportResult.rows[0];
+        const totalSpots = Number(parkingResult.rows[0].data?.totalSpots);
+        if (!Number.isInteger(totalSpots) || report.free_spots > totalSpots) {
+            await client.query(
+                "UPDATE parking_availability_reports SET status = 'stale', updated_at = NOW() WHERE id = $1",
+                [report.id]
+            );
+            await client.query('COMMIT');
+            return res.status(409).json({
+                success: false,
+                status: 'stale',
+                error: 'Предложение устарело: вместимость парковки изменилась'
+            });
+        }
         const userId = String(req.authUser.id);
         if (String(report.reported_by) === userId) {
             await client.query('ROLLBACK');
