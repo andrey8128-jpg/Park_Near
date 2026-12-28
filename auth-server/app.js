@@ -5545,6 +5545,31 @@ await recordUserActivity(client, userId);
 // ============================================
 // ПОЛУЧЕНИЕ ОДНОЙ ПАРКОВКИ
 // ============================================
+// Единый allowlist для всех публичных ответов с данными парковки.
+// Новые поля JSONB не становятся публичными автоматически.
+const PUBLIC_PARKING_FIELDS = [
+    'name', 'description', 'address', 'city', 'addressCity', 'regionCity',
+    'region', 'street', 'addressStreet', 'houseNumber', 'house',
+    'lat', 'lng', 'latitude', 'longitude', 'coords', 'coordinates',
+    'layoutType', 'totalSpots', 'occupiedSpots', 'isPaid', 'status',
+    'lastUpdatedAt', 'timestamp', 'capacityVerifiedAt',
+    'capacityVerificationCount', 'availableSpots', 'availabilityUpdatedAt',
+    'availabilityVerificationCount', 'authorId'
+];
+
+function serializePublicParking(row) {
+    const source = row?.data && typeof row.data === 'object' ? row.data : {};
+    const publicData = {};
+
+    for (const field of PUBLIC_PARKING_FIELDS) {
+        if (Object.prototype.hasOwnProperty.call(source, field)) {
+            publicData[field] = source[field];
+        }
+    }
+
+    return { ...publicData, id: row.id };
+}
+
 app.get('/api/parkings/:id', parkingDetailsRateLimiter, async (req, res) => {
     try {
         const result = await pool.query(
@@ -5558,18 +5583,10 @@ app.get('/api/parkings/:id', parkingDetailsRateLimiter, async (req, res) => {
                 error: 'Парковка не найдена'
             });
         }
-        const publicData = { ...(result.rows[0].data || {}) };
-        delete publicData.history;
-        delete publicData.authorName;
-        delete publicData.authorUsername;
-
         return res.json({
             success: true,
-            parking: {
-            ...publicData,
-            id: result.rows[0].id
-    }
-});
+            parking: serializePublicParking(result.rows[0])
+        });
     } catch (error) {
         console.error('Ошибка получения парковки:', error);
 
@@ -6414,15 +6431,7 @@ app.get('/api/parkings', parkingListRateLimiter, async (req, res) => {
         const requestedOffset = Number(req.query.offset);
         const limit = Number.isInteger(requestedLimit) && requestedLimit > 0 ? Math.min(requestedLimit, 500) : 500;
         const hasBounds = ['minLat', 'maxLat', 'minLng', 'maxLng'].some(key => req.query[key] !== undefined);
-        const PUBLIC_PARKING_FIELDS = ['name','description','address','city','addressCity','regionCity','region','street','addressStreet','houseNumber','house','lat','lng','latitude','longitude','coords','coordinates','layoutType','totalSpots','occupiedSpots','isPaid','status','lastUpdatedAt','timestamp','capacityVerifiedAt','capacityVerificationCount','availableSpots','availabilityUpdatedAt','availabilityVerificationCount','authorId'];
-        const serializeParkings = rows => rows.map(row => {
-            const source = row.data || {};
-            const publicData = {};
-            for (const field of PUBLIC_PARKING_FIELDS) {
-                if (Object.prototype.hasOwnProperty.call(source, field)) publicData[field] = source[field];
-            }
-            return { ...publicData, id: row.id };
-        });
+        const serializeParkings = rows => rows.map(serializePublicParking);
         const hasCursor = req.query.cursor !== undefined;
         if (hasBounds || hasCursor) {
             const cursor = String(req.query.cursor || '');
