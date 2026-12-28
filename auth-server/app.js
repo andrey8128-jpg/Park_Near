@@ -6534,32 +6534,14 @@ app.get('/api/parking-changes', parkingListRateLimiter, async (req, res) => {
              LIMIT $2`,
             [cursorRaw, limitRaw]
         );
-        const fields = [
-            'name', 'description', 'address', 'city', 'addressCity',
-            'regionCity', 'region', 'street', 'addressStreet',
-            'houseNumber', 'house', 'lat', 'lng', 'latitude',
-            'longitude', 'coords', 'coordinates', 'totalSpots',
-            'occupiedSpots', 'availableSpots', 'availabilityUpdatedAt', 'availabilityVerificationCount', 'isPaid', 'status', 'lastUpdatedAt',
-            'timestamp', 'authorId'
-        ];
-        const changes = result.rows.map(row => {
-            let parking = null;
-            if (row.operation === 'upsert' && row.data) {
-                parking = {};
-                for (const field of fields) {
-                    if (Object.prototype.hasOwnProperty.call(row.data, field)) {
-                        parking[field] = row.data[field];
-                    }
-                }
-                parking.id = row.parking_id;
-            }
-            return {
-                cursor: String(row.id),
-                parkingId: row.parking_id,
-                operation: row.operation,
-                parking
-            };
-        });
+        const changes = result.rows.map(row => ({
+            cursor: String(row.id),
+            parkingId: row.parking_id,
+            operation: row.operation,
+            parking: row.operation === 'upsert' && row.data
+                ? serializePublicParking({ id: row.parking_id, data: row.data })
+                : null
+        }));
         const nextCursor = changes.length
             ? changes[changes.length - 1].cursor
             : cursorRaw;
