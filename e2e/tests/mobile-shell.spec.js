@@ -316,3 +316,74 @@ test.describe('parking change feed validation', () => {
         expect(state.parkings['parking-1'].occupiedSpots).toBe(2);
     });
 });
+
+
+test.describe('full parking resync validation', () => {
+    test.use({ serviceWorkers: 'block' });
+
+    test('does not advance the change cursor when a full snapshot contains an invalid parking record', async ({ page }) => {
+        let snapshotRequests = 0;
+        await page.route('**/api/parking-changes**', route => route.fulfill({
+            status: 200,
+            contentType: 'application/json',
+            body: JSON.stringify({
+                success: true,
+                resyncRequired: true,
+                minAvailableCursor: '20',
+                snapshotCursor: '25'
+            })
+        }));
+        await page.route('**/api/parkings**', async route => {
+            snapshotRequests++;
+            await route.fulfill({
+                status: 200,
+                contentType: 'application/json',
+                body: JSON.stringify({
+                    success: true,
+                    parkings: [{
+                        id: 'parking-invalid',
+                        name: 'Invalid parking',
+                        lat: 'not-a-coordinate',
+                        lng: 37.1,
+                        totalSpots: 10,
+                        occupiedSpots: 2
+                    }],
+                    nextCursor: 'parking-invalid',
+                    hasMore: false
+                })
+            });
+        });
+
+        await prepareMapDataHarness(page);
+        await page.waitForFunction(() => Boolean(window.ParkNearOffline));
+        await page.evaluate(async () => {
+            parkingDataCache = {
+                'parking-existing': {
+                    id: 'parking-existing',
+                    name: 'Existing cached parking',
+                    lat: 55.1,
+                    lng: 37.1,
+                    totalSpots: 10,
+                    occupiedSpots: 2
+                }
+            };
+            await window.ParkNearOffline.saveParkings(parkingDataCache);
+            await window.ParkNearOffline.saveUserData('parkingChangesCursor', '10');
+            window.startParkingDataAutoRefresh();
+            window.dispatchEvent(new Event('online'));
+        });
+
+        await expect.poll(() => snapshotRequests).toBe(1);
+        await expect.poll(async () => page.evaluate(async () =>
+            window.ParkNearOffline.getUserData('parkingChangesCursor')
+        )).toBe('10');
+
+        const state = await page.evaluate(async () => ({
+            cursor: await window.ParkNearOffline.getUserData('parkingChangesCursor'),
+            parkings: await window.ParkNearOffline.getParkings()
+        }));
+        expect(state.cursor).toBe('10');
+        expect(state.parkings['parking-existing'].name).toBe('Existing cached parking');
+        expect(state.parkings['parking-invalid']).toBeUndefined();
+    });
+});
