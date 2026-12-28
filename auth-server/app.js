@@ -284,6 +284,7 @@ async function initializeDatabase() {
             PRIMARY KEY (report_id, user_id)
         )
         `,
+        `
         CREATE TABLE IF NOT EXISTS parking_availability_reports (
             id TEXT PRIMARY KEY,
             parking_id TEXT NOT NULL REFERENCES parkings(id) ON DELETE CASCADE,
