@@ -1108,6 +1108,43 @@ test('parking session start requires accurate coordinates near the parking', asy
     assert.equal(activeSessions.rowCount, 0);
 });
 
+test('guest cannot submit a parking deletion suggestion, but registered users can', async () => {
+    const author = await createUser();
+    const guest = await createUser('guest', { isGuest: true });
+    const registeredUser = await createUser();
+    const parking = await createParking(author.id);
+    const body = { reason: 'Парковка больше не существует на указанном месте' };
+
+    const guestResponse = await request(`/api/parkings/${parking.id}/delete-suggestions`, {
+        token: guest.token,
+        method: 'POST',
+        body
+    });
+    assert.equal(guestResponse.status, 403);
+
+    const guestSuggestions = await pool.query(
+        "SELECT id FROM parking_moderation WHERE parking_id = $1 AND action = 'delete' AND user_id = $2",
+        [parking.id, guest.id]
+    );
+    assert.equal(guestSuggestions.rowCount, 0);
+
+    const registeredResponse = await request(`/api/parkings/${parking.id}/delete-suggestions`, {
+        token: registeredUser.token,
+        method: 'POST',
+        body
+    });
+    const registeredResult = await registeredResponse.json();
+    assert.equal(registeredResponse.status, 201);
+    assert.equal(registeredResult.success, true);
+
+    const registeredSuggestions = await pool.query(
+        "SELECT id, status FROM parking_moderation WHERE parking_id = $1 AND action = 'delete' AND user_id = $2",
+        [parking.id, registeredUser.id]
+    );
+    assert.equal(registeredSuggestions.rowCount, 1);
+    assert.equal(registeredSuggestions.rows[0].status, 'pending');
+});
+
 test('parking cannot be deleted while an active session exists, but can after it ends', async () => {
     const user = await createUser();
     const parking = await createParking(user.id);
