@@ -6233,7 +6233,7 @@ app.get('/api/parkings/:id/availability-report/status', parkingListRateLimiter, 
             report: {
                 freeSpots: report.free_spots,
                 confirmationCount: report.confirmation_count,
-                requiredConfirmations: 2,
+                requiredConfirmations: 1,
                 createdAt: report.created_at
             }
         });
@@ -6257,7 +6257,7 @@ app.get('/api/parkings/:id/availability-report', requireAuth, requireRegisteredU
                 id: report.id,
                 freeSpots: report.free_spots,
                 confirmationCount: report.confirmation_count,
-                requiredConfirmations: 2,
+                requiredConfirmations: 1,
                 isMine: String(report.reported_by) === String(req.authUser.id),
                 createdAt: report.created_at
             }
@@ -6312,8 +6312,8 @@ app.post('/api/parkings/:id/availability-report', requireAuth, requireRegistered
             status: 'pending',
             reportId,
             freeSpots,
-            requiredConfirmations: 2,
-            message: 'Предложение сохранено и ожидает двух подтверждений других пользователей'
+            requiredConfirmations: 1,
+            message: 'Предложение сохранено и ожидает подтверждения другого пользователя'
         });
     } catch (error) {
         if (client) { try { await client.query('ROLLBACK'); } catch (rollbackError) {} }
@@ -6379,7 +6379,7 @@ app.post('/api/parkings/:id/availability-report/confirm', requireAuth, requireRe
         );
         const confirmationCount = Number(countResult.rows[0].count) || 0;
         let status = 'pending';
-        if (confirmationCount >= 2) {
+        if (confirmationCount >= 1) {
             await client.query(
                 "UPDATE parkings SET data = jsonb_set(jsonb_set(jsonb_set(COALESCE(data, '{}'::jsonb), '{availableSpots}', to_jsonb($2::integer), true), '{availabilityUpdatedAt}', to_jsonb((EXTRACT(EPOCH FROM NOW()) * 1000)::bigint), true), '{availabilityVerificationCount}', to_jsonb($3::integer), true) WHERE id = $1",
                 [parkingId, report.free_spots, confirmationCount + 1]
@@ -6393,7 +6393,7 @@ app.post('/api/parkings/:id/availability-report/confirm', requireAuth, requireRe
             status,
             freeSpots: report.free_spots,
             confirmationCount,
-            requiredConfirmations: 2
+            requiredConfirmations: 1
         });
     } catch (error) {
         if (client) { try { await client.query('ROLLBACK'); } catch (rollbackError) {} }

@@ -2847,3 +2847,78 @@ test('free-spots reports cannot exceed the parking capacity', async () => {
     );
     assert.equal(response.status, 400);
 });
+
+
+test('availability report becomes public after one other user confirms it', async () => {
+    const reporter = await createUser();
+    const confirmer = await createUser();
+    const parking = await createParking(reporter.id, {
+        totalSpots: 10,
+        occupiedSpots: 4,
+        manualOccupiedSpots: 4
+    });
+
+    const reportResponse = await request(
+        `/api/parkings/${parking.id}/availability-report`,
+        {
+            token: reporter.token,
+            method: 'POST',
+            body: { freeSpots: 5 }
+        }
+    );
+    const submitted = await reportResponse.json();
+    assert.equal(reportResponse.status, 201);
+    assert.equal(submitted.success, true);
+    assert.equal(submitted.status, 'pending');
+    assert.equal(submitted.freeSpots, 5);
+    assert.equal(submitted.requiredConfirmations, 1);
+
+    // The proposal is public, but the unconfirmed value is not yet applied.
+    const pendingStatusResponse = await request(
+        `/api/parkings/${parking.id}/availability-report/status`
+    );
+    const pendingStatus = await pendingStatusResponse.json();
+    assert.equal(pendingStatusResponse.status, 200);
+    assert.equal(pendingStatus.report.freeSpots, 5);
+    assert.equal(pendingStatus.report.confirmationCount, 0);
+    assert.equal(pendingStatus.report.requiredConfirmations, 1);
+
+    const beforeConfirmation = await request(`/api/parkings/${parking.id}`);
+    const beforeConfirmationBody = await beforeConfirmation.json();
+    assert.equal(beforeConfirmation.status, 200);
+    assert.equal(beforeConfirmationBody.parking.availableSpots, undefined);
+
+    // The author cannot confirm their own report.
+    const authorConfirmation = await request(
+        `/api/parkings/${parking.id}/availability-report/confirm`,
+        { token: reporter.token, method: 'POST' }
+    );
+    assert.equal(authorConfirmation.status, 403);
+
+    // One independent confirmation immediately publishes the reported value.
+    const confirmationResponse = await request(
+        `/api/parkings/${parking.id}/availability-report/confirm`,
+        { token: confirmer.token, method: 'POST' }
+    );
+    const confirmation = await confirmationResponse.json();
+    assert.equal(confirmationResponse.status, 200);
+    assert.equal(confirmation.status, 'confirmed');
+    assert.equal(confirmation.freeSpots, 5);
+    assert.equal(confirmation.confirmationCount, 1);
+    assert.equal(confirmation.requiredConfirmations, 1);
+
+    const confirmedResponse = await request(`/api/parkings/${parking.id}`);
+    const confirmed = await confirmedResponse.json();
+    assert.equal(confirmedResponse.status, 200);
+    assert.equal(confirmed.parking.availableSpots, 5);
+    assert.ok(Number(confirmed.parking.availabilityUpdatedAt) > 0);
+    assert.equal(confirmed.parking.availabilityVerificationCount, 2);
+
+    // A confirmed report is no longer exposed as a pending proposal.
+    const finalStatusResponse = await request(
+        `/api/parkings/${parking.id}/availability-report/status`
+    );
+    const finalStatus = await finalStatusResponse.json();
+    assert.equal(finalStatusResponse.status, 200);
+    assert.equal(finalStatus.report, null);
+});
