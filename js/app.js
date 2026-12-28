@@ -1578,6 +1578,17 @@ if (hasOccupancy) {
                         (isAvailabilityFresh ? '' : ' · данные устарели')}</span>
             </div>
         </section>
+        <div class="pn-card-pending-report" hidden aria-live="polite">
+            <div class="pn-card-pending-report-heading">
+                <strong>Новое предложение</strong>
+                <span>Проверяется</span>
+            </div>
+            <div class="pn-card-pending-report-value">
+                <strong class="pn-card-pending-report-spots"></strong>
+                <span>свободных мест</span>
+            </div>
+            <div class="pn-card-pending-report-confirmations"></div>
+        </div>
     `;
     scheduleAvailabilityExpiry();
     // ===================== HTML КАРТОЧКИ =====================
@@ -1700,6 +1711,27 @@ if (hasOccupancy) {
             }
         }).catch(error => console.warn('Не удалось обновить статус свободных мест:', error));
     }
+
+    // Показываем ожидающее предложение всем посетителям, в том числе без аккаунта.
+    fetch(window.PARKNEAR_API_URL + '/api/parkings/' + encodeURIComponent(parkingId) + '/availability-report/status', { cache: 'no-store' })
+        .then(response => response.json())
+        .then(result => {
+            if (String(currentParkingId) !== String(parkingId) || !result.success) return;
+            const pending = content.querySelector('.pn-card-pending-report');
+            if (!pending) return;
+            if (!result.report) {
+                pending.hidden = true;
+                return;
+            }
+            pending.querySelector('.pn-card-pending-report-spots').textContent =
+                String(result.report.freeSpots);
+            pending.querySelector('.pn-card-pending-report-confirmations').textContent =
+                'Подтверждений: ' + result.report.confirmationCount + ' из ' +
+                result.report.requiredConfirmations +
+                ' · значение станет актуальным после проверки';
+            pending.hidden = false;
+        })
+        .catch(error => console.warn('Не удалось обновить публичный статус предложения:', error));
 
     // Обновляем фактическое число свободных мест из последнего подтверждённого сообщения.
     fetch(window.PARKNEAR_API_URL + '/api/parkings/' + encodeURIComponent(parkingId), { cache: 'no-store' })
