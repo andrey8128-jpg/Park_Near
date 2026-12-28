@@ -961,6 +961,60 @@ test('registered user can submit a parking change proposal and moderator approva
     assert.equal(userRow.rows[0].data.stats.parkingsUpdated, 1);
 });
 
+
+test('moderator capacity approval invalidates previously confirmed availability', async () => {
+    const moderator = await createUser('moderator', { nickname: 'Модератор' });
+    process.env.PARKNEAR_MODERATOR_USER_ID = moderator.id;
+    const owner = await createUser();
+    const proposer = await createUser();
+    const parking = await createParking(owner.id, {
+        availableSpots: 4,
+        availabilityUpdatedAt: Date.now()
+    });
+
+    const reportId = `integration-availability-${crypto.randomUUID()}`;
+    await pool.query(
+        `INSERT INTO parking_availability_reports
+            (id, parking_id, reported_by, free_spots, status)
+         VALUES ($1, $2, $3, 4, 'pending')`,
+        [reportId, parking.id, proposer.id]
+    );
+
+    const proposalResponse = await request(`/api/parkings/${parking.id}/suggestions`, {
+        token: proposer.token,
+        method: 'POST',
+        body: {
+            name: 'Исходная парковка',
+            street: 'Тестовая улица',
+            houseNumber: '10',
+            totalSpots: 12,
+            description: ''
+        }
+    });
+    const proposal = await proposalResponse.json();
+    assert.equal(proposalResponse.status, 202);
+
+    const approvalResponse = await request(
+        `/api/moderation/${proposal.moderationId}/approve`,
+        { token: moderator.token, method: 'POST', body: {} }
+    );
+    assert.equal(approvalResponse.status, 200);
+
+    const stored = await pool.query(
+        'SELECT data FROM parkings WHERE id = $1',
+        [parking.id]
+    );
+    assert.equal(stored.rows[0].data.totalSpots, 12);
+    assert.equal(Object.hasOwn(stored.rows[0].data, 'availableSpots'), false);
+    assert.equal(Object.hasOwn(stored.rows[0].data, 'availabilityUpdatedAt'), false);
+
+    const availabilityReport = await pool.query(
+        'SELECT status FROM parking_availability_reports WHERE id = $1',
+        [reportId]
+    );
+    assert.equal(availabilityReport.rows[0].status, 'stale');
+});
+
 test('only one pending change proposal is allowed per parking', async () => {
     const owner = await createUser();
     const proposer = await createUser();
@@ -1439,6 +1493,43 @@ test('concurrent session starts for one user create only one active session', as
     assert.equal(finishResponse.status, 200);
 });
 
+
+
+test('database prevents a user from having two active parking sessions', async () => {
+    const user = await createUser();
+    const firstParking = await createParking(user.id);
+    const secondParking = await createParking(user.id);
+    const firstSessionId = `integration-session-${crypto.randomUUID()}`;
+    const secondSessionId = `integration-session-${crypto.randomUUID()}`;
+
+    await pool.query(
+        'INSERT INTO parking_sessions (id, data) VALUES ($1, $2::jsonb)',
+        [firstSessionId, JSON.stringify({
+            userId: user.id,
+            parkingId: firstParking.id,
+            active: true
+        })]
+    );
+
+    await assert.rejects(
+        pool.query(
+            'INSERT INTO parking_sessions (id, data) VALUES ($1, $2::jsonb)',
+            [secondSessionId, JSON.stringify({
+                userId: user.id,
+                parkingId: secondParking.id,
+                active: true
+            })]
+        ),
+        error => error.code === '23505'
+    );
+
+    await pool.query(
+        `UPDATE parking_sessions
+         SET data = jsonb_set(data, '{active}', 'false'::jsonb)
+         WHERE id = $1`,
+        [firstSessionId]
+    );
+});
 
 test('parking creation limits differ by role', async () => {
     const payload = {
