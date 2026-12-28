@@ -1548,12 +1548,25 @@ if (parkingsLoadPromise) {
             cursor = result.nextCursor;
             hasMore = result.hasMore;
             result.parkings.forEach(node => {
-                if (!node) return;
+                if (!node) {
+                    if (requireCachePersistence) {
+                        throw new Error('Полный снимок содержит пустую запись парковки');
+                    }
+                    return;
+                }
                 const id = String(node.id || '');
-                if (!id) return;
+                if (!id) {
+                    if (requireCachePersistence) {
+                        throw new Error('Полный снимок содержит парковку без идентификатора');
+                    }
+                    return;
+                }
                 const lat = Number(node.lat ?? node.latitude);
                 const lng = Number(node.lng ?? node.longitude);
                 if (!Number.isFinite(lat) || !Number.isFinite(lng) || Math.abs(lat) > 90 || Math.abs(lng) > 180) {
+                    if (requireCachePersistence) {
+                        throw new Error(`Полный снимок содержит некорректные координаты парковки: ${id}`);
+                    }
                     console.warn('Некорректные координаты парковки:', id, node);
                     return;
                 }
