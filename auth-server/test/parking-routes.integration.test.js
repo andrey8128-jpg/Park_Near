@@ -133,6 +133,71 @@ test.after(async () => {
     await pool.end();
 });
 
+test('public parking detail and list endpoints expose only allowlisted fields', async () => {
+    const parking = await createParking('security-audit-author', {
+        privateNotes: 'must not be public',
+        internalToken: 'secret-token-value',
+        moderationData: { reviewerNotes: 'private moderation note' },
+        history: [{ action: 'internal-history-entry' }],
+        authorName: 'Private Author Name',
+        authorUsername: 'private_author',
+        manualOccupiedSpots: 4
+    });
+
+    try {
+        const detailResponse = await request(`/api/parkings/${encodeURIComponent(parking.id)}`);
+        assert.equal(detailResponse.status, 200);
+        const detailBody = await detailResponse.json();
+        assert.equal(detailBody.success, true);
+
+        const listResponse = await request('/api/parkings?city=Берлин&limit=500');
+        assert.equal(listResponse.status, 200);
+        const listBody = await listResponse.json();
+        assert.equal(listBody.success, true);
+
+        const detail = detailBody.parking;
+        const listed = listBody.parkings.find(item => item.id === parking.id);
+        assert.ok(listed, 'The test parking must be present in the public list');
+
+        const changeRow = await pool.query(
+            "SELECT id FROM parking_changes WHERE parking_id = $1 AND operation = 'upsert' ORDER BY id DESC LIMIT 1",
+            [parking.id]
+        );
+        assert.equal(changeRow.rowCount, 1);
+        const feedCursor = (BigInt(changeRow.rows[0].id) - 1n).toString();
+        const changesResponse = await request(`/api/parking-changes?cursor=${feedCursor}&limit=500`);
+        assert.equal(changesResponse.status, 200);
+        const changesBody = await changesResponse.json();
+        const changedParking = changesBody.changes.find(
+            item => item.cursor === String(changeRow.rows[0].id)
+        )?.parking;
+        assert.ok(changedParking, 'The test parking must be present in the public change feed');
+
+        const expectedPublicKeys = [
+            'authorId', 'city', 'coordinates', 'houseNumber', 'id', 'lat', 'lng',
+            'name', 'occupiedSpots', 'region', 'street', 'totalSpots'
+        ];
+        assert.deepEqual(Object.keys(detail).sort(), expectedPublicKeys);
+        assert.deepEqual(Object.keys(listed).sort(), expectedPublicKeys);
+        assert.deepEqual(Object.keys(changedParking).sort(), expectedPublicKeys);
+        assert.equal(detail.name, parking.data.name);
+        assert.deepEqual(detail.coordinates, validCoordinates);
+
+        for (const forbiddenField of [
+            'privateNotes', 'internalToken', 'moderationData', 'history',
+            'authorName', 'authorUsername', 'manualOccupiedSpots'
+        ]) {
+            assert.equal(Object.hasOwn(detail, forbiddenField), false, `Detail response leaked ${forbiddenField}`);
+            assert.equal(Object.hasOwn(listed, forbiddenField), false, `List response leaked ${forbiddenField}`);
+            assert.equal(Object.hasOwn(changedParking, forbiddenField), false, `Change feed leaked ${forbiddenField}`);
+        }
+    } finally {
+        await pool.query('DELETE FROM parking_changes WHERE parking_id = $1', [parking.id]);
+        await pool.query('DELETE FROM parkings WHERE id = $1', [parking.id]);
+        await pool.query('DELETE FROM parking_changes WHERE parking_id = $1', [parking.id]);
+    }
+});
+
 test('notification preferences default to opt-out and reject invalid values', async () => {
     const user = await createUser();
 
@@ -1557,6 +1622,29 @@ test('parking view counter is rate-limited per authenticated user', async () => 
         [parking.id]
     );
     assert.equal(stored.rows[0].data.views, 60);
+});
+
+test('guest cannot confirm a parking or increase its author confirmation stats', async () => {
+    const author = await createUser();
+    const guest = await createUser('guest', { isGuest: true });
+    const parking = await createParking(author.id);
+    const response = await request('/api/parkings/' + parking.id + '/confirm', {
+        token: guest.token,
+        method: 'POST'
+    });
+
+    assert.equal(response.status, 403);
+    const confirmations = await pool.query(
+        'SELECT COUNT(*)::int AS count FROM parking_confirmations WHERE parking_id = $1',
+        [parking.id]
+    );
+    assert.equal(confirmations.rows[0].count, 0);
+
+    const authorRow = await pool.query(
+        'SELECT data FROM users WHERE id = $1',
+        [author.id]
+    );
+    assert.equal(authorRow.rows[0].data.stats?.confirmations || 0, 0);
 });
 
 test('parking confirmations are rate-limited per source IP across accounts', async () => {
