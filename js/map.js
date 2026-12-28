@@ -1692,12 +1692,55 @@ async function syncParkingChanges() {
             console.log('Кэш парковок полностью восстановлен после устаревшего курсора');
             return true;
         }
-        if (!Array.isArray(result.changes)) {
-            throw new Error('Сервер вернул некорректный список изменений');
+        if (
+            !Array.isArray(result.changes) ||
+            typeof result.hasMore !== 'boolean' ||
+            typeof result.nextCursor !== 'string' ||
+            !/^\d{1,19}$/.test(result.nextCursor) ||
+            BigInt(result.nextCursor) > 9223372036854775807n
+        ) {
+            throw new Error('Сервер вернул некорректный ответ синхронизации парковок');
         }
+
+        // Проверяем всю страницу до изменения локального кэша. Иначе повреждённая
+        // запись могла бы быть пропущена, а курсор продвинулся бы за неё.
+        let previousChangeCursor = nextCursor;
         for (const change of result.changes) {
-            const id = String(change.parkingId || '');
-            if (!id) continue;
+            if (
+                !change ||
+                typeof change !== 'object' ||
+                typeof change.cursor !== 'string' ||
+                !/^\d{1,19}$/.test(change.cursor) ||
+                BigInt(change.cursor) > 9223372036854775807n ||
+                BigInt(change.cursor) <= BigInt(previousChangeCursor) ||
+                BigInt(change.cursor) > BigInt(result.nextCursor) ||
+                typeof change.parkingId !== 'string' ||
+                !change.parkingId.trim() ||
+                !['upsert', 'delete'].includes(change.operation)
+            ) {
+                throw new Error('Сервер вернул некорректную запись в журнале парковок');
+            }
+            if (
+                (change.operation === 'upsert' &&
+                    (!change.parking || typeof change.parking !== 'object' ||
+                     Array.isArray(change.parking) ||
+                     String(change.parking.id || '') !== change.parkingId)) ||
+                (change.operation === 'delete' && change.parking !== null)
+            ) {
+                throw new Error('Сервер вернул некорректные данные парковки в журнале изменений');
+            }
+            previousChangeCursor = change.cursor;
+        }
+        if (
+            (result.changes.length === 0 && result.nextCursor !== nextCursor) ||
+            (result.changes.length > 0 &&
+                result.nextCursor !== result.changes[result.changes.length - 1].cursor)
+        ) {
+            throw new Error('Курсор синхронизации не соответствует полученным изменениям');
+        }
+
+        for (const change of result.changes) {
+            const id = change.parkingId;
             if (change.operation === 'delete') {
                 delete parkingDataCache[id];
                 removeParkingMarker(id);
