@@ -1158,7 +1158,7 @@ function viewModerationRequest(item) {
                     [lat, lng],
                     {
                         balloonContent:
-                            data.name || 'Парковка'
+                            escapeHtml(data.name || 'Парковка')
                     },
                     {
                         preset: 'islands#redDotIcon'

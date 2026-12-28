@@ -1098,7 +1098,7 @@ function addMarkerToMap(id, data) {
     const placemark = new ymaps.Placemark(
         [centerLat, centerLng],
     {
-            hintContent: data.name || 'Парковка',
+            hintContent: escapeHtml(data.name || 'Парковка'),
             name: data.name || 'Парковка',
             freeSpots: freeSpots,
             totalSpots: totalSpots,
@@ -1194,7 +1194,7 @@ function updateParkingMarker(id, data) {
     // Обновляем свойства маркера.
     placemark.properties.set({
         name: data.name || 'Парковка',
-        hintContent: data.name || 'Парковка',
+        hintContent: escapeHtml(data.name || 'Парковка'),
         freeSpots: freeSpots,
         totalSpots: totalSpots,
         occupiedSpots: occupiedSpots,
