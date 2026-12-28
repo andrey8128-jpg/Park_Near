@@ -133,6 +133,49 @@ test.after(async () => {
     await pool.end();
 });
 
+test('public parking detail and list endpoints expose only allowlisted fields', async () => {
+    const parking = await createParking('security-audit-author', {
+        privateNotes: 'must not be public',
+        internalToken: 'secret-token-value',
+        moderationData: { reviewerNotes: 'private moderation note' },
+        history: [{ action: 'internal-history-entry' }],
+        authorName: 'Private Author Name',
+        authorUsername: 'private_author',
+        manualOccupiedSpots: 4
+    });
+
+    const detailResponse = await request(`/api/parkings/${encodeURIComponent(parking.id)}`);
+    assert.equal(detailResponse.status, 200);
+    const detailBody = await detailResponse.json();
+    assert.equal(detailBody.success, true);
+
+    const listResponse = await request('/api/parkings?city=Берлин&limit=500');
+    assert.equal(listResponse.status, 200);
+    const listBody = await listResponse.json();
+    assert.equal(listBody.success, true);
+
+    const detail = detailBody.parking;
+    const listed = listBody.parkings.find(item => item.id === parking.id);
+    assert.ok(listed, 'The test parking must be present in the public list');
+
+    const expectedPublicKeys = [
+        'authorId', 'city', 'coordinates', 'houseNumber', 'id', 'lat', 'lng',
+        'name', 'occupiedSpots', 'region', 'street', 'totalSpots'
+    ];
+    assert.deepEqual(Object.keys(detail).sort(), expectedPublicKeys);
+    assert.deepEqual(Object.keys(listed).sort(), expectedPublicKeys);
+    assert.equal(detail.name, parking.data.name);
+    assert.deepEqual(detail.coordinates, validCoordinates);
+
+    for (const forbiddenField of [
+        'privateNotes', 'internalToken', 'moderationData', 'history',
+        'authorName', 'authorUsername', 'manualOccupiedSpots'
+    ]) {
+        assert.equal(Object.hasOwn(detail, forbiddenField), false, `Detail response leaked ${forbiddenField}`);
+        assert.equal(Object.hasOwn(listed, forbiddenField), false, `List response leaked ${forbiddenField}`);
+    }
+});
+
 test('notification preferences default to opt-out and reject invalid values', async () => {
     const user = await createUser();
 
