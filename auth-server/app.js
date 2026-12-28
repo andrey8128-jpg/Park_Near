@@ -284,6 +284,29 @@ async function initializeDatabase() {
             PRIMARY KEY (report_id, user_id)
         )
         `,
+        CREATE TABLE IF NOT EXISTS parking_availability_reports (
+            id TEXT PRIMARY KEY,
+            parking_id TEXT NOT NULL REFERENCES parkings(id) ON DELETE CASCADE,
+            reported_by TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+            free_spots INTEGER NOT NULL CHECK (free_spots BETWEEN 0 AND 500),
+            status TEXT NOT NULL DEFAULT 'pending'
+                CHECK (status IN ('pending', 'confirmed', 'rejected')),
+            created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+            updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+        )
+        `,
+        `
+        CREATE UNIQUE INDEX IF NOT EXISTS idx_availability_reports_one_pending
+        ON parking_availability_reports (parking_id) WHERE status = 'pending'
+        `,
+        `
+        CREATE TABLE IF NOT EXISTS parking_availability_report_confirmations (
+            report_id TEXT NOT NULL REFERENCES parking_availability_reports(id) ON DELETE CASCADE,
+            user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+            created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+            PRIMARY KEY (report_id, user_id)
+        )
+        `,
          `
         CREATE TABLE IF NOT EXISTS api_rate_limits (
             user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
@@ -6141,6 +6164,168 @@ app.post('/api/parkings/:id/capacity-report/confirm', requireAuth, requireRegist
 });
 
 // ============================================
+ // АКТУАЛЬНОЕ КОЛИЧЕСТВО СВОБОДНЫХ МЕСТ
+ // ============================================
+app.get('/api/parkings/:id/availability-report', requireAuth, requireRegisteredUser, parkingManagementRateLimiter, async (req, res) => {
+    try {
+        const result = await pool.query(
+            "SELECT r.id, r.free_spots, r.reported_by, r.created_at, COUNT(c.user_id)::int AS confirmation_count FROM parking_availability_reports r LEFT JOIN parking_availability_report_confirmations c ON c.report_id = r.id WHERE r.parking_id = $1 AND r.status = 'pending' GROUP BY r.id ORDER BY r.created_at DESC LIMIT 1",
+            [req.params.id]
+        );
+        if (!result.rows.length) return res.json({ success: true, report: null });
+        const report = result.rows[0];
+        return res.json({
+            success: true,
+            report: {
+                id: report.id,
+                freeSpots: report.free_spots,
+                confirmationCount: report.confirmation_count,
+                requiredConfirmations: 2,
+                isMine: String(report.reported_by) === String(req.authUser.id),
+                createdAt: report.created_at
+            }
+        });
+    } catch (error) {
+        console.error('Ошибка получения предложения свободных мест:', error);
+        return res.status(500).json({ success: false, error: 'Не удалось получить статус предложения' });
+    }
+});
+
+app.post('/api/parkings/:id/availability-report', requireAuth, requireRegisteredUser, parkingManagementRateLimiter, async (req, res) => {
+    const freeSpots = Number(req.body?.freeSpots);
+    const parkingId = String(req.params.id || '').trim();
+    if (!Number.isInteger(freeSpots) || freeSpots < 0 || freeSpots > 500) {
+        return res.status(400).json({ success: false, error: 'Укажите целое число свободных мест от 0 до 500' });
+    }
+    if (!parkingId || parkingId.length > 128) {
+        return res.status(400).json({ success: false, error: 'Некорректный идентификатор парковки' });
+    }
+    let client;
+    try {
+        client = await pool.connect();
+        await client.query('BEGIN');
+        const parkingResult = await client.query('SELECT data FROM parkings WHERE id = $1 FOR UPDATE', [parkingId]);
+        if (!parkingResult.rowCount) {
+            await client.query('ROLLBACK');
+            return res.status(404).json({ success: false, error: 'Парковка не найдена' });
+        }
+        const current = parkingResult.rows[0].data || {};
+        if (Number.isInteger(Number(current.totalSpots)) && Number(current.totalSpots) >= 0 &&
+            freeSpots > Number(current.totalSpots)) {
+            await client.query('ROLLBACK');
+            return res.status(409).json({ success: false, error: 'Свободных мест не может быть больше общей вместимости парковки' });
+        }
+        const pending = await client.query(
+            "SELECT id FROM parking_availability_reports WHERE parking_id = $1 AND status = 'pending'",
+            [parkingId]
+        );
+        if (pending.rowCount) {
+            await client.query('ROLLBACK');
+            return res.status(409).json({ success: false, error: 'Для этой парковки уже ожидается подтверждение другого значения' });
+        }
+        const reportId = crypto.randomUUID();
+        await client.query(
+            "INSERT INTO parking_availability_reports (id, parking_id, reported_by, free_spots) VALUES ($1, $2, $3, $4)",
+            [reportId, parkingId, String(req.authUser.id), freeSpots]
+        );
+        await client.query('COMMIT');
+        return res.status(201).json({
+            success: true,
+            status: 'pending',
+            reportId,
+            freeSpots,
+            requiredConfirmations: 2,
+            message: 'Предложение сохранено и ожидает двух подтверждений других пользователей'
+        });
+    } catch (error) {
+        if (client) { try { await client.query('ROLLBACK'); } catch (rollbackError) {} }
+        if (error.code === '23505') {
+            return res.status(409).json({ success: false, error: 'Предложение для этой парковки уже ожидает подтверждения' });
+        }
+        console.error('Ошибка создания предложения свободных мест:', error);
+        return res.status(500).json({ success: false, error: 'Не удалось сохранить предложение' });
+    } finally {
+        if (client) client.release();
+    }
+});
+
+app.post('/api/parkings/:id/availability-report/confirm', requireAuth, requireRegisteredUser, parkingManagementRateLimiter, async (req, res) => {
+    const parkingId = String(req.params.id || '').trim();
+    let client;
+    try {
+        client = await pool.connect();
+        await client.query('BEGIN');
+        const parkingResult = await client.query('SELECT data FROM parkings WHERE id = $1 FOR UPDATE', [parkingId]);
+        if (!parkingResult.rowCount) {
+            await client.query('ROLLBACK');
+            return res.status(404).json({ success: false, error: 'Парковка не найдена' });
+        }
+        const reportResult = await client.query(
+            "SELECT id, free_spots, reported_by FROM parking_availability_reports WHERE parking_id = $1 AND status = 'pending' FOR UPDATE",
+            [parkingId]
+        );
+        if (!reportResult.rowCount) {
+            await client.query('ROLLBACK');
+            return res.status(404).json({ success: false, error: 'Нет предложения, ожидающего подтверждения' });
+        }
+        const report = reportResult.rows[0];
+        const userId = String(req.authUser.id);
+        if (String(report.reported_by) === userId) {
+            await client.query('ROLLBACK');
+            return res.status(403).json({ success: false, error: 'Нельзя подтверждать собственное предложение' });
+        }
+        const inserted = await client.query(
+            'INSERT INTO parking_availability_report_confirmations (report_id, user_id) VALUES ($1, $2) ON CONFLICT DO NOTHING RETURNING report_id',
+            [report.id, userId]
+        );
+        if (!inserted.rowCount) {
+            await client.query('ROLLBACK');
+            return res.status(409).json({ success: false, error: 'Вы уже подтверждали это предложение' });
+        }
+        const countResult = await client.query(
+            'SELECT COUNT(*)::int AS count FROM parking_availability_report_confirmations WHERE report_id = $1',
+            [report.id]
+        );
+        const confirmationCount = Number(countResult.rows[0].count) || 0;
+        let status = 'pending';
+        if (confirmationCount >= 2) {
+            const parking = parkingResult.rows[0].data || {};
+            if (Number.isInteger(Number(parking.totalSpots)) &&
+                Number(parking.totalSpots) >= 0 &&
+                report.free_spots > Number(parking.totalSpots)) {
+                await client.query("UPDATE parking_availability_reports SET status = 'rejected', updated_at = NOW() WHERE id = $1", [report.id]);
+                await client.query('COMMIT');
+                return res.status(409).json({
+                    success: false,
+                    status: 'rejected',
+                    error: 'Предложение отклонено: свободных мест больше общей вместимости парковки'
+                });
+            }
+            await client.query(
+                "UPDATE parkings SET data = jsonb_set(jsonb_set(jsonb_set(COALESCE(data, '{}'::jsonb), '{availableSpots}', to_jsonb($2::integer), true), '{availabilityUpdatedAt}', to_jsonb((EXTRACT(EPOCH FROM NOW()) * 1000)::bigint), true), '{availabilityVerificationCount}', to_jsonb($3::integer), true) WHERE id = $1",
+                [parkingId, report.free_spots, confirmationCount + 1]
+            );
+            await client.query("UPDATE parking_availability_reports SET status = 'confirmed', updated_at = NOW() WHERE id = $1", [report.id]);
+            status = 'confirmed';
+        }
+        await client.query('COMMIT');
+        return res.json({
+            success: true,
+            status,
+            freeSpots: report.free_spots,
+            confirmationCount,
+            requiredConfirmations: 2
+        });
+    } catch (error) {
+        if (client) { try { await client.query('ROLLBACK'); } catch (rollbackError) {} }
+        console.error('Ошибка подтверждения свободных мест:', error);
+        return res.status(500).json({ success: false, error: 'Не удалось подтвердить свободные места' });
+    } finally {
+        if (client) client.release();
+    }
+});
+
+// ============================================
 // ПОЛУЧЕНИЕ ПАРКОВОК ИЗ POSTGRESQL
 // ============================================
 app.get('/api/parkings', parkingListRateLimiter, async (req, res) => {
@@ -6150,7 +6335,7 @@ app.get('/api/parkings', parkingListRateLimiter, async (req, res) => {
         const requestedOffset = Number(req.query.offset);
         const limit = Number.isInteger(requestedLimit) && requestedLimit > 0 ? Math.min(requestedLimit, 500) : 500;
         const hasBounds = ['minLat', 'maxLat', 'minLng', 'maxLng'].some(key => req.query[key] !== undefined);
-        const PUBLIC_PARKING_FIELDS = ['name','description','address','city','addressCity','regionCity','region','street','addressStreet','houseNumber','house','lat','lng','latitude','longitude','coords','coordinates','layoutType','totalSpots','occupiedSpots','isPaid','status','lastUpdatedAt','timestamp','capacityVerifiedAt','capacityVerificationCount','authorId'];
+        const PUBLIC_PARKING_FIELDS = ['name','description','address','city','addressCity','regionCity','region','street','addressStreet','houseNumber','house','lat','lng','latitude','longitude','coords','coordinates','layoutType','totalSpots','occupiedSpots','isPaid','status','lastUpdatedAt','timestamp','capacityVerifiedAt','capacityVerificationCount','availableSpots','availabilityUpdatedAt','availabilityVerificationCount','authorId'];
         const serializeParkings = rows => rows.map(row => {
             const source = row.data || {};
             const publicData = {};
@@ -6266,7 +6451,7 @@ app.get('/api/parking-changes', parkingListRateLimiter, async (req, res) => {
             'regionCity', 'region', 'street', 'addressStreet',
             'houseNumber', 'house', 'lat', 'lng', 'latitude',
             'longitude', 'coords', 'coordinates', 'totalSpots',
-            'occupiedSpots', 'isPaid', 'status', 'lastUpdatedAt',
+            'occupiedSpots', 'availableSpots', 'availabilityUpdatedAt', 'availabilityVerificationCount', 'isPaid', 'status', 'lastUpdatedAt',
             'timestamp', 'authorId'
         ];
         const changes = result.rows.map(row => {
