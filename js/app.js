@@ -1604,7 +1604,7 @@ if (hasOccupancy) {
 
             <button type="button" class="pn-capacity-report-trigger"
                 onclick="window.openCapacityReportModal()"
-                aria-label="Указать примерное количество парковочных мест">
+                aria-label="Указать количество свободных парковочных мест">
                 <span class="pn-capacity-report-trigger-icon">${window.pnIcon('car', {size:19})}</span>
                 <span class="pn-capacity-report-trigger-copy">${capacityReportLabel}</span>
                 <span class="pn-capacity-report-trigger-arrow" aria-hidden="true">›</span>
