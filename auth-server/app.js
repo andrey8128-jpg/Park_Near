@@ -6167,6 +6167,30 @@ app.post('/api/parkings/:id/capacity-report/confirm', requireAuth, requireRegist
 // ============================================
  // АКТУАЛЬНОЕ КОЛИЧЕСТВО СВОБОДНЫХ МЕСТ
  // ============================================
+// Публичный статус предложения нужен для отображения в карточке даже гостям.
+app.get('/api/parkings/:id/availability-report/status', parkingListRateLimiter, async (req, res) => {
+    try {
+        const result = await pool.query(
+            "SELECT r.free_spots, COUNT(c.user_id)::int AS confirmation_count, r.created_at FROM parking_availability_reports r LEFT JOIN parking_availability_report_confirmations c ON c.report_id = r.id WHERE r.parking_id = $1 AND r.status = 'pending' GROUP BY r.id ORDER BY r.created_at DESC LIMIT 1",
+            [req.params.id]
+        );
+        if (!result.rows.length) return res.json({ success: true, report: null });
+        const report = result.rows[0];
+        return res.json({
+            success: true,
+            report: {
+                freeSpots: report.free_spots,
+                confirmationCount: report.confirmation_count,
+                requiredConfirmations: 2,
+                createdAt: report.created_at
+            }
+        });
+    } catch (error) {
+        console.error('Ошибка получения публичного статуса предложения свободных мест:', error);
+        return res.status(500).json({ success: false, error: 'Не удалось получить статус предложения' });
+    }
+});
+
 app.get('/api/parkings/:id/availability-report', requireAuth, requireRegisteredUser, parkingManagementRateLimiter, async (req, res) => {
     try {
         const result = await pool.query(
