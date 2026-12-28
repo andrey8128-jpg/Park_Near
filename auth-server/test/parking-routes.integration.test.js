@@ -1522,6 +1522,29 @@ test('parking view counter is rate-limited per authenticated user', async () => 
     assert.equal(stored.rows[0].data.views, 60);
 });
 
+test('guest cannot confirm a parking or increase its author confirmation stats', async () => {
+    const author = await createUser();
+    const guest = await createUser('guest', { isGuest: true });
+    const parking = await createParking(author.id);
+    const response = await request('/api/parkings/' + parking.id + '/confirm', {
+        token: guest.token,
+        method: 'POST'
+    });
+
+    assert.equal(response.status, 403);
+    const confirmations = await pool.query(
+        'SELECT COUNT(*)::int AS count FROM parking_confirmations WHERE parking_id = $1',
+        [parking.id]
+    );
+    assert.equal(confirmations.rows[0].count, 0);
+
+    const authorRow = await pool.query(
+        'SELECT data FROM users WHERE id = $1',
+        [author.id]
+    );
+    assert.equal(authorRow.rows[0].data.stats?.confirmations || 0, 0);
+});
+
 test('parking confirmations are rate-limited per source IP across accounts', async () => {
     const author = await createUser();
     const parking = await createParking(author.id);
