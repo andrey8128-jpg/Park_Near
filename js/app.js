@@ -1493,30 +1493,37 @@ if (hasOccupancy) {
         )} назад`;
     }
     const lastCheckText = getLastCheckText(ageMinutes);
-    const capacityReportLabel = data.availableSpots !== null && data.availableSpots !== undefined && Number.isInteger(Number(data.availableSpots))
+    // Данные о свободных местах считаются актуальными только 30 минут.
+    const availabilityUpdatedAt = Number(data.availabilityUpdatedAt) || 0;
+    const availabilityAgeMs = Date.now() - availabilityUpdatedAt;
+    const isAvailabilityFresh = availabilityUpdatedAt > 0 &&
+        availabilityAgeMs >= 0 && availabilityAgeMs <= 30 * 60 * 1000;
+    const hasReportedAvailability = data.availableSpots !== null &&
+        data.availableSpots !== undefined &&
+        Number.isInteger(Number(data.availableSpots));
+    const capacityReportLabel = isAvailabilityFresh && hasReportedAvailability
         ? `Свободно ${Number(data.availableSpots)} мест · обновить`
         : 'Указать свободные места';
     // ===================== ПАРКОВОЧНАЯ СЕССИЯ =====================
     // Проверка сессии выполняется после показа карточки, чтобы сеть не блокировала её открытие.
     let parkingSessionButton = '';
     // ===================== КОМПАКТНАЯ КАРТОЧКА ПАРКОВКИ =====================
-    const reportedFreeSpots = data.availableSpots !== null && data.availableSpots !== undefined && Number.isInteger(Number(data.availableSpots))
+    const reportedFreeSpots = isAvailabilityFresh && hasReportedAvailability
         ? Math.max(0, Number(data.availableSpots))
         : null;
     const availabilityStatus = reportedFreeSpots === null
         ? 'unknown'
         : reportedFreeSpots === 0 ? 'occupied' : 'free';
     const availabilityTitle = reportedFreeSpots === null
-        ? 'Нет свежих данных'
+        ? availabilityUpdatedAt > 0 ? 'Данные устарели' : 'Нет свежих данных'
         : reportedFreeSpots === 0 ? 'Свободных мест нет' : 'Свободно';
     const availabilityIcon = reportedFreeSpots === null
         ? window.pnIcon('info', {size:20})
         : reportedFreeSpots === 0
             ? window.pnIcon('close', {size:20})
             : window.pnIcon('check', {size:20});
-    const availabilityUpdatedAt = Number(data.availabilityUpdatedAt) || 0;
-    const availabilityAgeMinutes = availabilityUpdatedAt > 0
-        ? Math.max(0, Math.floor((Date.now() - availabilityUpdatedAt) / 60000))
+    const availabilityAgeMinutes = availabilityUpdatedAt > 0 && availabilityAgeMs >= 0
+        ? Math.floor(availabilityAgeMs / 60000)
         : null;
     const availabilityHtml = `
         <section class="pn-card-availability ${availabilityStatus}" aria-label="Актуальное количество свободных парковочных мест">
@@ -1531,7 +1538,11 @@ if (hasOccupancy) {
                 </div>
             </div>
             <div class="pn-card-availability-legend">
-                <span>${availabilityAgeMinutes === null ? 'Количество ещё не сообщали' : 'Обновлено: ' + getLastCheckText(availabilityAgeMinutes)}</span>
+                <span>${availabilityAgeMinutes === null
+                    ? 'Количество ещё не сообщали'
+                    : (isAvailabilityFresh ? 'Обновлено: ' : 'Последнее обновление: ') +
+                        getLastCheckText(availabilityAgeMinutes) +
+                        (isAvailabilityFresh ? '' : ' · данные устарели')}</span>
             </div>
         </section>
     `;
@@ -1666,21 +1677,30 @@ if (hasOccupancy) {
             parkingDataCache[parkingId] = latest;
             const section = content.querySelector('.pn-card-availability');
             if (!section) return;
-            const count = Number.isInteger(Number(latest.availableSpots))
+            const updatedAt = Number(latest.availabilityUpdatedAt) || 0;
+            const ageMs = Date.now() - updatedAt;
+            const isFresh = updatedAt > 0 && ageMs >= 0 && ageMs <= 30 * 60 * 1000;
+            const hasCount = latest.availableSpots !== null &&
+                latest.availableSpots !== undefined &&
+                Number.isInteger(Number(latest.availableSpots));
+            const count = isFresh && hasCount
                 ? Math.max(0, Number(latest.availableSpots))
                 : null;
-            const updatedAt = Number(latest.availabilityUpdatedAt) || 0;
-            const age = updatedAt > 0 ? Math.max(0, Math.floor((Date.now() - updatedAt) / 60000)) : null;
+            const age = updatedAt > 0 && ageMs >= 0 ? Math.floor(ageMs / 60000) : null;
             section.className = 'pn-card-availability ' + (count === null ? 'unknown' : count === 0 ? 'occupied' : 'free');
             section.querySelector('.pn-card-availability-state strong').textContent =
-                count === null ? 'Нет свежих данных' : count === 0 ? 'Свободных мест нет' : 'Свободно';
+                count === null ? (updatedAt > 0 ? 'Данные устарели' : 'Нет свежих данных') : count === 0 ? 'Свободных мест нет' : 'Свободно';
             section.querySelector('.pn-card-availability-icon').innerHTML =
                 count === null ? window.pnIcon('info', {size:20}) : count === 0
                     ? window.pnIcon('close', {size:20}) : window.pnIcon('check', {size:20});
             section.querySelector('.pn-card-availability-count strong').textContent = count === null ? '—' : String(count);
             section.querySelector('.pn-card-availability-count span').textContent = 'свободных мест';
             section.querySelector('.pn-card-availability-legend').innerHTML =
-                '<span>' + (age === null ? 'Количество ещё не сообщали' : 'Обновлено: ' + getLastCheckText(age)) + '</span>';
+                '<span>' + (age === null
+                    ? 'Количество ещё не сообщали'
+                    : (isFresh ? 'Обновлено: ' : 'Последнее обновление: ') +
+                        getLastCheckText(age) +
+                        (isFresh ? '' : ' · данные устарели')) + '</span>';
         })
         .catch(error => console.warn('Не удалось обновить свободные места:', error));
 
@@ -1758,7 +1778,12 @@ window.openCapacityReportModal = async function () {
     modal.id = 'pnCapacityReportModal';
     modal.className = 'pn-capacity-modal-backdrop';
     const storedFreeSpots = Number(currentParkingData?.availableSpots);
-    const currentValue = Number.isInteger(storedFreeSpots) && storedFreeSpots >= 0
+    const storedAvailabilityAt = Number(currentParkingData?.availabilityUpdatedAt) || 0;
+    const storedAvailabilityAge = Date.now() - storedAvailabilityAt;
+    const currentValue = storedAvailabilityAt > 0 &&
+        storedAvailabilityAge >= 0 &&
+        storedAvailabilityAge <= 30 * 60 * 1000 &&
+        Number.isInteger(storedFreeSpots) && storedFreeSpots >= 0
         ? Math.min(500, storedFreeSpots)
         : '';
     let reportMarkup = '';
