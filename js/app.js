@@ -1897,7 +1897,7 @@ window.openCapacityReportModal = async function () {
                 });
                 const result = await response.json();
                 if (!response.ok || !result.success) throw new Error(result.error || 'Не удалось отправить сообщение');
-                showToast('Сообщение отправлено. Ожидаются два подтверждения.');
+                showToast('Сообщение отправлено. Ожидается подтверждение другого пользователя.');
                 close();
                 window.openCapacityReportModal();
             } catch (error) {
@@ -1932,7 +1932,7 @@ window.openCapacityReportModal = async function () {
                         close();
                     }
                 } else {
-                    showToast('Подтверждение учтено. Нужно ещё одно.');
+                    showToast('Подтверждение учтено. Данные ещё проверяются.');
                     close();
                     window.openCapacityReportModal();
                 }
