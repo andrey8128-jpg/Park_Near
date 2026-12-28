@@ -3248,3 +3248,76 @@ test('availability report becomes public after one other user confirms it', asyn
     assert.equal(finalStatusResponse.status, 200);
     assert.equal(finalStatus.report, null);
 });
+
+
+test('parking change feed requests a full resync when the cursor is older than retention', async () => {
+    const retentionBefore = await pool.query(
+        'SELECT min_available_cursor FROM parking_changes_retention WHERE id = 1'
+    );
+    assert.equal(retentionBefore.rowCount, 1);
+    const previousCursor = retentionBefore.rows[0].min_available_cursor;
+
+    try {
+        await pool.query(
+            'UPDATE parking_changes_retention SET min_available_cursor = 1 WHERE id = 1'
+        );
+
+        const response = await request('/api/parking-changes?cursor=0&limit=100');
+        const body = await response.json();
+
+        assert.equal(response.status, 200);
+        assert.equal(body.success, true);
+        assert.equal(body.resyncRequired, true);
+        assert.equal(body.minAvailableCursor, '1');
+
+        const snapshot = await pool.query(
+            'SELECT COALESCE(MAX(id), 0)::text AS cursor FROM parking_changes'
+        );
+        assert.equal(body.snapshotCursor, snapshot.rows[0].cursor);
+        assert.equal(Array.isArray(body.changes), false);
+    } finally {
+        await pool.query(
+            'UPDATE parking_changes_retention SET min_available_cursor = $1, updated_at = NOW() WHERE id = 1',
+            [previousCursor]
+        );
+    }
+});
+
+test('parking deletion writes a delete event to the incremental change feed', async () => {
+    const user = await createUser();
+    const parking = await createParking(user.id);
+
+    try {
+        const response = await request('/api/parkings/' + encodeURIComponent(parking.id), {
+            token: user.token,
+            method: 'DELETE'
+        });
+        assert.equal(response.status, 200);
+
+        const event = await pool.query(
+            "SELECT id, operation, data FROM parking_changes WHERE parking_id = $1 ORDER BY id DESC LIMIT 1",
+            [parking.id]
+        );
+        assert.equal(event.rowCount, 1);
+        assert.equal(event.rows[0].operation, 'delete');
+        assert.equal(event.rows[0].data, null);
+
+        const cursor = (BigInt(event.rows[0].id) - 1n).toString();
+        const feedResponse = await request(
+            '/api/parking-changes?cursor=' + cursor + '&limit=100'
+        );
+        const feed = await feedResponse.json();
+        assert.equal(feedResponse.status, 200);
+        assert.equal(feed.success, true);
+        assert.ok(feed.changes.some(change =>
+            change.parkingId === parking.id &&
+            change.operation === 'delete' &&
+            change.parking === null
+        ));
+    } finally {
+        await pool.query('DELETE FROM parking_changes WHERE parking_id = $1', [parking.id]);
+        await pool.query('DELETE FROM parkings WHERE id = $1', [parking.id]);
+        await pool.query('DELETE FROM parking_changes WHERE parking_id = $1', [parking.id]);
+        await pool.query('DELETE FROM users WHERE id = $1', [user.id]);
+    }
+});
