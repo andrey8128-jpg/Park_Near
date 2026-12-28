@@ -192,17 +192,37 @@ window.getParkingOccupancyStatus = function(parking) {
         0,
         Math.floor(Number(parking?.totalSpots) || 0)
     );
-
-    const occupied = Math.max(
+    const storedOccupied = Math.max(
         0,
         Math.min(
             total,
             Math.floor(Number(parking?.occupiedSpots) || 0)
         )
     );
-    const free = Math.max(0, total - occupied);
-    const rawUpdatedAt =
-        parking?.lastUpdatedAt ?? parking?.timestamp ?? null;
+    const rawAvailabilityUpdatedAt = Number(parking?.availabilityUpdatedAt) || 0;
+    const availabilityAgeMs = Date.now() - rawAvailabilityUpdatedAt;
+    const reportedFree = Number(parking?.availableSpots);
+    const hasFreshReportedAvailability =
+        rawAvailabilityUpdatedAt > 0 &&
+        availabilityAgeMs >= 0 &&
+        availabilityAgeMs <= 30 * 60 * 1000 &&
+        parking?.availableSpots !== null &&
+        parking?.availableSpots !== undefined &&
+        Number.isInteger(reportedFree) &&
+        reportedFree >= 0 &&
+        reportedFree <= total;
+
+    // Подтверждённое значение свободных мест является общим источником
+    // для карточки, маркера и кластера, пока оно не устарело.
+    const free = total <= 0
+        ? 0
+        : hasFreshReportedAvailability
+            ? reportedFree
+            : Math.max(0, total - storedOccupied);
+    const occupied = total > 0 ? total - free : storedOccupied;
+    const rawUpdatedAt = hasFreshReportedAvailability
+        ? rawAvailabilityUpdatedAt
+        : parking?.lastUpdatedAt ?? parking?.timestamp ?? null;
     let updatedAt = 0;
 
     if (typeof rawUpdatedAt === 'number') {
