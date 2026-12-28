@@ -7114,6 +7114,7 @@ app.patch('/api/parkings/:id', requireAuth, requireRegisteredUser, parkingManage
 app.post(
     '/api/parkings/:id/delete-suggestions',
     requireAuth,
+    requireRegisteredUser,
     parkingManagementRateLimiter,
     async (req, res) => {
         const reason = typeof req.body?.reason === 'string' ? req.body.reason.trim() : '';
