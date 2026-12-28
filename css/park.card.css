@@ -720,6 +720,49 @@
     border-color: var(--card-border);
     color: var(--text-secondary);
 }
+.pn-card-pending-report {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    margin-top: 10px;
+    padding: 10px 12px;
+    border: 1px solid var(--orange);
+    border-radius: 12px;
+    background: var(--status-limited-bg);
+    color: var(--text-primary);
+}
+.pn-card-pending-report[hidden] { display: none; }
+.pn-card-pending-report-heading {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+}
+.pn-card-pending-report-heading strong {
+    font-size: 12px;
+    font-weight: 750;
+}
+.pn-card-pending-report-heading span {
+    color: var(--orange);
+    font-size: 11px;
+    font-weight: 700;
+}
+.pn-card-pending-report-value {
+    display: flex;
+    align-items: baseline;
+    gap: 5px;
+}
+.pn-card-pending-report-value strong {
+    color: var(--orange);
+    font-size: 22px;
+    line-height: 1.1;
+    font-weight: 800;
+}
+.pn-card-pending-report-value span,
+.pn-card-pending-report-confirmations {
+    color: var(--text-secondary);
+    font-size: 12px;
+}
 .pn-card-availability-top {
     display: flex;
     align-items: center;
