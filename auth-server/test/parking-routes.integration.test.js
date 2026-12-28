@@ -144,49 +144,57 @@ test('public parking detail and list endpoints expose only allowlisted fields', 
         manualOccupiedSpots: 4
     });
 
-    const detailResponse = await request(`/api/parkings/${encodeURIComponent(parking.id)}`);
-    assert.equal(detailResponse.status, 200);
-    const detailBody = await detailResponse.json();
-    assert.equal(detailBody.success, true);
+    try {
+        const detailResponse = await request(`/api/parkings/${encodeURIComponent(parking.id)}`);
+        assert.equal(detailResponse.status, 200);
+        const detailBody = await detailResponse.json();
+        assert.equal(detailBody.success, true);
 
-    const listResponse = await request('/api/parkings?city=Берлин&limit=500');
-    assert.equal(listResponse.status, 200);
-    const listBody = await listResponse.json();
-    assert.equal(listBody.success, true);
+        const listResponse = await request('/api/parkings?city=Берлин&limit=500');
+        assert.equal(listResponse.status, 200);
+        const listBody = await listResponse.json();
+        assert.equal(listBody.success, true);
 
-    const detail = detailBody.parking;
-    const listed = listBody.parkings.find(item => item.id === parking.id);
-    assert.ok(listed, 'The test parking must be present in the public list');
+        const detail = detailBody.parking;
+        const listed = listBody.parkings.find(item => item.id === parking.id);
+        assert.ok(listed, 'The test parking must be present in the public list');
 
-    const changeInsert = await pool.query(
-        'INSERT INTO parking_changes (parking_id, operation, data) VALUES ($1, \'upsert\', $2::jsonb) RETURNING id',
-        [parking.id, JSON.stringify(parking.data)]
-    );
-    const changesResponse = await request('/api/parking-changes?cursor=0&limit=500');
-    assert.equal(changesResponse.status, 200);
-    const changesBody = await changesResponse.json();
-    const changedParking = changesBody.changes.find(
-        item => item.cursor === String(changeInsert.rows[0].id)
-    )?.parking;
-    assert.ok(changedParking, 'The test parking must be present in the public change feed');
+        const changeRow = await pool.query(
+            "SELECT id FROM parking_changes WHERE parking_id = $1 AND operation = 'upsert' ORDER BY id DESC LIMIT 1",
+            [parking.id]
+        );
+        assert.equal(changeRow.rowCount, 1);
+        const feedCursor = (BigInt(changeRow.rows[0].id) - 1n).toString();
+        const changesResponse = await request(`/api/parking-changes?cursor=${feedCursor}&limit=500`);
+        assert.equal(changesResponse.status, 200);
+        const changesBody = await changesResponse.json();
+        const changedParking = changesBody.changes.find(
+            item => item.cursor === String(changeRow.rows[0].id)
+        )?.parking;
+        assert.ok(changedParking, 'The test parking must be present in the public change feed');
 
-    const expectedPublicKeys = [
-        'authorId', 'city', 'coordinates', 'houseNumber', 'id', 'lat', 'lng',
-        'name', 'occupiedSpots', 'region', 'street', 'totalSpots'
-    ];
-    assert.deepEqual(Object.keys(detail).sort(), expectedPublicKeys);
-    assert.deepEqual(Object.keys(listed).sort(), expectedPublicKeys);
-    assert.deepEqual(Object.keys(changedParking).sort(), expectedPublicKeys);
-    assert.equal(detail.name, parking.data.name);
-    assert.deepEqual(detail.coordinates, validCoordinates);
+        const expectedPublicKeys = [
+            'authorId', 'city', 'coordinates', 'houseNumber', 'id', 'lat', 'lng',
+            'name', 'occupiedSpots', 'region', 'street', 'totalSpots'
+        ];
+        assert.deepEqual(Object.keys(detail).sort(), expectedPublicKeys);
+        assert.deepEqual(Object.keys(listed).sort(), expectedPublicKeys);
+        assert.deepEqual(Object.keys(changedParking).sort(), expectedPublicKeys);
+        assert.equal(detail.name, parking.data.name);
+        assert.deepEqual(detail.coordinates, validCoordinates);
 
-    for (const forbiddenField of [
-        'privateNotes', 'internalToken', 'moderationData', 'history',
-        'authorName', 'authorUsername', 'manualOccupiedSpots'
-    ]) {
-        assert.equal(Object.hasOwn(detail, forbiddenField), false, `Detail response leaked ${forbiddenField}`);
-        assert.equal(Object.hasOwn(listed, forbiddenField), false, `List response leaked ${forbiddenField}`);
-        assert.equal(Object.hasOwn(changedParking, forbiddenField), false, `Change feed leaked ${forbiddenField}`);
+        for (const forbiddenField of [
+            'privateNotes', 'internalToken', 'moderationData', 'history',
+            'authorName', 'authorUsername', 'manualOccupiedSpots'
+        ]) {
+            assert.equal(Object.hasOwn(detail, forbiddenField), false, `Detail response leaked ${forbiddenField}`);
+            assert.equal(Object.hasOwn(listed, forbiddenField), false, `List response leaked ${forbiddenField}`);
+            assert.equal(Object.hasOwn(changedParking, forbiddenField), false, `Change feed leaked ${forbiddenField}`);
+        }
+    } finally {
+        await pool.query('DELETE FROM parking_changes WHERE parking_id = $1', [parking.id]);
+        await pool.query('DELETE FROM parkings WHERE id = $1', [parking.id]);
+        await pool.query('DELETE FROM parking_changes WHERE parking_id = $1', [parking.id]);
     }
 });
 
