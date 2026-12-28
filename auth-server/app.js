@@ -5968,7 +5968,7 @@ app.post(
 // ============================================
 // ПОДТВЕРЖДЕНИЕ ПАРКОВКИ
 // ============================================
-app.post('/api/parkings/:id/confirm', requireAuth, parkingConfirmIpRateLimiter, confirmRateLimiter, async (req, res) => {
+app.post('/api/parkings/:id/confirm', requireAuth, requireRegisteredUser, parkingConfirmIpRateLimiter, confirmRateLimiter, async (req, res) => {
     let client;
     try {
         client = await pool.connect();
