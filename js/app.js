@@ -1493,14 +1493,14 @@ if (hasOccupancy) {
         )} назад`;
     }
     const lastCheckText = getLastCheckText(ageMinutes);
-    const capacityReportLabel = Number.isInteger(Number(data.availableSpots))
+    const capacityReportLabel = data.availableSpots !== null && data.availableSpots !== undefined && Number.isInteger(Number(data.availableSpots))
         ? `Свободно ${Number(data.availableSpots)} мест · обновить`
         : 'Указать свободные места';
     // ===================== ПАРКОВОЧНАЯ СЕССИЯ =====================
     // Проверка сессии выполняется после показа карточки, чтобы сеть не блокировала её открытие.
     let parkingSessionButton = '';
     // ===================== КОМПАКТНАЯ КАРТОЧКА ПАРКОВКИ =====================
-    const reportedFreeSpots = Number.isInteger(Number(data.availableSpots))
+    const reportedFreeSpots = data.availableSpots !== null && data.availableSpots !== undefined && Number.isInteger(Number(data.availableSpots))
         ? Math.max(0, Number(data.availableSpots))
         : null;
     const availabilityStatus = reportedFreeSpots === null
