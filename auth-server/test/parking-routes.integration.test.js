@@ -158,12 +158,25 @@ test('public parking detail and list endpoints expose only allowlisted fields', 
     const listed = listBody.parkings.find(item => item.id === parking.id);
     assert.ok(listed, 'The test parking must be present in the public list');
 
+    const changeInsert = await pool.query(
+        'INSERT INTO parking_changes (parking_id, operation, data) VALUES ($1, \'upsert\', $2::jsonb) RETURNING id',
+        [parking.id, JSON.stringify(parking.data)]
+    );
+    const changesResponse = await request('/api/parking-changes?cursor=0&limit=500');
+    assert.equal(changesResponse.status, 200);
+    const changesBody = await changesResponse.json();
+    const changedParking = changesBody.changes.find(
+        item => item.cursor === String(changeInsert.rows[0].id)
+    )?.parking;
+    assert.ok(changedParking, 'The test parking must be present in the public change feed');
+
     const expectedPublicKeys = [
         'authorId', 'city', 'coordinates', 'houseNumber', 'id', 'lat', 'lng',
         'name', 'occupiedSpots', 'region', 'street', 'totalSpots'
     ];
     assert.deepEqual(Object.keys(detail).sort(), expectedPublicKeys);
     assert.deepEqual(Object.keys(listed).sort(), expectedPublicKeys);
+    assert.deepEqual(Object.keys(changedParking).sort(), expectedPublicKeys);
     assert.equal(detail.name, parking.data.name);
     assert.deepEqual(detail.coordinates, validCoordinates);
 
@@ -173,6 +186,7 @@ test('public parking detail and list endpoints expose only allowlisted fields', 
     ]) {
         assert.equal(Object.hasOwn(detail, forbiddenField), false, `Detail response leaked ${forbiddenField}`);
         assert.equal(Object.hasOwn(listed, forbiddenField), false, `List response leaked ${forbiddenField}`);
+        assert.equal(Object.hasOwn(changedParking, forbiddenField), false, `Change feed leaked ${forbiddenField}`);
     }
 });
 
