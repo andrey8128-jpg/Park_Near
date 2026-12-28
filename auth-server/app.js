@@ -684,6 +684,58 @@ async function initializeDatabase() {
             }
             await indexClient.query('CREATE INDEX CONCURRENTLY IF NOT EXISTS ' + coordinateIndex.name + ' ON parkings (' + coordinateIndex.expression + ')');
         }
+        // Защита инварианта: у пользователя может быть не более одной активной сессии.
+        // Сначала проверяем legacy-данные. Не удаляем и не меняем сессии автоматически.
+        const duplicateActiveSessions = await indexClient.query(
+            `SELECT data->>'userId' AS user_id, COUNT(*)::int AS session_count
+             FROM parking_sessions
+             WHERE data->>'active' = 'true'
+               AND NULLIF(data->>'userId', '') IS NOT NULL
+             GROUP BY data->>'userId'
+             HAVING COUNT(*) > 1
+             LIMIT 10`
+        );
+        if (duplicateActiveSessions.rowCount > 0) {
+            throw new Error(
+                'Невозможно создать idx_parking_sessions_one_active_per_user: найдены пользователи с несколькими активными сессиями: ' +
+                duplicateActiveSessions.rows.map(row => row.user_id + ' (' + row.session_count + ')').join(', ')
+            );
+        }
+        const activeUserIndex = await indexClient.query(
+            `SELECT index_relation.relkind, index_namespace.nspname AS index_schema,
+                    index_state.indisvalid, index_state.indisready,
+                    table_relation.relname AS table_name,
+                    table_namespace.nspname AS table_schema
+             FROM pg_class AS index_relation
+             JOIN pg_namespace AS index_namespace ON index_namespace.oid = index_relation.relnamespace
+             LEFT JOIN pg_index AS index_state ON index_state.indexrelid = index_relation.oid
+             LEFT JOIN pg_class AS table_relation ON table_relation.oid = index_state.indrelid
+             LEFT JOIN pg_namespace AS table_namespace ON table_namespace.oid = table_relation.relnamespace
+             WHERE index_namespace.nspname = current_schema()
+               AND index_relation.relname = 'idx_parking_sessions_one_active_per_user'`
+        );
+        if (activeUserIndex.rows.length > 0) {
+            const existingIndex = activeUserIndex.rows[0];
+            if (!['i', 'I'].includes(existingIndex.relkind)) {
+                throw new Error('Имя idx_parking_sessions_one_active_per_user занято не индексом');
+            }
+            const isExpectedIndex =
+                existingIndex.table_schema === existingIndex.index_schema &&
+                existingIndex.table_name === 'parking_sessions';
+            if (!existingIndex.indisvalid || !existingIndex.indisready || !isExpectedIndex) {
+                await indexClient.query(
+                    'DROP INDEX CONCURRENTLY IF EXISTS idx_parking_sessions_one_active_per_user'
+                );
+            }
+        }
+        await indexClient.query(
+            `CREATE UNIQUE INDEX CONCURRENTLY IF NOT EXISTS
+                idx_parking_sessions_one_active_per_user
+             ON parking_sessions ((data->>'userId'))
+             WHERE data->>'active' = 'true'
+               AND NULLIF(data->>'userId', '') IS NOT NULL`
+        );
+
         const activeParkingIndex = await indexClient.query(
             `SELECT
                 index_relation.relkind,
@@ -3093,6 +3145,13 @@ app.post(
                     }
                     updates.manualOccupiedSpots = occupancy.manualOccupied;
                     updates.occupiedSpots = occupancy.totalOccupied;
+                    // Вместимость изменилась: прежнее подтверждение свободных мест больше недостоверно.
+                    delete updates.availableSpots;
+                    delete updates.availabilityUpdatedAt;
+                    await client.query(
+                        "UPDATE parking_availability_reports SET status = 'stale', updated_at = NOW() WHERE parking_id = $1 AND status = 'pending'",
+                        [moderation.parking_id]
+                    );
                 }
                 if (
                     updates.street !== undefined ||
@@ -5252,16 +5311,58 @@ app.post('/api/push/parking-reminder-actions/still-here', async (req, res) => {
     const client = await pool.connect();
     try {
         await client.query('BEGIN');
-        const capability = await client.query(
-            `SELECT tokens.id, tokens.session_id, sessions.data AS session_data, users.data AS user_data
-             FROM parking_reminder_action_tokens AS tokens
-             JOIN parking_sessions AS sessions ON sessions.id = tokens.session_id AND sessions.data->>'userId' = tokens.user_id
-             JOIN users ON users.id = tokens.user_id
-             WHERE tokens.token_hash = $1 AND tokens.expires_at > NOW() AND tokens.used_at IS NULL
-             FOR UPDATE OF tokens, sessions, users`, [tokenHash]
+        // Единый порядок блокировок для операций пользователя: advisory -> user -> session -> action token.
+        const tokenOwner = await client.query(
+            `SELECT user_id FROM parking_reminder_action_tokens
+             WHERE token_hash = $1 AND expires_at > NOW() AND used_at IS NULL`,
+            [tokenHash]
         );
-        if (!capability.rowCount) { await client.query('ROLLBACK'); return res.status(410).json({ success: false, error: 'Действие уже использовано или истекло' }); }
-        const row = capability.rows[0];
+        if (!tokenOwner.rowCount) {
+            await client.query('ROLLBACK');
+            return res.status(410).json({ success: false, error: 'Действие уже использовано или истекло' });
+        }
+        const userId = String(tokenOwner.rows[0].user_id);
+        await client.query('SELECT pg_advisory_xact_lock(hashtext($1))', [userId]);
+        const userResult = await client.query(
+            'SELECT data FROM users WHERE id = $1 FOR SHARE',
+            [userId]
+        );
+        if (!userResult.rowCount) {
+            await client.query('ROLLBACK');
+            return res.status(410).json({ success: false, error: 'Действие уже использовано или истекло' });
+        }
+        const sessionResult = await client.query(
+            `SELECT id, data FROM parking_sessions
+             WHERE id = (
+                 SELECT session_id FROM parking_reminder_action_tokens
+                 WHERE token_hash = $1 AND user_id = $2
+                   AND expires_at > NOW() AND used_at IS NULL
+             )
+               AND data->>'userId' = $2
+             FOR UPDATE`,
+            [tokenHash, userId]
+        );
+        if (!sessionResult.rowCount) {
+            await client.query('ROLLBACK');
+            return res.status(410).json({ success: false, error: 'Действие уже использовано или истекло' });
+        }
+        const capability = await client.query(
+            `SELECT id, session_id FROM parking_reminder_action_tokens
+             WHERE token_hash = $1 AND user_id = $2
+               AND expires_at > NOW() AND used_at IS NULL
+             FOR UPDATE`,
+            [tokenHash, userId]
+        );
+        if (!capability.rowCount || capability.rows[0].session_id !== sessionResult.rows[0].id) {
+            await client.query('ROLLBACK');
+            return res.status(410).json({ success: false, error: 'Действие уже использовано или истекло' });
+        }
+        const row = {
+            id: capability.rows[0].id,
+            session_id: sessionResult.rows[0].id,
+            session_data: sessionResult.rows[0].data,
+            user_data: userResult.rows[0].data
+        };
         const active = row.session_data?.active === true || row.session_data?.active === 'true';
         const preferences = normalizeNotificationPreferences(row.user_data?.notificationPreferences);
         if (!active || !preferences.parkingReminders) { await client.query('ROLLBACK'); return res.status(409).json({ success: false, error: 'Парковочная сессия завершена или напоминания отключены' }); }
@@ -5304,18 +5405,19 @@ app.delete(
                 });
             }
             await client.query('BEGIN');
-            if (req.pushReminderActionTokenId) {
-                const tokenResult = await client.query(
-                    `SELECT id FROM parking_reminder_action_tokens WHERE id = $1 AND user_id = $2 AND expires_at > NOW() AND used_at IS NULL FOR UPDATE`,
-                    [req.pushReminderActionTokenId, userId]
-                );
-                if (!tokenResult.rowCount) { await client.query('ROLLBACK'); return res.status(410).json({ success: false, error: 'Кнопка уже использована или истекла' }); }
-            }
-            // Блокируем параллельные операции пользователя.
+            // Единый порядок блокировок: advisory -> user -> session -> action token.
             await client.query(
                 'SELECT pg_advisory_xact_lock(hashtext($1))',
                 [userId]
             );
+            const userResult = await client.query(
+                'SELECT id FROM users WHERE id = $1 FOR SHARE',
+                [userId]
+            );
+            if (!userResult.rowCount) {
+                await client.query('ROLLBACK');
+                return res.status(401).json({ success: false, error: 'Сессия пользователя недействительна. Войдите снова.' });
+            }
             // Находим активную сессию именно этой парковки.
             const sessionResult = await client.query(
                 `SELECT id, data
@@ -5337,6 +5439,19 @@ app.delete(
             }
             const sessionRow = sessionResult.rows[0];
             const session = sessionRow.data;
+            if (req.pushReminderActionTokenId) {
+                const tokenResult = await client.query(
+                    `SELECT id FROM parking_reminder_action_tokens
+                     WHERE id = $1 AND user_id = $2 AND session_id = $3
+                       AND expires_at > NOW() AND used_at IS NULL
+                     FOR UPDATE`,
+                    [req.pushReminderActionTokenId, userId, sessionRow.id]
+                );
+                if (!tokenResult.rowCount) {
+                    await client.query('ROLLBACK');
+                    return res.status(410).json({ success: false, error: 'Кнопка уже использована или истекла' });
+                }
+            }
             const endedAt = Date.now();
             // Блокируем парковку от параллельного изменения.
             const parkingResult = await client.query(
