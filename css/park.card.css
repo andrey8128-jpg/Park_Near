@@ -1815,3 +1815,186 @@ body.pn-history-modal-open {
     .pn-card-availability { padding: 10px; margin-bottom: 9px; }
     .pn-card-pending-report { margin-top: 8px; padding-top: 8px; }
 }
+
+
+/* Компактная компоновка карточки парковки по утверждённому макету */
+.pn-card {
+    padding: 8px 12px 11px;
+}
+.pn-card .parking-card-handle {
+    margin-bottom: 9px;
+}
+.pn-card-header {
+    margin-bottom: 9px;
+    padding-right: 42px;
+}
+.pn-card-title-row {
+    gap: 5px;
+}
+.pn-card-name {
+    font-size: 15px;
+    line-height: 1.2;
+}
+.pn-card-favorite,
+.pn-card-edit-icon {
+    flex-basis: 28px;
+    width: 28px;
+    height: 28px;
+    font-size: 19px;
+}
+.pn-card .parking-card-street {
+    margin-top: 4px;
+    font-size: 11px;
+    line-height: 1.3;
+}
+.pn-card-availability {
+    padding: 9px 10px;
+    margin-bottom: 8px;
+    border-radius: 14px;
+}
+.pn-card-availability-icon {
+    flex-basis: 29px;
+    width: 29px;
+    height: 29px;
+}
+.pn-card-availability-state > strong {
+    font-size: 14px;
+}
+.pn-card-availability-count {
+    gap: 4px;
+    padding-left: 8px;
+}
+.pn-card-availability-count strong {
+    font-size: 21px;
+}
+.pn-card-availability-count span {
+    font-size: 10px;
+}
+.pn-card-availability-legend {
+    margin-top: 5px;
+    font-size: 10px;
+}
+.pn-card-pending-report {
+    gap: 3px;
+    margin-top: 7px;
+    padding: 7px 9px;
+    border: 1px solid var(--orange);
+    border-radius: 11px;
+    background: var(--status-limited-bg);
+}
+.pn-card-pending-report-heading strong {
+    font-size: 11px;
+}
+.pn-card-pending-report-heading span {
+    padding: 3px 7px;
+    font-size: 9px;
+}
+.pn-card-pending-report-value strong {
+    font-size: 19px;
+}
+.pn-card-pending-report-value span,
+.pn-card-pending-report-confirmations {
+    font-size: 10px;
+    line-height: 1.3;
+}
+.pn-card-details {
+    gap: 8px;
+    margin: 0 0 8px;
+    padding-bottom: 8px;
+}
+.pn-card-detail {
+    gap: 6px;
+}
+.pn-card-detail + .pn-card-detail {
+    padding-left: 8px;
+}
+.pn-card-detail-icon {
+    flex-basis: 16px;
+    width: 16px;
+    font-size: 15px;
+}
+.pn-card-detail-copy {
+    gap: 2px;
+}
+.pn-card-detail-copy strong {
+    font-size: 11px;
+}
+.pn-card-detail-copy span {
+    font-size: 9px;
+}
+.pn-capacity-report-trigger {
+    min-height: 40px;
+    margin: 6px 0 7px;
+    padding: 7px 10px;
+    gap: 8px;
+    font-size: 12px;
+}
+.pn-card-bottom-actions {
+    gap: 7px;
+}
+.pn-card-bottom-actions .pn-card-park-btn {
+    min-height: 48px;
+    font-size: 13px;
+}
+.pn-card-bottom-actions .pn-card-icon-btn {
+    flex-basis: 44px;
+    width: 44px;
+    height: 44px;
+    font-size: 19px;
+}
+@media (max-width: 420px) {
+    .pn-card {
+        padding: 8px 11px 10px;
+        max-height: 82vh;
+        max-height: 82dvh;
+    }
+    .pn-card-header {
+        margin-bottom: 8px;
+        padding-right: 38px;
+    }
+    .pn-card-name {
+        font-size: 14px;
+    }
+    .pn-card-favorite,
+    .pn-card-edit-icon {
+        flex-basis: 26px;
+        width: 26px;
+        height: 26px;
+        font-size: 18px;
+    }
+    .pn-card-availability {
+        padding: 8px 9px;
+        margin-bottom: 7px;
+    }
+    .pn-card-availability-state > strong {
+        font-size: 13px;
+    }
+    .pn-card-availability-count strong {
+        font-size: 19px;
+    }
+    .pn-card-availability-count span {
+        font-size: 9px;
+    }
+    .pn-card-details {
+        gap: 6px;
+        margin-bottom: 7px;
+        padding-bottom: 7px;
+    }
+    .pn-card-detail + .pn-card-detail {
+        padding-left: 6px;
+    }
+    .pn-card-detail-copy strong {
+        font-size: 10px;
+    }
+    .pn-card-detail-copy span {
+        font-size: 9px;
+    }
+    .pn-card-bottom-actions .pn-card-park-btn {
+        min-height: 46px;
+    }
+    .pn-card-bottom-actions .pn-card-icon-btn {
+        flex-basis: 42px;
+        width: 42px;
+        height: 42px;
+    }
+}
