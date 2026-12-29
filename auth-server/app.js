@@ -7,6 +7,7 @@ require('dotenv').config({
 const pool = require('./db');
 const { createGracefulShutdown } = require('./graceful-shutdown');
 const { readYandexJsonObject } = require('./yandex-oauth-response');
+const { isValidYandexBrowserNonce } = require('./yandex-oauth-state');
 const webpush = require('web-push');
 const {
     resolveSafePushEndpoint,
@@ -1878,6 +1879,10 @@ app.get('/auth/yandex', yandexStartRateLimiter, async (req, res) => {
         if (!clientId || !redirectUri) {
             return res.status(503).send('Яндекс ID не настроен на сервере');
         }
+        const browserNonce = req.query.browser_nonce;
+        if (!isValidYandexBrowserNonce(browserNonce)) {
+            return res.status(400).send('Некорректная OAuth-транзакция браузера');
+        }
         const state = crypto.randomBytes(32).toString('hex');
         const verifier = crypto.randomBytes(48).toString('base64url');
         const challenge = crypto
@@ -1894,6 +1899,7 @@ app.get('/auth/yandex', yandexStartRateLimiter, async (req, res) => {
                 state,
                 JSON.stringify({
                     provider: 'yandex',
+                    browserNonce,
                     verifier,
                     expiresAt: Date.now() + 10 * 60 * 1000
                 })
@@ -1955,6 +1961,7 @@ app.get('/auth/yandex/callback', yandexCallbackRateLimiter, async (req, res) => 
         const stateData = stateResult.rows[0].data;
         if (
             stateData.provider !== 'yandex' ||
+            !isValidYandexBrowserNonce(stateData.browserNonce) ||
             Number(stateData.expiresAt) < Date.now()
         ) {
             return res.redirect(
@@ -2057,9 +2064,11 @@ if (
                 })
             ]
         );
-        return res.redirect(
-            `${frontendUrl}/?yandex_code=${handoffCode}`
-        );
+        const callbackParams = new URLSearchParams({
+            yandex_code: handoffCode,
+            yandex_nonce: stateData.browserNonce
+        });
+        return res.redirect(`${frontendUrl}/?${callbackParams.toString()}`);
     } catch (error) {
         console.error('Ошибка авторизации Яндекс:', error.message);
         return res.redirect(
