@@ -83,6 +83,7 @@ syncSystemChromeTheme();
     let highlightedParkings = {};
     let lastClickTime = 0;
     let lastDataRefresh = 0;
+    let homePanelRenderVersion = 0;
     const REFRESH_INTERVAL_MS = 60000;
     let lastClickParkingId = null;
     let clickTimeout = null;
@@ -4200,6 +4201,7 @@ async function loadUserData(type, content) {
     }
 
 function showPanel(type, keepFilter = false) {
+    homePanelRenderVersion++;
     // При переходе на другую вкладку закрываем карточку
     const sheet = document.getElementById('centerSheet');
 
@@ -4593,123 +4595,112 @@ function updateMapTheme() {
             toast.style.transform = 'translateX(-50%) translateY(-20px)';
         }, duration);
     }
-   function renderHomePanel(content) {
-    // 1. Проверка контейнера (если content не передан или удален)
+function renderHomePanel(content) {
     if (!content) {
         content = document.getElementById('panelContent');
         if (!content) {
-            console.error('❌ renderHomePanel: контейнер panelContent не найден');
+            console.error('renderHomePanel: контейнер panelContent не найден');
             return;
         }
     }
-        console.log(
-    'ПРОВЕРКА renderHomePanel:',
-    'loadAllParkings =', typeof loadAllParkings,
-    'window.loadAllParkings =', typeof window.loadAllParkings
-  );
-   const parkingLoader =
-    typeof window.loadAllParkings === 'function'
-        ? window.loadAllParkings
-        : typeof loadAllParkings === 'function'
-            ? loadAllParkings
-            : null;
 
-if (!parkingLoader) {
-    console.error('❌ loadAllParkings действительно отсутствует', {
-        local: typeof loadAllParkings,
-        global: typeof window.loadAllParkings,
-        scripts: [...document.scripts].map(script => script.src).filter(Boolean)
-    });
+    const renderVersion = homePanelRenderVersion;
+    const isCurrentHome = () =>
+        renderVersion === homePanelRenderVersion &&
+        document.getElementById('panel')?.classList.contains('active') &&
+        document.getElementById('panelTitle')?.textContent === 'Главная';
 
-    content.innerHTML =
-        '<div class="empty-state"><p>Не удалось найти функцию загрузки парковок.</p></div>';
-    return;
-}
-    if (typeof renderHomeContent !== 'function') {
-        content.innerHTML = '<div class="empty-state"><p>⚠️ Ошибка: функция отрисовки главной не найдена</p></div>';
-        console.error('❌ renderHomeContent не определена.');
+    const parkingLoader =
+        typeof window.loadAllParkings === 'function'
+            ? window.loadAllParkings
+            : typeof loadAllParkings === 'function'
+                ? loadAllParkings
+                : null;
+
+    if (!parkingLoader || typeof renderHomeContent !== 'function') {
+        content.innerHTML = '<div class="empty-state"><p>Не удалось открыть главную. Попробуйте обновить приложение.</p></div>';
+        console.error('Функции главной страницы недоступны');
         return;
     }
-    // 3. Работа с кешем
-    const cached = localStorage.getItem('parkingCache');
-    let cacheData = null;
-    if (cached) {
+
+    // Сначала используем кэш в памяти, затем последний сохранённый снимок.
+    let cacheData = Object.keys(parkingDataCache).length
+        ? parkingDataCache
+        : null;
+
+    if (!cacheData) {
         try {
-            const cache = JSON.parse(cached);
-            if (cache && cache.data) {
-                cacheData = cache.data;
-                parkingDataCache = cacheData;
-                renderHomeContent(content, null);
-                const list = document.getElementById('homeParkingList');
-                if (list) {
-                    list.insertAdjacentHTML('beforeend', '<div class="loading-indicator" style="text-align:center; color:var(--text-secondary); font-size:13px; margin-top:8px;"> Обновление данных...</div>');
+            const cached = localStorage.getItem('parkingCache');
+            if (cached) {
+                const parsedCache = JSON.parse(cached);
+                if (parsedCache?.data && typeof parsedCache.data === 'object') {
+                    cacheData = parsedCache.data;
+                    parkingDataCache = cacheData;
+                    lastDataRefresh = Number(parsedCache.timestamp) || 0;
+                } else {
+                    localStorage.removeItem('parkingCache');
                 }
-            } else {
-                localStorage.removeItem('parkingCache');
-                console.log('🗑️ Удалён устаревший кеш парковок');
             }
-        } catch (e) {
-            console.warn('Ошибка парсинга кеша:', e);
+        } catch (error) {
+            console.warn('Ошибка чтения кеша парковок:', error);
             localStorage.removeItem('parkingCache');
         }
     }
-    if (!cacheData) {
+
+    // Не ждём сеть или GPS: сначала мгновенно показываем локальные данные.
+    if (cacheData) {
+        renderHomeContent(content, null);
+    } else {
         content.innerHTML = '<div class="loading-state"><div class="spinner"></div><p>Загрузка парковок...</p></div>';
     }
-    // 4. Обновление данных
-const lastRefresh = Number(
-    typeof lastDataRefresh !== 'undefined' ? lastDataRefresh : 0
-);
-const refreshInterval =
-    typeof REFRESH_INTERVAL_MS !== 'undefined'
-        ? Number(REFRESH_INTERVAL_MS)
-        : 5 * 60 * 1000;
-const needRefresh =
-    (Date.now() - lastRefresh > refreshInterval) || !cacheData;
+
+    const needRefresh =
+        !cacheData ||
+        Date.now() - (Number(lastDataRefresh) || 0) > REFRESH_INTERVAL_MS;
+
     if (needRefresh) {
-        // Проверяем, есть ли функция геолокации, иначе просто пропускаем её
-        const getCoordsPromise = (async () => {
-    try {
-        if (typeof getUserLocation !== 'function') {
-            return null;
+        const list = document.getElementById('homeParkingList');
+        if (list && cacheData) {
+            list.insertAdjacentHTML(
+                'beforeend',
+                '<div class="loading-indicator" style="text-align:center;color:var(--text-secondary);font-size:13px;margin-top:8px;">Обновление данных...</div>'
+            );
         }
-        return await getUserLocation();
-    } catch (error) {
-        console.warn('Геолокация недоступна:', error);
-        return null;
-    }
-})();
-        Promise.all([
-            parkingLoader(currentCity, true),
-            getCoordsPromise
-        ]).then(([, coords]) => {
-            userLocationForSearch = coords;
-            renderHomeContent(content, coords);
-            const indicator = document.querySelector('.loading-indicator');
-            if (indicator) indicator.remove();
-            console.log('🏠 На главной загружено парковок:', Object.keys(parkingDataCache).length);
-        }).catch((err) => {
-            console.error('❌ Ошибка загрузки парковок:', err);
-            const indicator = document.querySelector('.loading-indicator');
-            if (indicator) indicator.textContent = '⚠️ Не удалось обновить данные';
-        
-            // Если загрузка упала, все равно показываем кеш (если он есть) или пустое состояние
-            if (cacheData) {
-                renderHomeContent(content, null);
+
+        // Обновление сервера выполняется независимо от геолокации.
+        parkingLoader(currentCity, true).then(() => {
+            if (!isCurrentHome()) return;
+            const searchInput = document.getElementById('homeSearchInput');
+            if (searchInput?.value.trim()) {
+                filterHomeParkings();
+            } else if (userLocationForSearch) {
+                showNearbyParkings(userLocationForSearch, 5);
             } else {
+                renderHomeContent(content, null);
+            }
+            document.querySelector('#homeParkingList .loading-indicator')?.remove();
+        }).catch(error => {
+            console.warn('Не удалось обновить парковки для главной:', error);
+            if (!isCurrentHome()) return;
+            const indicator = document.querySelector('#homeParkingList .loading-indicator');
+            if (indicator) indicator.textContent = 'Не удалось обновить данные';
+            if (!cacheData) {
                 content.innerHTML = '<div class="empty-state"><p>Не удалось загрузить данные. Проверьте интернет.</p></div>';
             }
         });
-    } else {
-        const getCoordsPromise = typeof getUserLocation === 'function' 
-            ? getUserLocation().catch(() => null) 
-            : Promise.resolve(null);
+    }
 
-        getCoordsPromise.then(coords => {
+    // GPS влияет только на сортировку ближайших парковок, но не на открытие вкладки.
+    if (typeof getUserLocation === 'function') {
+        getUserLocation().then(coords => {
+            if (!isCurrentHome() || !coords) return;
             userLocationForSearch = coords;
-            renderHomeContent(content, coords);
-        }).catch(() => {
-            renderHomeContent(content, null);
+            const searchInput = document.getElementById('homeSearchInput');
+            if (!searchInput?.value.trim()) {
+                showNearbyParkings(coords, 5);
+            }
+        }).catch(error => {
+            console.warn('Геолокация главной недоступна:', error);
         });
     }
 }

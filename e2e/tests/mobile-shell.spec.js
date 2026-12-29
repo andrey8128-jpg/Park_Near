@@ -869,3 +869,53 @@ test.describe('Yandex OAuth browser transaction', () => {
         expect(await page.evaluate(() => sessionStorage.getItem('parkNearYandexOAuthNonce'))).toBeNull();
     });
 });
+
+test.describe('home tab instant rendering', () => {
+    test.use({ serviceWorkers: 'block' });
+
+    test('renders cached parking cards without waiting for geolocation', async ({ page }) => {
+        await page.addInitScript(() => {
+            localStorage.setItem('parkingCache', JSON.stringify({
+                timestamp: Date.now(),
+                data: {
+                    'home-cache-fixture': {
+                        id: 'home-cache-fixture',
+                        name: 'Instant cache parking',
+                        city: 'Ульяновск',
+                        region: 'Ульяновская область',
+                        address: 'Тестовая улица, 1',
+                        lat: 54.3179,
+                        lng: 48.4024,
+                        totalSpots: 12,
+                        occupiedSpots: 3
+                    }
+                }
+            }));
+
+            Object.defineProperty(navigator, 'geolocation', {
+                configurable: true,
+                value: {
+                    getCurrentPosition() {
+                        // Deliberately never resolve GPS during this test.
+                    }
+                }
+            });
+        });
+
+        await page.goto('/');
+        await page.waitForFunction(() =>
+            typeof window.showPanel === 'function' &&
+            typeof window.loadAllParkings === 'function'
+        );
+
+        await page.evaluate(() => {
+            currentCity = 'Ульяновск';
+            showPanel('home');
+        });
+
+        await expect(page.locator('#homeParkingList'))
+            .toContainText('Instant cache parking');
+        await expect(page.locator('#homeParkingList .loading-state'))
+            .toHaveCount(0);
+    });
+});
