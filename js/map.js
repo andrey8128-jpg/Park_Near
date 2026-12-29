@@ -1826,9 +1826,9 @@ async function performParkingChangesSync() {
             const lng = Number(node.lng);
             if (!Number.isFinite(lat) || !Number.isFinite(lng) ||
                 Math.abs(lat) > 90 || Math.abs(lng) > 180) {
-                delete stagedParkingCache[id];
-                changedIds.add(id);
-                continue;
+                // Do not turn a malformed upsert into a deletion: keep the previous
+                // cache and cursor so this record can be retried after server repair.
+                throw new Error(`Сервер вернул некорректные координаты парковки: ${id}`);
             }
 
             const totalSpots = Math.max(0, Number(node.totalSpots) || 0);
