@@ -596,11 +596,17 @@ test.describe('offline parking change sync reliability', () => {
         await page.route('**/api/parking-changes**', async route => {
             requestCount++;
             if (shouldStall) {
-                await new Promise(resolve => {
-                    route.request().signal?.addEventListener('abort', resolve, { once: true });
-                    setTimeout(resolve, 8_000);
-                });
-                try { await route.abort('timedout'); } catch (error) {}
+                await new Promise(resolve => setTimeout(resolve, 6_500));
+                try { await route.fulfill({
+                    status: 200,
+                    contentType: 'application/json',
+                    body: JSON.stringify({
+                        success: true,
+                        changes: [],
+                        nextCursor: '10',
+                        hasMore: false
+                    })
+                }); } catch (error) {}
                 return;
             }
             await route.fulfill({
