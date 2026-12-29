@@ -4960,13 +4960,22 @@ async function completeYandexLogin() {
         window.location.pathname + window.location.hash
     );
     if (error) {
-        sessionStorage.removeItem('parkNearYandexOAuthNonce');
+        try {
+            sessionStorage.removeItem('parkNearYandexOAuthNonce');
+        } catch (storageError) {
+            console.warn('Не удалось очистить OAuth-транзакцию браузера:', storageError);
+        }
         console.error('Ошибка входа через Яндекс:', error);
         alert('Не удалось войти через Яндекс. Попробуйте ещё раз.');
         return false;
     }
-    const expectedNonce = sessionStorage.getItem('parkNearYandexOAuthNonce');
-    sessionStorage.removeItem('parkNearYandexOAuthNonce');
+    let expectedNonce = null;
+    try {
+        expectedNonce = sessionStorage.getItem('parkNearYandexOAuthNonce');
+        sessionStorage.removeItem('parkNearYandexOAuthNonce');
+    } catch (storageError) {
+        console.warn('Не удалось прочитать OAuth-транзакцию браузера:', storageError);
+    }
     if (
         !/^[a-f0-9]{64}$/i.test(returnedNonce || '') ||
         !/^[a-f0-9]{64}$/i.test(expectedNonce || '') ||
