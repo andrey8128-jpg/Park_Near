@@ -467,3 +467,311 @@ test.describe('full parking resync validation', () => {
         expect(state.parkings['parking-invalid']).toBeUndefined();
     });
 });
+
+
+test.describe('offline parking change sync reliability', () => {
+    test.use({ serviceWorkers: 'block' });
+
+    test('shares concurrent sync calls and keeps cache unchanged when a later page fails', async ({ page }) => {
+        let failSecondPage = true;
+        const requests = [];
+        await page.route('**/api/parking-changes**', async route => {
+            const url = new URL(route.request().url());
+            const cursor = url.searchParams.get('cursor') || '0';
+            requests.push(cursor);
+
+            if (cursor === '10') {
+                await new Promise(resolve => setTimeout(resolve, 150));
+                await route.fulfill({
+                    status: 200,
+                    contentType: 'application/json',
+                    body: JSON.stringify({
+                        success: true,
+                        changes: [{
+                            cursor: '11',
+                            parkingId: 'parking-1',
+                            operation: 'upsert',
+                            parking: {
+                                id: 'parking-1',
+                                name: 'Updated parking',
+                                lat: 55.1,
+                                lng: 37.1,
+                                totalSpots: 10,
+                                occupiedSpots: 3
+                            }
+                        }],
+                        nextCursor: '11',
+                        hasMore: true
+                    })
+                });
+                return;
+            }
+
+            if (failSecondPage) {
+                await route.abort('failed');
+                return;
+            }
+
+            await route.fulfill({
+                status: 200,
+                contentType: 'application/json',
+                body: JSON.stringify({
+                    success: true,
+                    changes: [{
+                        cursor: '12',
+                        parkingId: 'parking-2',
+                        operation: 'upsert',
+                        parking: {
+                            id: 'parking-2',
+                            name: 'Second updated parking',
+                            lat: 55.2,
+                            lng: 37.2,
+                            totalSpots: 8,
+                            occupiedSpots: 2
+                        }
+                    }],
+                    nextCursor: '12',
+                    hasMore: false
+                })
+            });
+        });
+
+        await prepareMapDataHarness(page);
+        await page.waitForFunction(() => Boolean(window.ParkNearOffline));
+        await page.evaluate(async () => {
+            parkingDataCache = {
+                'parking-1': {
+                    id: 'parking-1',
+                    name: 'Original parking',
+                    lat: 55.1,
+                    lng: 37.1,
+                    totalSpots: 10,
+                    occupiedSpots: 1
+                },
+                'parking-2': {
+                    id: 'parking-2',
+                    name: 'Second original parking',
+                    lat: 55.2,
+                    lng: 37.2,
+                    totalSpots: 8,
+                    occupiedSpots: 1
+                }
+            };
+            await window.ParkNearOffline.saveParkings(parkingDataCache);
+            await window.ParkNearOffline.saveUserData('parkingChangesCursor', '10');
+        });
+
+        await page.evaluate(async () => {
+            await Promise.allSettled([
+                window.syncParkingChanges(),
+                window.syncParkingChanges()
+            ]);
+        });
+
+        expect(requests).toEqual(['10', '11']);
+        const failedState = await page.evaluate(async () => ({
+            cursor: await window.ParkNearOffline.getUserData('parkingChangesCursor'),
+            parkings: await window.ParkNearOffline.getParkings()
+        }));
+        expect(failedState.cursor).toBe('10');
+        expect(failedState.parkings['parking-1'].name).toBe('Original parking');
+        expect(failedState.parkings['parking-2'].name).toBe('Second original parking');
+
+        failSecondPage = false;
+        await page.evaluate(() => window.syncParkingChanges());
+        expect(requests).toEqual(['10', '11', '10', '11']);
+
+        const recoveredState = await page.evaluate(async () => ({
+            cursor: await window.ParkNearOffline.getUserData('parkingChangesCursor'),
+            parkings: await window.ParkNearOffline.getParkings()
+        }));
+        expect(recoveredState.cursor).toBe('12');
+        expect(recoveredState.parkings['parking-1'].name).toBe('Updated parking');
+        expect(recoveredState.parkings['parking-2'].name).toBe('Second updated parking');
+    });
+
+    test('aborts a stalled change-feed request and releases the sync lock for retry', async ({ page }) => {
+        let shouldStall = true;
+        let requestCount = 0;
+        await page.route('**/api/parking-changes**', async route => {
+            requestCount++;
+            if (shouldStall) {
+                await new Promise(resolve => setTimeout(resolve, 6_500));
+                try { await route.fulfill({
+                    status: 200,
+                    contentType: 'application/json',
+                    body: JSON.stringify({
+                        success: true,
+                        changes: [],
+                        nextCursor: '10',
+                        hasMore: false
+                    })
+                }); } catch (error) {}
+                return;
+            }
+            await route.fulfill({
+                status: 200,
+                contentType: 'application/json',
+                body: JSON.stringify({
+                    success: true,
+                    changes: [],
+                    nextCursor: '10',
+                    hasMore: false
+                })
+            });
+        });
+
+        await prepareMapDataHarness(page);
+        await page.waitForFunction(() => Boolean(window.ParkNearOffline));
+        await page.evaluate(() =>
+            window.ParkNearOffline.saveUserData('parkingChangesCursor', '10')
+        );
+
+        await page.evaluate(async () => {
+            await Promise.allSettled([
+                window.syncParkingChanges(),
+                window.syncParkingChanges()
+            ]);
+        });
+        expect(requestCount).toBe(1);
+
+        shouldStall = false;
+        await page.evaluate(() => window.syncParkingChanges());
+        expect(requestCount).toBe(2);
+    });
+
+    test('keeps the old cursor when saving a full-resync cursor fails and retries safely', async ({ page }) => {
+        let snapshotRequests = 0;
+        await page.route('**/api/parking-changes**', route => route.fulfill({
+            status: 200,
+            contentType: 'application/json',
+            body: JSON.stringify({
+                success: true,
+                resyncRequired: true,
+                minAvailableCursor: '20',
+                snapshotCursor: '25'
+            })
+        }));
+        await page.route('**/api/parkings**', async route => {
+            snapshotRequests++;
+            await route.fulfill({
+                status: 200,
+                contentType: 'application/json',
+                body: JSON.stringify({
+                    success: true,
+                    parkings: [{
+                        id: 'parking-resynced',
+                        name: 'Resynced parking',
+                        lat: 55.1,
+                        lng: 37.1,
+                        totalSpots: 12,
+                        occupiedSpots: 4
+                    }],
+                    nextCursor: 'parking-resynced',
+                    hasMore: false
+                })
+            });
+        });
+
+        await prepareMapDataHarness(page);
+        await page.waitForFunction(() => Boolean(window.ParkNearOffline));
+        await page.evaluate(async () => {
+            await window.ParkNearOffline.saveUserData('parkingChangesCursor', '10');
+            const originalSaveUserData = window.ParkNearOffline.saveUserData.bind(window.ParkNearOffline);
+            let failOnce = true;
+            window.ParkNearOffline.saveUserData = async (key, value) => {
+                if (key === 'parkingChangesCursor' && failOnce) {
+                    failOnce = false;
+                    throw new Error('Simulated cursor persistence failure');
+                }
+                return originalSaveUserData(key, value);
+            };
+        });
+
+        await page.evaluate(async () => {
+            try {
+                await window.syncParkingChanges();
+            } catch (error) {
+                window.__firstResyncError = error.message;
+            }
+        });
+
+        const failedState = await page.evaluate(async () => ({
+            cursor: await window.ParkNearOffline.getUserData('parkingChangesCursor'),
+            parkings: await window.ParkNearOffline.getParkings(),
+            error: window.__firstResyncError
+        }));
+        expect(failedState.error).toContain('Simulated cursor persistence failure');
+        expect(failedState.cursor).toBe('10');
+        expect(failedState.parkings['parking-resynced'].name).toBe('Resynced parking');
+        expect(snapshotRequests).toBe(1);
+
+        await page.evaluate(() => window.syncParkingChanges());
+        const recoveredState = await page.evaluate(async () => ({
+            cursor: await window.ParkNearOffline.getUserData('parkingChangesCursor'),
+            parkings: await window.ParkNearOffline.getParkings()
+        }));
+        expect(snapshotRequests).toBe(2);
+        expect(recoveredState.cursor).toBe('25');
+        expect(recoveredState.parkings['parking-resynced'].name).toBe('Resynced parking');
+    });
+
+    test('does not delete cached parking or advance cursor for an incremental upsert with invalid coordinates', async ({ page }) => {
+        await page.route('**/api/parking-changes**', route => route.fulfill({
+            status: 200,
+            contentType: 'application/json',
+            body: JSON.stringify({
+                success: true,
+                changes: [{
+                    cursor: '11',
+                    parkingId: 'parking-existing',
+                    operation: 'upsert',
+                    parking: {
+                        id: 'parking-existing',
+                        name: 'Malformed server update',
+                        lat: 'invalid',
+                        lng: 37.1,
+                        totalSpots: 10,
+                        occupiedSpots: 3
+                    }
+                }],
+                nextCursor: '11',
+                hasMore: false
+            })
+        }));
+
+        await prepareMapDataHarness(page);
+        await page.waitForFunction(() => Boolean(window.ParkNearOffline));
+        await page.evaluate(async () => {
+            parkingDataCache = {
+                'parking-existing': {
+                    id: 'parking-existing',
+                    name: 'Last known good parking',
+                    lat: 55.1,
+                    lng: 37.1,
+                    totalSpots: 10,
+                    occupiedSpots: 2
+                }
+            };
+            await window.ParkNearOffline.saveParkings(parkingDataCache);
+            await window.ParkNearOffline.saveUserData('parkingChangesCursor', '10');
+        });
+
+        await page.evaluate(async () => {
+            try {
+                await window.syncParkingChanges();
+            } catch (error) {
+                window.__invalidCoordinatesError = error.message;
+            }
+        });
+
+        const state = await page.evaluate(async () => ({
+            cursor: await window.ParkNearOffline.getUserData('parkingChangesCursor'),
+            parkings: await window.ParkNearOffline.getParkings(),
+            error: window.__invalidCoordinatesError
+        }));
+        expect(state.error).toContain('некорректные координаты');
+        expect(state.cursor).toBe('10');
+        expect(state.parkings['parking-existing'].name).toBe('Last known good parking');
+    });
+});

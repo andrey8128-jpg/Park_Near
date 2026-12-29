@@ -1692,30 +1692,66 @@ if (parkingsLoadPromise) {
     });
     return parkingsLoadPromise;
 }
-async function syncParkingChanges() {
+let syncParkingChangesPromise = null;
+
+function syncParkingChanges() {
+    if (syncParkingChangesPromise) return syncParkingChangesPromise;
+
+    const requestPromise = performParkingChangesSync();
+    syncParkingChangesPromise = requestPromise.finally(() => {
+        syncParkingChangesPromise = null;
+    });
+    return syncParkingChangesPromise;
+}
+
+async function performParkingChangesSync() {
     if (!navigator.onLine || !window.PARKNEAR_API_URL || parkingsLoadPromise) return;
     if (!window.ParkNearOffline) return;
+
     let cursor = await window.ParkNearOffline.getUserData('parkingChangesCursor');
     if (cursor === null || cursor === undefined) {
         cursor = '0';
         await window.ParkNearOffline.saveUserData('parkingChangesCursor', cursor);
     }
-    let nextCursor = String(cursor);
+
+    const initialCursor = String(cursor);
+    let nextCursor = initialCursor;
     let hasMore = true;
     const changedIds = new Set();
+    // Keep all page changes isolated until every page has been fetched and validated.
+    const stagedParkingCache = { ...(parkingDataCache || {}) };
+
     while (hasMore) {
         const url = new URL('/api/parking-changes', window.PARKNEAR_API_URL);
         url.searchParams.set('cursor', nextCursor);
         url.searchParams.set('limit', '500');
-        const response = await fetch(url.toString(), {
-            method: 'GET',
-            cache: 'no-store',
-            headers: { 'Accept': 'application/json' }
-        });
-        const result = await response.json();
+
+        const controller = new AbortController();
+        const timeoutId = setTimeout(() => controller.abort(), 6000);
+        let response;
+        let responseText;
+        try {
+            response = await fetch(url.toString(), {
+                method: 'GET',
+                cache: 'no-store',
+                headers: { 'Accept': 'application/json' },
+                signal: controller.signal
+            });
+            // Keep the timeout active while the response body is being received too.
+            responseText = await response.text();
+        } finally {
+            clearTimeout(timeoutId);
+        }
+        let result;
+        try {
+            result = JSON.parse(responseText);
+        } catch (error) {
+            throw new Error(`Некорректный ответ синхронизации HTTP ${response.status}: ${responseText.slice(0, 300)}`);
+        }
         if (!response.ok || !result.success) {
             throw new Error(result.error || `Ошибка синхронизации: HTTP ${response.status}`);
         }
+
         if (result.resyncRequired === true) {
             if (!/^\d{1,19}$/.test(String(result.snapshotCursor)) ||
                 BigInt(result.snapshotCursor) > 9223372036854775807n) {
@@ -1729,6 +1765,7 @@ async function syncParkingChanges() {
             console.log('Кэш парковок полностью восстановлен после устаревшего курсора');
             return true;
         }
+
         if (
             !Array.isArray(result.changes) ||
             typeof result.hasMore !== 'boolean' ||
@@ -1739,8 +1776,7 @@ async function syncParkingChanges() {
             throw new Error('Сервер вернул некорректный ответ синхронизации парковок');
         }
 
-        // Проверяем всю страницу до изменения локального кэша. Иначе повреждённая
-        // запись могла бы быть пропущена, а курсор продвинулся бы за неё.
+        // Validate the complete page before staging any of its changes.
         let previousChangeCursor = nextCursor;
         for (const change of result.changes) {
             if (
@@ -1768,6 +1804,7 @@ async function syncParkingChanges() {
             }
             previousChangeCursor = change.cursor;
         }
+
         if (
             (result.changes.length === 0 && result.nextCursor !== nextCursor) ||
             (result.changes.length > 0 &&
@@ -1779,28 +1816,27 @@ async function syncParkingChanges() {
         for (const change of result.changes) {
             const id = change.parkingId;
             if (change.operation === 'delete') {
-                delete parkingDataCache[id];
-                removeParkingMarker(id);
+                delete stagedParkingCache[id];
                 changedIds.add(id);
                 continue;
             }
+
             const node = change.parking;
-            if (!node) continue;
             const lat = Number(node.lat);
             const lng = Number(node.lng);
             if (!Number.isFinite(lat) || !Number.isFinite(lng) ||
                 Math.abs(lat) > 90 || Math.abs(lng) > 180) {
-                delete parkingDataCache[id];
-                removeParkingMarker(id);
-                changedIds.add(id);
-                continue;
+                // Do not turn a malformed upsert into a deletion: keep the previous
+                // cache and cursor so this record can be retried after server repair.
+                throw new Error(`Сервер вернул некорректные координаты парковки: ${id}`);
             }
+
             const totalSpots = Math.max(0, Number(node.totalSpots) || 0);
             const occupiedSpots = Math.min(
                 totalSpots,
                 Math.max(0, Number(node.occupiedSpots) || 0)
             );
-            const parking = {
+            stagedParkingCache[id] = {
                 ...node,
                 id,
                 lat,
@@ -1809,7 +1845,39 @@ async function syncParkingChanges() {
                 occupiedSpots,
                 _dbPath: null
             };
-            parkingDataCache[id] = parking;
+            changedIds.add(id);
+        }
+
+        nextCursor = result.nextCursor;
+        hasMore = result.hasMore;
+        if (result.changes.length === 0) hasMore = false;
+    }
+
+    if (nextCursor !== initialCursor) {
+        // Persist the complete staged snapshot before advancing its change cursor.
+        // If cursor persistence fails, replaying the same changes is safe/idempotent.
+        await window.ParkNearOffline.saveParkings(stagedParkingCache);
+        try {
+            localStorage.setItem('parkingCache', JSON.stringify({
+                city: 'all',
+                data: stagedParkingCache,
+                timestamp: Date.now()
+            }));
+        } catch (error) {
+            console.warn('Не удалось сохранить локальную копию парковок:', error);
+        }
+        await window.ParkNearOffline.saveUserData('parkingChangesCursor', nextCursor);
+
+        parkingDataCache = stagedParkingCache;
+        lastDataRefresh = Date.now();
+
+        // Update map objects only after the full change batch is durable.
+        for (const id of changedIds) {
+            const parking = parkingDataCache[id];
+            if (!parking) {
+                removeParkingMarker(id);
+                continue;
+            }
             const visible = (!currentCity ||
                 normalizeCity(getParkingCity(parking)) === normalizeCity(currentCity)) &&
                 isParkingInsideCurrentViewport(parking);
@@ -1818,24 +1886,10 @@ async function syncParkingChanges() {
             } else {
                 removeParkingMarker(id);
             }
-            changedIds.add(id);
         }
-        nextCursor = String(result.nextCursor ?? nextCursor);
-        hasMore = Boolean(result.hasMore);
-        if (result.changes.length === 0) hasMore = false;
-    }
-    if (nextCursor !== String(cursor)) {
-        localStorage.setItem('parkingCache', JSON.stringify({
-            city: 'all',
-            data: parkingDataCache,
-            timestamp: Date.now()
-        }));
-        await window.ParkNearOffline.saveParkings(parkingDataCache);
-        await window.ParkNearOffline.saveUserData('parkingChangesCursor', nextCursor);
-        lastDataRefresh = Date.now();
+
         if (map && changedIds.size) updateTotalFreeCircle();
 
-        // Обновляем открытую карточку, если синхронизация изменила её парковку.
         const activeParkingId = String(currentParkingId || '');
         const centerSheet = document.getElementById('centerSheet');
         if (
@@ -1858,7 +1912,6 @@ async function syncParkingChanges() {
     }
     return true;
 }
-
  function loadAllParkingsNoFilter() {
     return loadAllParkings('', true);
 }
