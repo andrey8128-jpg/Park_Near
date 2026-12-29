@@ -1729,6 +1729,7 @@ async function performParkingChangesSync() {
         const controller = new AbortController();
         const timeoutId = setTimeout(() => controller.abort(), 6000);
         let response;
+        let responseText;
         try {
             response = await fetch(url.toString(), {
                 method: 'GET',
@@ -1736,11 +1737,11 @@ async function performParkingChangesSync() {
                 headers: { 'Accept': 'application/json' },
                 signal: controller.signal
             });
+            // Keep the timeout active while the response body is being received too.
+            responseText = await response.text();
         } finally {
             clearTimeout(timeoutId);
         }
-
-        const responseText = await response.text();
         let result;
         try {
             result = JSON.parse(responseText);
