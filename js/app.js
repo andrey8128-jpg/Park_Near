@@ -4928,7 +4928,19 @@ function startYandexLogin() {
         alert('Не указан адрес сервера Park Near');
         return;
     }
-    window.location.href = `${apiUrl}/auth/yandex`;
+    try {
+        const nonceBytes = new Uint8Array(32);
+        crypto.getRandomValues(nonceBytes);
+        const browserNonce = Array.from(
+            nonceBytes,
+            byte => byte.toString(16).padStart(2, '0')
+        ).join('');
+        sessionStorage.setItem('parkNearYandexOAuthNonce', browserNonce);
+        window.location.href = `${apiUrl}/auth/yandex?browser_nonce=${browserNonce}`;
+    } catch (error) {
+        console.error('Не удалось подготовить безопасный вход через Яндекс:', error);
+        alert('Не удалось начать безопасный вход через Яндекс. Проверьте настройки браузера и попробуйте ещё раз.');
+    }
 }
 // ============================================
 // ЯНДЕКС ID — ЗАВЕРШЕНИЕ ВХОДА
@@ -4937,6 +4949,7 @@ async function completeYandexLogin() {
     const params = new URLSearchParams(window.location.search);
     const code = params.get('yandex_code');
     const error = params.get('yandex_error');
+    const returnedNonce = params.get('yandex_nonce');
     if (!code && !error) {
         return false;
     }
@@ -4947,8 +4960,20 @@ async function completeYandexLogin() {
         window.location.pathname + window.location.hash
     );
     if (error) {
+        sessionStorage.removeItem('parkNearYandexOAuthNonce');
         console.error('Ошибка входа через Яндекс:', error);
         alert('Не удалось войти через Яндекс. Попробуйте ещё раз.');
+        return false;
+    }
+    const expectedNonce = sessionStorage.getItem('parkNearYandexOAuthNonce');
+    sessionStorage.removeItem('parkNearYandexOAuthNonce');
+    if (
+        !/^[a-f0-9]{64}$/i.test(returnedNonce || '') ||
+        !/^[a-f0-9]{64}$/i.test(expectedNonce || '') ||
+        returnedNonce !== expectedNonce
+    ) {
+        console.error('Отклонён возврат OAuth: браузерная транзакция не совпадает.');
+        alert('Не удалось подтвердить начатый в этом браузере вход через Яндекс. Начните авторизацию заново.');
         return false;
     }
     try {
