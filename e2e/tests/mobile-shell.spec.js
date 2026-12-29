@@ -775,3 +775,97 @@ test.describe('offline parking change sync reliability', () => {
         expect(state.parkings['parking-existing'].name).toBe('Last known good parking');
     });
 });
+
+test.describe('Yandex OAuth browser transaction', () => {
+    test.use({ serviceWorkers: 'block' });
+
+    async function prepareOAuthCallbackPage(page, expectedNonce, returnedNonce) {
+        page.on('dialog', dialog => dialog.accept());
+        await page.goto('/');
+        await page.waitForFunction(() =>
+            typeof window.completeYandexLogin === 'function'
+        );
+        await page.evaluate(({ expectedNonce, returnedNonce }) => {
+            sessionStorage.setItem(
+                'parkNearYandexOAuthNonce',
+                expectedNonce
+            );
+            window.history.replaceState(
+                {},
+                document.title,
+                `/?yandex_code=${'a'.repeat(64)}&yandex_nonce=${returnedNonce}`
+            );
+        }, { expectedNonce, returnedNonce });
+    }
+
+    test('rejects a callback carrying another browser transaction nonce', async ({ page }) => {
+        let completionRequests = 0;
+        await page.route('**/auth/yandex/complete', async route => {
+            completionRequests += 1;
+            await route.fulfill({
+                status: 200,
+                contentType: 'application/json',
+                body: JSON.stringify({
+                    success: true,
+                    sessionToken: 'must-not-be-issued',
+                    user: { id: 'attacker-account' }
+                })
+            });
+        });
+
+        await prepareOAuthCallbackPage(
+            page,
+            '1'.repeat(64),
+            '2'.repeat(64)
+        );
+        const completed = await page.evaluate(() => window.completeYandexLogin());
+
+        expect(completed).toBe(false);
+        expect(completionRequests).toBe(0);
+        expect(await page.evaluate(() => localStorage.getItem('parkNearSessionToken'))).toBeNull();
+        expect(await page.evaluate(() => sessionStorage.getItem('parkNearYandexOAuthNonce'))).toBeNull();
+    });
+
+    test('continues login when callback nonce matches the initiating browser', async ({ page }) => {
+        let completionRequests = 0;
+        await page.route('**/auth/yandex/complete', async route => {
+            completionRequests += 1;
+            await route.fulfill({
+                status: 200,
+                contentType: 'application/json',
+                body: JSON.stringify({
+                    success: true,
+                    sessionToken: 'valid-test-session-token',
+                    expiresAt: '2099-01-01T00:00:00.000Z',
+                    user: {
+                        id: 'user-123',
+                        yandexId: 'yandex-123',
+                        username: 'test-user',
+                        firstName: 'Test',
+                        lastName: 'User',
+                        photoUrl: '',
+                        email: 'test@example.com'
+                    }
+                })
+            });
+        });
+
+        await prepareOAuthCallbackPage(
+            page,
+            '3'.repeat(64),
+            '3'.repeat(64)
+        );
+        await page.evaluate(() => {
+            window.hideAuthScreen = () => {};
+            window.showOnboarding = () => {};
+            window.showToast = () => {};
+        });
+        const completed = await page.evaluate(() => window.completeYandexLogin());
+
+        expect(completed).toBe(true);
+        expect(completionRequests).toBe(1);
+        expect(await page.evaluate(() => localStorage.getItem('parkNearSessionToken'))).toBe('valid-test-session-token');
+        expect(await page.evaluate(() => JSON.parse(localStorage.getItem('parkNearUser')).id)).toBe('user-123');
+        expect(await page.evaluate(() => sessionStorage.getItem('parkNearYandexOAuthNonce'))).toBeNull();
+    });
+});
