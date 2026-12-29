@@ -1,4 +1,4 @@
-const CACHE_NAME = 'parknear-shell-v240';
+const CACHE_NAME = 'parknear-shell-v241';
 const BASE_PATH = new URL('.', self.location.href).pathname;
 const DEFAULT_ICON = `${BASE_PATH}assets/images/logo.png`;
 
