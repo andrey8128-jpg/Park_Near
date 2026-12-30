@@ -5161,13 +5161,50 @@ async function initApp() {
             'parknear_map_city',
             JSON.stringify(mapCity)
         );
+    } else {
+        // Для нового пользователя пилотный город предлагается автоматически.
+        currentCity = 'Ульяновск';
+        mapCity = {
+            region: 'Ульяновская область',
+            city: 'Ульяновск'
+        };
+        localStorage.setItem('selectedCity', currentCity);
+        localStorage.setItem('parknear_map_city', JSON.stringify(mapCity));
     }
 
     updateCityDisplay();
-    const savedCoords = localStorage.getItem('parknear_city_coords');
-    if (savedCoords) {
+
+    // Координаты выбранного города. Новый ключ совпадает с тем,
+    // который использует applyCityFromPicker; старый читаем для совместимости.
+    const savedCoords = localStorage.getItem('parknear_map_city_coords')
+        || localStorage.getItem('parknear_city_coords');
+    const knownCityCoords = getCityCoordinates(currentCity);
+    if (knownCityCoords) {
+        cityCoords = {
+            lat: knownCityCoords[0],
+            lng: knownCityCoords[1]
+        };
+        localStorage.setItem(
+            'parknear_map_city_coords',
+            JSON.stringify(cityCoords)
+        );
+    } else if (savedCoords) {
         try {
-            cityCoords = JSON.parse(savedCoords);
+            const parsedCoords = JSON.parse(savedCoords);
+            const lat = Number(parsedCoords?.lat);
+            const lng = Number(parsedCoords?.lng);
+            if (
+                Number.isFinite(lat) &&
+                Number.isFinite(lng) &&
+                Math.abs(lat) <= 90 &&
+                Math.abs(lng) <= 180
+            ) {
+                cityCoords = { lat, lng };
+                localStorage.setItem(
+                    'parknear_map_city_coords',
+                    JSON.stringify(cityCoords)
+                );
+            }
         } catch (error) {
             console.warn(
                 'Ошибка восстановления координат города:',
