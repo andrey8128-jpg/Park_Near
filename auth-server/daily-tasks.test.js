@@ -164,11 +164,13 @@ test('concurrent completion requests award daily task XP only once', async () =>
         }
     };
 
-    await Promise.all([
+    const results = await Promise.all([
         recordDailyTaskAction(client, userId, definition.action, date),
         recordDailyTaskAction(client, userId, definition.action, date)
     ]);
 
+    assert.equal(results.every(result => result.completed), true);
+    assert.equal(results.every(result => result.current === definition.target), true);
     assert.equal(updateWinners, 1);
     assert.equal(state.bonusXp, definition.rewardXp);
     assert.equal(state.progress, definition.target);
