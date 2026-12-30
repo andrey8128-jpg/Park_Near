@@ -782,6 +782,11 @@ function closeProfileProgress(fromHistory = false) {
         return;
     }
     profile.classList.remove('is-progress-open', 'is-achievements-open');
+    // The progress panel also uses the generic "open" class for its expanded state.
+    // Clear it when leaving the dedicated screen, otherwise the content remains
+    // visible inline in the regular profile after the history transition.
+    const progressDetails = document.getElementById('profileSectionProgressContent');
+    progressDetails?.classList.remove('open');
     const panelTitle = document.getElementById('panelTitle');
     if (panelTitle) panelTitle.textContent = 'Профиль';
     const panelContent = document.getElementById('panelContent');
