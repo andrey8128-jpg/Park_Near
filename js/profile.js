@@ -1,4 +1,17 @@
  // ===================== ПРОФИЛЬ И ИСТРОРИЯ =====================
+function filterProfileAchievements(category, button) {
+    const section = button?.closest('.pn-achievements');
+    if (!section) return;
+    section.querySelectorAll('.pn-achievement-filter').forEach(filterButton => {
+        const active = filterButton === button;
+        filterButton.classList.toggle('is-active', active);
+        filterButton.setAttribute('aria-pressed', String(active));
+    });
+    section.querySelectorAll('.pn-achievement-card').forEach(card => {
+        card.hidden = category !== 'all' && card.dataset.category !== category;
+    });
+}
+
 function renderProfile(content) {
     if (!content) return;
 
@@ -367,6 +380,12 @@ const streakLabel = streak === 0
             </div>
             ${window.pnIcon('award', {size:22})}
         </div>
+        <div class="pn-achievements-filters" role="group" aria-label="Фильтр достижений">
+            <button type="button" class="pn-achievement-filter is-active" aria-pressed="true" onclick="filterProfileAchievements('all', this)">Все</button>
+            ${[['explorer', 'Исследование'], ['reliability', 'Надёжность'], ['community', 'Сообщество'], ['driver', 'Вождение'], ['activity', 'Активность']]
+                .filter(([category]) => achievements.some(item => item.category === category))
+                .map(([category, label]) => `<button type="button" class="pn-achievement-filter" aria-pressed="false" onclick="filterProfileAchievements('${category}', this)">${label}</button>`).join('')}
+        </div>
         <div class="pn-achievements-list">
             ${achievements.map(achievement => {
                 const title = escapeHtml(achievement.title || 'Достижение');
@@ -398,7 +417,7 @@ const streakLabel = streak === 0
                     </div>`
                     : '';
                 return `
-                    <article class="pn-achievement-card ${achievement.completed ? 'is-completed' : ''}">
+                    <article class="pn-achievement-card ${achievement.completed ? 'is-completed' : ''}" data-category="${escapeHtml(achievement.category || 'other')}">
                         <span class="pn-achievement-icon">
                             ${window.pnIcon(achievement.completed ? 'trophy' : 'award', {size:20})}
                         </span>
