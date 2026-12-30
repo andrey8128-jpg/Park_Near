@@ -929,9 +929,6 @@ async function enqueuePushNotification(client, { userId, eventKey, payload }) {
 async function awardAndNotifyAchievements(client, userId) {
     const awarded = await awardCompletedAchievements(client, userId);
     for (const achievement of awarded) {
-        const catalogueItem = calculateAchievementProgress({
-            [achievement.achievement_id === 'first_parking' ? 'parkingsCreated' : '__unused']: 0
-        }).find(item => item.id === achievement.achievement_id);
         // Achievement metadata is resolved from the server-owned catalogue.
         const { ACHIEVEMENTS } = require('./achievements');
         const definition = ACHIEVEMENTS.find(
