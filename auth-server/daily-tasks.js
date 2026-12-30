@@ -28,7 +28,7 @@ function getUtcDateKey(date = new Date()) {
 
 function getDailyTaskDefinition(userId, dateKey) {
     const normalizedUserId = String(userId || '').trim();
-    if (!normalizedUserId || !/^\\d{4}-\\d{2}-\\d{2}$/.test(dateKey)) {
+    if (!normalizedUserId || !/^\d{4}-\d{2}-\d{2}$/.test(dateKey)) {
         throw new TypeError('Некорректный пользователь или дата задания');
     }
     let hash = 2166136261;
