@@ -2436,3 +2436,109 @@
 .pn-session-history-error {
     text-align: center;
 }
+
+
+/* =========================================
+   ДОСТИЖЕНИЯ В ПРОФИЛЕ
+   ========================================= */
+.pn-achievements {
+    margin-top: 20px;
+    padding-top: 16px;
+    border-top: 1px solid var(--border-color);
+}
+.pn-achievements-header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    margin-bottom: 12px;
+    color: var(--text-primary);
+}
+.pn-achievements-header > div {
+    display: flex;
+    flex-direction: column;
+    gap: 3px;
+}
+.pn-achievements-header strong {
+    font-size: 15px;
+}
+.pn-achievements-header span {
+    color: var(--text-secondary);
+    font-size: 12px;
+}
+.pn-achievements-list {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 9px;
+}
+.pn-achievement-card {
+    display: flex;
+    align-items: flex-start;
+    gap: 9px;
+    min-width: 0;
+    padding: 11px;
+    border: 1px solid var(--border-color);
+    border-radius: 13px;
+    background: var(--bg-secondary);
+}
+.pn-achievement-card.is-completed {
+    border-color: rgba(22, 163, 74, 0.45);
+    background: rgba(22, 163, 74, 0.07);
+}
+.pn-achievement-icon {
+    display: flex;
+    flex: 0 0 32px;
+    width: 32px;
+    height: 32px;
+    align-items: center;
+    justify-content: center;
+    border-radius: 10px;
+    color: var(--text-secondary);
+    background: var(--bg-primary);
+}
+.pn-achievement-card.is-completed .pn-achievement-icon {
+    color: #16a34a;
+}
+.pn-achievement-content {
+    flex: 1;
+    min-width: 0;
+}
+.pn-achievement-title {
+    color: var(--text-primary);
+    font-size: 12px;
+    font-weight: 700;
+    line-height: 1.3;
+}
+.pn-achievement-description {
+    min-height: 31px;
+    margin-top: 4px;
+    color: var(--text-secondary);
+    font-size: 10px;
+    line-height: 1.4;
+}
+.pn-achievement-progress {
+    display: flex;
+    justify-content: space-between;
+    gap: 5px;
+    margin-top: 8px;
+    color: var(--text-secondary);
+    font-size: 10px;
+}
+.pn-achievement-track {
+    height: 4px;
+    margin-top: 5px;
+    overflow: hidden;
+    border-radius: 99px;
+    background: var(--border-color);
+}
+.pn-achievement-track > span {
+    display: block;
+    height: 100%;
+    border-radius: inherit;
+    background: #16a34a;
+}
+@media (max-width: 380px) {
+    .pn-achievements-list {
+        grid-template-columns: 1fr;
+    }
+}
