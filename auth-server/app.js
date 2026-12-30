@@ -6,6 +6,7 @@ require('dotenv').config({
 });
 const pool = require('./db');
 const {
+    ACHIEVEMENTS,
     calculateAchievementProgress,
     awardCompletedAchievements
 } = require('./achievements');
@@ -930,7 +931,6 @@ async function awardAndNotifyAchievements(client, userId) {
     const awarded = await awardCompletedAchievements(client, userId);
     for (const achievement of awarded) {
         // Achievement metadata is resolved from the server-owned catalogue.
-        const { ACHIEVEMENTS } = require('./achievements');
         const definition = ACHIEVEMENTS.find(
             item => item.id === achievement.achievement_id
         );
