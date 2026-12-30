@@ -3896,6 +3896,10 @@ app.get('/api/users/me/profile', requireAuth, async (req, res) => {
         // Backfill eligible achievements for existing accounts and read awards
         // in the same transaction so the profile never shows partial state.
         await awardCompletedAchievements(client, req.authUser.id);
+        const refreshedUserResult = await client.query(
+            'SELECT data FROM users WHERE id = $1',
+            [req.authUser.id]
+        );
         const awardsResult = await client.query(
             `SELECT achievement_id, reward_xp, awarded_at
              FROM user_achievements
@@ -3904,7 +3908,7 @@ app.get('/api/users/me/profile', requireAuth, async (req, res) => {
         );
         await client.query('COMMIT');
 
-        const profileData = result.rows[0].data || {};
+        const profileData = refreshedUserResult.rows[0]?.data || {};
         const allowedFields = [
             'nickname',
             'car',
@@ -6240,7 +6244,8 @@ app.post('/api/parkings/:id/confirm', requireAuth, requireRegisteredUser, parkin
                 error: 'Автор парковки не найден'
             });
         }
-        
+        await awardCompletedAchievements(client, parking.authorId);
+
 // Активность записываем тому,
 // кто действительно подтвердил парковку.
 await recordUserActivity(client, userId);
