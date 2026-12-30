@@ -4,7 +4,8 @@ const test = require('node:test');
 const assert = require('node:assert/strict');
 const {
     ACHIEVEMENTS,
-    calculateAchievementProgress
+    calculateAchievementProgress,
+    awardCompletedAchievements
 } = require('./achievements');
 
 test('achievement catalogue has unique stable identifiers', () => {
@@ -59,4 +60,56 @@ test('missing stats are supported', () => {
     const result = calculateAchievementProgress();
     assert.equal(result.length, ACHIEVEMENTS.length);
     assert.ok(result.every(item => item.current === 0));
+});
+
+
+test('completed achievements are awarded once and bonus XP is added once', async () => {
+    const awardedIds = new Set();
+    const updates = [];
+    const client = {
+        async query(sql, params = []) {
+            if (sql.includes('SELECT data FROM users')) {
+                return {
+                    rowCount: 1,
+                    rows: [{
+                        data: {
+                            stats: {
+                                confirmations: 10,
+                                parkingSessionsCompleted: 1
+                            }
+                        }
+                    }]
+                };
+            }
+            if (sql.includes('INSERT INTO user_achievements')) {
+                const [userId, achievementId, rewardXp] = params;
+                const key = `${userId}:${achievementId}`;
+                if (awardedIds.has(key)) {
+                    return { rowCount: 0, rows: [] };
+                }
+                awardedIds.add(key);
+                return {
+                    rowCount: 1,
+                    rows: [{
+                        achievement_id: achievementId,
+                        reward_xp: rewardXp,
+                        awarded_at: new Date('2026-12-30T00:00:00Z')
+                    }]
+                };
+            }
+            if (sql.includes("'{stats,bonusXp}'")) {
+                updates.push(params[1]);
+                return { rowCount: 1, rows: [] };
+            }
+            throw new Error('Unexpected SQL in achievement test');
+        }
+    };
+
+    const firstAwards = await awardCompletedAchievements(client, 'user-1');
+    const secondAwards = await awardCompletedAchievements(client, 'user-1');
+
+    assert.equal(firstAwards.length, 2);
+    assert.equal(secondAwards.length, 0);
+    assert.deepEqual(updates, [150]);
+    assert.equal(awardedIds.size, 2);
 });
