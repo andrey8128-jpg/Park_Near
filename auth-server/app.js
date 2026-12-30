@@ -5,6 +5,7 @@ require('dotenv').config({
     path: require('path').resolve(__dirname, '../.env')
 });
 const pool = require('./db');
+const { calculateAchievementProgress } = require('./achievements');
 const { createGracefulShutdown } = require('./graceful-shutdown');
 const { readYandexJsonObject } = require('./yandex-oauth-response');
 const { isValidYandexBrowserNonce } = require('./yandex-oauth-state');
@@ -3889,6 +3890,8 @@ for (const field of allowedFields) {
         safeProfile[field] = profileData[field];
     }
 }
+// Достижения вычисляются только из статистики, прочитанной сервером.
+safeProfile.achievements = calculateAchievementProgress(safeProfile.stats || {});
 return res.json({
     success: true,
     profile: safeProfile
