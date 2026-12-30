@@ -378,6 +378,25 @@ const streakLabel = streak === 0
                     ? Math.max(1, Number(achievement.target))
                     : 1;
                 const percent = Math.max(0, Math.min(100, Number(achievement.progressPercent) || 0));
+                const awardedAt = achievement.completed && achievement.awardedAt
+                    ? new Date(achievement.awardedAt)
+                    : null;
+                const awardedDateLabel = awardedAt && !Number.isNaN(awardedAt.getTime())
+                    ? awardedAt.toLocaleDateString('ru-RU', {
+                        day: '2-digit',
+                        month: 'long',
+                        year: 'numeric'
+                    })
+                    : '';
+                const rewardXp = achievement.completed
+                    ? Math.max(0, Number(achievement.rewardXpAwarded) || 0)
+                    : 0;
+                const awardDetails = achievement.completed
+                    ? `<div class="pn-achievement-award-details">
+                        ${awardedDateLabel ? `<span>Получено ${escapeHtml(awardedDateLabel)}</span>` : ''}
+                        ${rewardXp > 0 ? `<strong>+${rewardXp} XP</strong>` : ''}
+                    </div>`
+                    : '';
                 return `
                     <article class="pn-achievement-card ${achievement.completed ? 'is-completed' : ''}">
                         <span class="pn-achievement-icon">
@@ -393,6 +412,7 @@ const streakLabel = streak === 0
                             <div class="pn-achievement-track">
                                 <span style="width:${percent}%"></span>
                             </div>
+                            ${awardDetails}
                         </div>
                     </article>
                 `;
