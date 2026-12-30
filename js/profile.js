@@ -72,39 +72,56 @@ const loadProfileData = async () => {
                 : []
         };
     }
-    // Онлайн: загружаем данные с сервера
+    // Онлайн: профиль и избранное загружаются независимо.
+    // Ошибка избранного не должна блокировать весь экран профиля.
+    let safeProfile;
     try {
-        const [profileData, favoritesResult] = await Promise.all([
-            requestUserProfile('GET'),
-            favoritesRequest()
-        ]);
-        const safeProfile = profileData || {};
-        const safeFavorites = Array.isArray(favoritesResult?.favorites)
+        const profileData = await requestUserProfile('GET');
+        if (!profileData || typeof profileData !== 'object' || Array.isArray(profileData)) {
+            throw new Error('Сервер вернул некорректные данные профиля');
+        }
+        safeProfile = profileData;
+        if (window.ParkNearOffline) {
+            try {
+                await ParkNearOffline.saveUserData(profileCacheKey, safeProfile);
+            } catch (cacheError) {
+                console.warn('Не удалось сохранить профиль в локальный кэш:', cacheError);
+            }
+        }
+    } catch (profileError) {
+        console.warn('Не удалось загрузить профиль с сервера:', profileError);
+        if (!window.ParkNearOffline) throw profileError;
+        const cachedProfile = await ParkNearOffline.getUserData(profileCacheKey);
+        if (!cachedProfile) throw profileError;
+        safeProfile = cachedProfile;
+    }
+
+    let safeFavorites = [];
+    try {
+        const favoritesResult = await favoritesRequest();
+        safeFavorites = Array.isArray(favoritesResult?.favorites)
             ? favoritesResult.favorites
             : [];
         if (window.ParkNearOffline) {
-            await Promise.all([
-                ParkNearOffline.saveUserData(profileCacheKey, safeProfile),
-                ParkNearOffline.saveUserData(favoritesCacheKey, safeFavorites)
-            ]);
+            try {
+                await ParkNearOffline.saveUserData(favoritesCacheKey, safeFavorites);
+            } catch (cacheError) {
+                console.warn('Не удалось сохранить избранное в локальный кэш:', cacheError);
+            }
         }
-        return {
-            profileData: safeProfile,
-            favorites: safeFavorites
-        };
-    } catch (error) {
-        console.warn('Не удалось загрузить профиль с сервера:', error);
-        if (!window.ParkNearOffline) throw error;
-        const [cachedProfile, cachedFavorites] = await Promise.all([
-            ParkNearOffline.getUserData(profileCacheKey),
-            ParkNearOffline.getUserData(favoritesCacheKey)
-        ]);
-        if (!cachedProfile) throw error;
-        return {
-            profileData: cachedProfile,
-            favorites: Array.isArray(cachedFavorites) ? cachedFavorites : []
-        };
+    } catch (favoritesError) {
+        console.warn('Не удалось загрузить избранное для профиля:', favoritesError);
+        if (window.ParkNearOffline) {
+            try {
+                const cachedFavorites = await ParkNearOffline.getUserData(favoritesCacheKey);
+                safeFavorites = Array.isArray(cachedFavorites) ? cachedFavorites : [];
+            } catch (cacheError) {
+                console.warn('Не удалось прочитать кэш избранного:', cacheError);
+            }
+        }
     }
+
+    return { profileData: safeProfile, favorites: safeFavorites };
 };
     loadProfileData().then(({ profileData, favorites }) => {
         const stats = profileData.stats || {};
