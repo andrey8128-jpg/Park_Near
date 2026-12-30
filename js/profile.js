@@ -743,7 +743,10 @@ function closeProfileProgress(fromHistory = false) {
 
 if (!window.__pnProfileProgressPopstateBound) {
     window.addEventListener('popstate', () => {
-        if (history.state?.pnProfileProgress) return;
+        if (history.state?.pnProfileProgress) {
+            openProfileProgress();
+            return;
+        }
         closeProfileProgress(true);
     });
     window.__pnProfileProgressPopstateBound = true;
