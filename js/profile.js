@@ -714,8 +714,11 @@ function openProfileProgress() {
     const panelTitle = document.getElementById('panelTitle');
     if (!profile || !details) return;
 
+    window._pnProfileProgressScrollTop = document.getElementById('panelContent')?.scrollTop || 0;
     profile.classList.add('is-progress-open');
     details.classList.add('open');
+    const panelContent = document.getElementById('panelContent');
+    if (panelContent) panelContent.scrollTop = 0;
     if (panelTitle) panelTitle.textContent = 'Мой прогресс';
 
     if (!history.state?.pnProfileProgress) {
@@ -739,6 +742,8 @@ function closeProfileProgress(fromHistory = false) {
 
     profile.classList.remove('is-progress-open');
     if (panelTitle) panelTitle.textContent = 'Профиль';
+    const panelContent = document.getElementById('panelContent');
+    if (panelContent) panelContent.scrollTop = window._pnProfileProgressScrollTop || 0;
 }
 
 if (!window.__pnProfileProgressPopstateBound) {
