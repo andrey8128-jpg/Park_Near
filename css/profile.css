@@ -2596,3 +2596,31 @@
 @media (prefers-reduced-motion: reduce) {
     .pn-achievement-filter { transition: none; }
 }
+
+/* Редкость специальных достижений */
+.pn-achievement-title-row {
+    display: flex;
+    align-items: flex-start;
+    justify-content: space-between;
+    gap: 7px;
+}
+.pn-achievement-title-row .pn-achievement-title { min-width: 0; }
+.pn-achievement-rarity {
+    flex: 0 0 auto;
+    padding: 3px 6px;
+    border: 1px solid rgba(148, 163, 184, .28);
+    border-radius: 999px;
+    color: #b8c5d5;
+    font-size: 9px;
+    font-weight: 750;
+    line-height: 1.2;
+    white-space: nowrap;
+}
+.pn-achievement-rarity.is-epic {
+    border-color: rgba(167, 139, 250, .4);
+    color: #c4b5fd;
+}
+.pn-achievement-rarity.is-legendary {
+    border-color: rgba(245, 190, 85, .45);
+    color: #f5c66f;
+}
