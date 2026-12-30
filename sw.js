@@ -16,7 +16,7 @@ const APP_FILES = [
     './css/active-parking.css?v=20261205-5',
     './css/tab-bar.css?v=20261211-1',
     './css/favorites.css?v=20261211-1',
-    './css/profile.css?v=20261230-2',
+    './css/profile.css?v=20261230-3',
 
     // JavaScript
     './js/offline-storage.js?v=20261206-6',
