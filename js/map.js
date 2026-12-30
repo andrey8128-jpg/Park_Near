@@ -271,9 +271,21 @@ function initMap() {
 }
     try {
         // 1. Создаём карту с начальным зумом 15   
+const initialCityCoordinates = (
+    cityCoords &&
+    Number.isFinite(Number(cityCoords.lat)) &&
+    Number.isFinite(Number(cityCoords.lng))
+)
+    ? [Number(cityCoords.lat), Number(cityCoords.lng)]
+    : (
+        typeof getCityCoordinates === 'function'
+            ? getCityCoordinates(currentCity || 'Ульяновск')
+            : null
+    );
+
 map = new ymaps.Map("map", {
-    center: [55.7558, 37.6173],
-    zoom: 16,
+    center: initialCityCoordinates || [54.3179, 48.4024],
+    zoom: 12,
     maxZoom: 19,
     controls: [],
     type: getSavedMapType()
