@@ -27,6 +27,12 @@ jobs:
       run:
         working-directory: auth-server
     env:
+      NODE_ENV: test
+      PGHOST: localhost
+      PGPORT: 5432
+      PGUSER: parknear
+      PGPASSWORD: parknear_test
+      PGDATABASE: parknear_test
       TEST_DATABASE_URL: postgres://parknear:parknear_test@localhost:5432/parknear_test
     steps:
       - name: Checkout repository
