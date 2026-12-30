@@ -42,6 +42,25 @@ test('progress is calculated from server stats and capped at target', () => {
     assert.equal(active7.completed, false);
 });
 
+test('daily streak achievements count consecutive UTC dates and reset on a gap', () => {
+    const today = new Date();
+    const todayKey = new Date(Date.UTC(today.getUTCFullYear(), today.getUTCMonth(), today.getUTCDate()));
+    const makeDate = offset => {
+        const date = new Date(todayKey);
+        date.setUTCDate(date.getUTCDate() - offset);
+        return date.toISOString().slice(0, 10);
+    };
+    const sevenDayDates = Array.from({ length: 7 }, (_, index) => makeDate(index));
+    const result = calculateAchievementProgress({ activeDates: sevenDayDates });
+    assert.equal(result.find(item => item.id === 'streak_7').completed, true);
+    assert.equal(result.find(item => item.id === 'streak_7').current, 7);
+    const broken = calculateAchievementProgress({
+        activeDates: [makeDate(0), makeDate(1), makeDate(3), makeDate(4)]
+    });
+    assert.equal(broken.find(item => item.id === 'streak_3').completed, false);
+    assert.equal(broken.find(item => item.id === 'streak_3').current, 2);
+});
+
 test('invalid, negative and non-object stats safely produce zero progress', () => {
     const result = calculateAchievementProgress({
         parkingsCreated: -5,
