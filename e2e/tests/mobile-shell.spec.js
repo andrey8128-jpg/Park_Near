@@ -979,9 +979,11 @@ test.describe('first-launch city defaults', () => {
             city: 'Казань',
             region: 'Республика Татарстан'
         });
+        // The app normalizes known cities to its canonical city-center
+        // coordinates rather than retaining arbitrary stored coordinates.
         expect(state.coords).toEqual({
-            lat: 55.7961,
-            lng: 49.1064
+            lat: 55.8304,
+            lng: 49.0661
         });
     });
 });
