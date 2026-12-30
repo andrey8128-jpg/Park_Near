@@ -919,3 +919,71 @@ test.describe('home tab instant rendering', () => {
             .toHaveCount(0);
     });
 });
+
+
+test.describe('first-launch city defaults', () => {
+    test.use({ serviceWorkers: 'block' });
+
+    test('uses Ulyanovsk when no city has been selected before', async ({ page }) => {
+        await page.addInitScript(() => localStorage.clear());
+        await page.goto('/');
+        await page.waitForFunction(() =>
+            typeof currentCity !== 'undefined' &&
+            currentCity === 'Ульяновск' &&
+            JSON.parse(localStorage.getItem('parknear_map_city') || '{}').city === 'Ульяновск'
+        );
+
+        const state = await page.evaluate(() => ({
+            city: currentCity,
+            mapCity,
+            coords: JSON.parse(localStorage.getItem('parknear_map_city_coords') || 'null')
+        }));
+
+        expect(state.city).toBe('Ульяновск');
+        expect(state.mapCity).toEqual({
+            city: 'Ульяновск',
+            region: 'Ульяновская область'
+        });
+        expect(state.coords).toEqual({
+            lat: 54.3179,
+            lng: 48.4024
+        });
+    });
+
+    test('keeps a previously selected city instead of replacing it with Ulyanovsk', async ({ page }) => {
+        await page.addInitScript(() => {
+            localStorage.clear();
+            localStorage.setItem('selectedCity', 'Казань');
+            localStorage.setItem('parknear_map_city', JSON.stringify({
+                city: 'Казань',
+                region: 'Республика Татарстан'
+            }));
+            localStorage.setItem('parknear_map_city_coords', JSON.stringify({
+                lat: 55.7961,
+                lng: 49.1064
+            }));
+        });
+        await page.goto('/');
+        await page.waitForFunction(() =>
+            typeof currentCity !== 'undefined' && currentCity === 'Казань'
+        );
+
+        const state = await page.evaluate(() => ({
+            city: currentCity,
+            mapCity,
+            coords: cityCoords
+        }));
+
+        expect(state.city).toBe('Казань');
+        expect(state.mapCity).toEqual({
+            city: 'Казань',
+            region: 'Республика Татарстан'
+        });
+        // The app normalizes known cities to its canonical city-center
+        // coordinates rather than retaining arbitrary stored coordinates.
+        expect(state.coords).toEqual({
+            lat: 55.8304,
+            lng: 49.0661
+        });
+    });
+});
