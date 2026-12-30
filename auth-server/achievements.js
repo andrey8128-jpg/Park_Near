@@ -79,6 +79,46 @@ const ACHIEVEMENTS = Object.freeze([
         metric: 'activeDays',
         target: 30,
         rewardXp: 250
+    }),
+    Object.freeze({
+        id: 'streak_3',
+        category: 'activity',
+        rarity: 'rare',
+        title: 'Вошёл в ритм',
+        description: 'Быть полезно активным 3 дня подряд.',
+        metric: 'activeStreak',
+        target: 3,
+        rewardXp: 50
+    }),
+    Object.freeze({
+        id: 'streak_7',
+        category: 'activity',
+        rarity: 'rare',
+        title: 'Неделя без пауз',
+        description: 'Быть полезно активным 7 дней подряд.',
+        metric: 'activeStreak',
+        target: 7,
+        rewardXp: 150
+    }),
+    Object.freeze({
+        id: 'streak_14',
+        category: 'activity',
+        rarity: 'epic',
+        title: 'Две недели в строю',
+        description: 'Быть полезно активным 14 дней подряд.',
+        metric: 'activeStreak',
+        target: 14,
+        rewardXp: 300
+    }),
+    Object.freeze({
+        id: 'streak_30',
+        category: 'activity',
+        rarity: 'legendary',
+        title: 'Легенда постоянства',
+        description: 'Быть полезно активным 30 дней подряд.',
+        metric: 'activeStreak',
+        target: 30,
+        rewardXp: 750
     })
 ]);
 
@@ -88,7 +128,8 @@ const METRIC_READERS = Object.freeze({
     confirmations: stats => toNonNegativeInteger(stats.confirmations),
     parkingSessionsCompleted: stats =>
         toNonNegativeInteger(stats.parkingSessionsCompleted),
-    activeDays: stats => countUniqueIsoDates(stats.activeDates)
+    activeDays: stats => countUniqueIsoDates(stats.activeDates),
+    activeStreak: stats => calculateCurrentStreak(stats.activeDates)
 });
 
 function toNonNegativeInteger(value) {
@@ -110,6 +151,24 @@ function isValidIsoDate(date) {
 function countUniqueIsoDates(value) {
     if (!Array.isArray(value)) return 0;
     return new Set(value.filter(isValidIsoDate)).size;
+}
+
+function calculateCurrentStreak(value, referenceDate = new Date()) {
+    if (!Array.isArray(value)) return 0;
+    const activeDates = new Set(value.filter(isValidIsoDate));
+    const today = new Date(Date.UTC(
+        referenceDate.getUTCFullYear(),
+        referenceDate.getUTCMonth(),
+        referenceDate.getUTCDate()
+    ));
+    const todayKey = today.toISOString().slice(0, 10);
+    if (!activeDates.has(todayKey)) today.setUTCDate(today.getUTCDate() - 1);
+    let streak = 0;
+    while (activeDates.has(today.toISOString().slice(0, 10))) {
+        streak += 1;
+        today.setUTCDate(today.getUTCDate() - 1);
+    }
+    return streak;
 }
 
 function calculateAchievementProgress(stats = {}) {
