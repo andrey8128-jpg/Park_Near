@@ -2714,7 +2714,7 @@
 }
 
 /* Отдельный экран «Мой прогресс» */
-.pn-profile.is-progress-open > *:not(.pn-profile-progress-details) {
+.pn-profile.is-progress-open > *:not(.pn-profile-progress-details):not(.pn-profile-achievements-screen) {
     display: none !important;
 }
 .pn-profile.is-progress-open .pn-profile-progress-details {
