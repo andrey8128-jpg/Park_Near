@@ -10,6 +10,10 @@ const {
     calculateAchievementProgress,
     awardCompletedAchievements
 } = require('./achievements');
+const {
+    getOrCreateDailyTask,
+    recordDailyTaskAction
+} = require('./daily-tasks');
 const { createGracefulShutdown } = require('./graceful-shutdown');
 const { readYandexJsonObject } = require('./yandex-oauth-response');
 const { isValidYandexBrowserNonce } = require('./yandex-oauth-state');
@@ -132,6 +136,18 @@ async function initializeDatabase() {
             reward_xp INTEGER NOT NULL DEFAULT 0 CHECK (reward_xp >= 0),
             awarded_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
             PRIMARY KEY (user_id, achievement_id)
+        )
+        `,
+        `
+        CREATE TABLE IF NOT EXISTS user_daily_tasks (
+            user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+            task_date DATE NOT NULL,
+            task_id TEXT NOT NULL,
+            progress INTEGER NOT NULL DEFAULT 0 CHECK (progress >= 0),
+            completed_at TIMESTAMPTZ,
+            reward_xp_awarded_at TIMESTAMPTZ,
+            created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+            PRIMARY KEY (user_id, task_date)
         )
         `,
                 `
@@ -3928,6 +3944,7 @@ app.get('/api/users/me/profile', requireAuth, async (req, res) => {
         // Backfill eligible achievements for existing accounts and read awards
         // in the same transaction so the profile never shows partial state.
         await awardAndNotifyAchievements(client, req.authUser.id);
+        const dailyTask = await getOrCreateDailyTask(client, req.authUser.id);
         const refreshedUserResult = await client.query(
             'SELECT data FROM users WHERE id = $1',
             [req.authUser.id]
@@ -3972,6 +3989,7 @@ app.get('/api/users/me/profile', requireAuth, async (req, res) => {
             completed: awardsById.has(achievement.id),
             ...(awardsById.get(achievement.id) || {})
         }));
+        safeProfile.dailyTask = dailyTask;
 
         return res.json({
             success: true,
@@ -5730,6 +5748,7 @@ await client.query(
 );
 
 await recordUserActivity(client, userId);
+            await recordDailyTaskAction(client, userId, 'parking_session_completed');
 
             if (req.pushReminderActionTokenId) {
                 await client.query("UPDATE parking_reminder_action_tokens SET used_at = NOW(), response = 'finish_parking' WHERE id = $1 AND user_id = $2 AND used_at IS NULL", [req.pushReminderActionTokenId, userId]);
@@ -6281,6 +6300,7 @@ app.post('/api/parkings/:id/confirm', requireAuth, requireRegisteredUser, parkin
 // Активность записываем тому,
 // кто действительно подтвердил парковку.
 await recordUserActivity(client, userId);
+        await recordDailyTaskAction(client, userId, 'parking_confirmed');
         await client.query('COMMIT');
         return res.json({
             success: true,
