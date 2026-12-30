@@ -361,7 +361,7 @@ const streakLabel = streak === 0
         <div class="pn-achievements-header">
             <div>
                 <strong id="pnAchievementsTitle">Достижения</strong>
-                <span>${unlockedAchievements} из ${achievements.length} получено</span>
+                <span>${unlockedAchievements} из ${achievements.length} выполнено</span>
             </div>
             ${window.pnIcon('award', {size:22})}
         </div>
@@ -386,7 +386,7 @@ const streakLabel = streak === 0
                             <div class="pn-achievement-description">${description}</div>
                             <div class="pn-achievement-progress">
                                 <span>${current} / ${target}</span>
-                                <span>${achievement.completed ? 'Получено' : `+${Number(achievement.rewardXp) || 0} XP`}</span>
+                                <span>${achievement.completed ? 'Выполнено' : `${percent}%`}</span>
                             </div>
                             <div class="pn-achievement-track">
                                 <span style="width:${percent}%"></span>
