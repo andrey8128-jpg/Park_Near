@@ -133,7 +133,71 @@ function calculateAchievementProgress(stats = {}) {
     });
 }
 
+
+/**
+ * Persists newly completed achievements inside the caller's transaction.
+ * The unique (user_id, achievement_id) key makes awarding idempotent.
+ */
+async function awardCompletedAchievements(client, userId) {
+    const userResult = await client.query(
+        'SELECT data FROM users WHERE id = $1 FOR UPDATE',
+        [String(userId)]
+    );
+    if (userResult.rowCount === 0) return [];
+
+    const stats = userResult.rows[0].data?.stats || {};
+    const completed = calculateAchievementProgress(stats)
+        .filter(achievement => achievement.completed);
+    const awarded = [];
+
+    for (const achievement of completed) {
+        const result = await client.query(
+            `INSERT INTO user_achievements
+                (user_id, achievement_id, reward_xp)
+             VALUES ($1, $2, $3)
+             ON CONFLICT (user_id, achievement_id) DO NOTHING
+             RETURNING achievement_id, reward_xp, awarded_at`,
+            [
+                String(userId),
+                achievement.id,
+                Number.isSafeInteger(achievement.rewardXp)
+                    ? Math.max(0, achievement.rewardXp)
+                    : 0
+            ]
+        );
+        if (result.rowCount > 0) awarded.push(result.rows[0]);
+    }
+
+    const bonusXp = awarded.reduce(
+        (total, item) => total + Math.max(0, Number(item.reward_xp) || 0),
+        0
+    );
+    if (bonusXp > 0) {
+        await client.query(
+            `UPDATE users
+             SET data = jsonb_set(
+                 COALESCE(data, '{}'::jsonb),
+                 '{stats}',
+                 COALESCE(data->'stats', '{}'::jsonb)
+                 || jsonb_build_object(
+                     'bonusXp',
+                     COALESCE(
+                         (data #>> '{stats,bonusXp}')::integer,
+                         0
+                     ) + $2::integer
+                 ),
+                 true
+             )
+             WHERE id = $1`,
+            [String(userId), bonusXp]
+        );
+    }
+
+    return awarded;
+}
+
 module.exports = {
     ACHIEVEMENTS,
-    calculateAchievementProgress
+    calculateAchievementProgress,
+    awardCompletedAchievements
 };
