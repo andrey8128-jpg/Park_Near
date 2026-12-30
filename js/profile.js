@@ -95,6 +95,10 @@ const loadProfileData = async () => {
 };
     loadProfileData().then(({ profileData, favorites }) => {
         const stats = profileData.stats || {};
+        const achievements = Array.isArray(profileData.achievements)
+            ? profileData.achievements
+            : [];
+        const unlockedAchievements = achievements.filter(item => item.completed).length;
         const car = profileData.car || {};
         const prefs = profileData.cityPreferences || userCityPrefs || {};
 
@@ -353,6 +357,46 @@ const streakLabel = streak === 0
             <span>Просмотров</span>
         </div>
     </div>
+    <section class="pn-achievements" aria-labelledby="pnAchievementsTitle">
+        <div class="pn-achievements-header">
+            <div>
+                <strong id="pnAchievementsTitle">Достижения</strong>
+                <span>${unlockedAchievements} из ${achievements.length} получено</span>
+            </div>
+            ${window.pnIcon('award', {size:22})}
+        </div>
+        <div class="pn-achievements-list">
+            ${achievements.map(achievement => {
+                const title = escapeHtml(achievement.title || 'Достижение');
+                const description = escapeHtml(achievement.description || '');
+                const current = Number.isFinite(Number(achievement.current))
+                    ? Math.max(0, Number(achievement.current))
+                    : 0;
+                const target = Number.isFinite(Number(achievement.target))
+                    ? Math.max(1, Number(achievement.target))
+                    : 1;
+                const percent = Math.max(0, Math.min(100, Number(achievement.progressPercent) || 0));
+                return `
+                    <article class="pn-achievement-card ${achievement.completed ? 'is-completed' : ''}">
+                        <span class="pn-achievement-icon">
+                            ${window.pnIcon(achievement.completed ? 'trophy' : 'award', {size:20})}
+                        </span>
+                        <div class="pn-achievement-content">
+                            <div class="pn-achievement-title">${title}</div>
+                            <div class="pn-achievement-description">${description}</div>
+                            <div class="pn-achievement-progress">
+                                <span>${current} / ${target}</span>
+                                <span>${achievement.completed ? 'Получено' : `+${Number(achievement.rewardXp) || 0} XP`}</span>
+                            </div>
+                            <div class="pn-achievement-track">
+                                <span style="width:${percent}%"></span>
+                            </div>
+                        </div>
+                    </article>
+                `;
+            }).join('')}
+        </div>
+    </section>
 </div>
                 <div class="pn-profile-section-title">Мой ParkNear</div>
                 <section class="pn-profile-menu">
