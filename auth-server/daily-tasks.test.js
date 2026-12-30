@@ -109,3 +109,69 @@ test('unrelated action does not advance or reward daily task', async () => {
     assert.equal(result.current, 0);
     assert.equal(updateCount, 0);
 });
+
+
+test('concurrent completion requests award daily task XP only once', async () => {
+    const date = new Date('2026-12-30T12:00:00Z');
+    const userId = 'concurrent-user';
+    const definition = getDailyTaskDefinition(userId, getUtcDateKey(date));
+    const state = {
+        taskId: definition.id,
+        progress: 0,
+        completedAt: null,
+        rewardAwardedAt: null,
+        bonusXp: 0
+    };
+    let updateWinners = 0;
+    const client = {
+        async query(sql, params = []) {
+            if (sql.includes('INSERT INTO user_daily_tasks')) {
+                return { rowCount: 0, rows: [] };
+            }
+            if (sql.includes('SELECT task_id, progress')) {
+                return {
+                    rowCount: 1,
+                    rows: [{
+                        task_id: state.taskId,
+                        progress: state.progress,
+                        completed_at: state.completedAt,
+                        reward_xp_awarded_at: state.rewardAwardedAt
+                    }]
+                };
+            }
+            if (sql.includes('UPDATE user_daily_tasks')) {
+                // Model PostgreSQL's conditional UPDATE after row-lock
+                // serialization: only the first request can change the row.
+                if (state.completedAt) return { rowCount: 0, rows: [] };
+                state.progress = Math.min(definition.target, state.progress + 1);
+                state.completedAt = new Date('2026-12-30T12:01:00Z');
+                state.rewardAwardedAt = state.completedAt;
+                updateWinners += 1;
+                return {
+                    rowCount: 1,
+                    rows: [{
+                        progress: state.progress,
+                        completed_at: state.completedAt,
+                        reward_xp_awarded_at: state.rewardAwardedAt
+                    }]
+                };
+            }
+            if (sql.includes('UPDATE users')) {
+                state.bonusXp += params[1];
+                return { rowCount: 1, rows: [] };
+            }
+            throw new Error('Unexpected SQL in concurrent daily task test');
+        }
+    };
+
+    await Promise.all([
+        recordDailyTaskAction(client, userId, definition.action, date),
+        recordDailyTaskAction(client, userId, definition.action, date)
+    ]);
+
+    assert.equal(updateWinners, 1);
+    assert.equal(state.bonusXp, definition.rewardXp);
+    assert.equal(state.progress, definition.target);
+    assert.ok(state.completedAt);
+    assert.ok(state.rewardAwardedAt);
+});
