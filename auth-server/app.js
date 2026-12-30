@@ -86,7 +86,7 @@ async function recordUserActivity(client, userId) {
             Date.now()
         ]
     );
-    await awardCompletedAchievements(client, normalizedUserId);
+    await awardAndNotifyAchievements(client, normalizedUserId);
 }
 // ============================================
 // ПОДГОТОВКА СТРУКТУРЫ POSTGRESQL
@@ -923,6 +923,41 @@ async function enqueuePushNotification(client, { userId, eventKey, payload }) {
             JSON.stringify(payload || {})
         ]
     );
+}
+
+
+async function awardAndNotifyAchievements(client, userId) {
+    const awarded = await awardCompletedAchievements(client, userId);
+    for (const achievement of awarded) {
+        const catalogueItem = calculateAchievementProgress({
+            [achievement.achievement_id === 'first_parking' ? 'parkingsCreated' : '__unused']: 0
+        }).find(item => item.id === achievement.achievement_id);
+        // Achievement metadata is resolved from the server-owned catalogue.
+        const { ACHIEVEMENTS } = require('./achievements');
+        const definition = ACHIEVEMENTS.find(
+            item => item.id === achievement.achievement_id
+        );
+        if (!definition) continue;
+
+        const rewardXp = Math.max(0, Number(achievement.reward_xp) || 0);
+        await enqueuePushNotification(client, {
+            userId,
+            eventKey: `achievement-unlocked:${String(userId)}:${definition.id}`,
+            payload: {
+                title: 'Новое достижение!',
+                body: rewardXp > 0
+                    ? `«${definition.title}». Награда: +${rewardXp} XP.`
+                    : `Вы получили достижение «${definition.title}».`,
+                tag: `achievement-${definition.id}`,
+                data: {
+                    type: 'achievement_unlocked',
+                    achievementId: definition.id,
+                    url: '/#profile'
+                }
+            }
+        });
+    }
+    return awarded;
 }
 
 async function isParkingReminderEligible(userId, sessionId) {
@@ -3895,7 +3930,7 @@ app.get('/api/users/me/profile', requireAuth, async (req, res) => {
 
         // Backfill eligible achievements for existing accounts and read awards
         // in the same transaction so the profile never shows partial state.
-        await awardCompletedAchievements(client, req.authUser.id);
+        await awardAndNotifyAchievements(client, req.authUser.id);
         const refreshedUserResult = await client.query(
             'SELECT data FROM users WHERE id = $1',
             [req.authUser.id]
@@ -6244,7 +6279,7 @@ app.post('/api/parkings/:id/confirm', requireAuth, requireRegisteredUser, parkin
                 error: 'Автор парковки не найден'
             });
         }
-        await awardCompletedAchievements(client, parking.authorId);
+        await awardAndNotifyAchievements(client, parking.authorId);
 
 // Активность записываем тому,
 // кто действительно подтвердил парковку.
