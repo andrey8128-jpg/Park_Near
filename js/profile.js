@@ -112,6 +112,34 @@ const loadProfileData = async () => {
             ? profileData.achievements
             : [];
         const unlockedAchievements = achievements.filter(item => item.completed).length;
+        const dailyTask = profileData.dailyTask && typeof profileData.dailyTask === 'object'
+            ? profileData.dailyTask
+            : null;
+        const dailyTaskTarget = Math.max(1, Number(dailyTask?.target) || 1);
+        const dailyTaskCurrent = Math.min(
+            dailyTaskTarget,
+            Math.max(0, Number(dailyTask?.current) || 0)
+        );
+        const dailyTaskPercent = Math.round((dailyTaskCurrent / dailyTaskTarget) * 100);
+        const dailyTaskHtml = dailyTask ? `
+            <section class="pn-daily-task ${dailyTask.completed ? 'is-completed' : ''}" aria-labelledby="pnDailyTaskTitle">
+                <div class="pn-daily-task-heading">
+                    <span class="pn-daily-task-icon">${window.pnIcon(dailyTask.completed ? 'check-circle' : 'target', {size:20})}</span>
+                    <div>
+                        <strong id="pnDailyTaskTitle">Задание дня</strong>
+                        <span>${dailyTask.completed ? 'Сегодня выполнено' : 'Небольшой шаг для ParkNear'}</span>
+                    </div>
+                    <span class="pn-daily-task-reward">+${Math.max(0, Number(dailyTask.rewardXp) || 0)} XP</span>
+                </div>
+                <div class="pn-daily-task-title">${escapeHtml(dailyTask.title || 'Задание')}</div>
+                <p>${escapeHtml(dailyTask.description || '')}</p>
+                <div class="pn-daily-task-progress">
+                    <span>${dailyTaskCurrent} / ${dailyTaskTarget}</span>
+                    <span>${dailyTask.completed ? 'Выполнено' : dailyTaskPercent + '%'}</span>
+                </div>
+                <div class="pn-daily-task-track"><span style="width:${dailyTaskPercent}%"></span></div>
+            </section>
+        ` : '';
         const car = profileData.car || {};
         const prefs = profileData.cityPreferences || userCityPrefs || {};
 
@@ -372,6 +400,7 @@ const streakLabel = streak === 0
             <span>Просмотров</span>
         </div>
     </div>
+    ${dailyTaskHtml}
     <section class="pn-achievements" aria-labelledby="pnAchievementsTitle">
         <div class="pn-achievements-header">
             <div>
