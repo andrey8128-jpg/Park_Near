@@ -2809,3 +2809,240 @@
 .pn-profile-achievements-screen .pn-achievements {
     margin-top: 0;
 }
+
+
+/* ParkNear achievements screen: compact single-column cards */
+.pn-profile.is-achievements-open .pn-profile-achievements-screen {
+    display: block;
+    box-sizing: border-box;
+    min-width: 0;
+    padding: 16px 14px calc(132px + env(safe-area-inset-bottom, 0px));
+}
+.pn-profile-achievements-screen .pn-profile-progress-screen-header {
+    position: relative;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    min-height: 42px;
+    margin: 0 0 16px;
+}
+.pn-profile-achievements-screen .pn-profile-progress-screen-header > strong {
+    font-size: 18px;
+    text-align: center;
+}
+.pn-profile-achievements-screen .pn-profile-progress-back {
+    position: absolute;
+    left: 0;
+    top: 50%;
+    transform: translateY(-50%);
+    color: #86b5f5;
+}
+.pn-achievements-summary {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 10px;
+    margin: 0 0 20px;
+    padding: 15px 12px;
+    border: 1px solid rgba(105, 151, 184, .28);
+    border-radius: 18px;
+    background: linear-gradient(135deg, rgba(31, 49, 64, .98), rgba(23, 39, 53, .98));
+}
+.pn-achievements-summary-item {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    min-width: 0;
+}
+.pn-achievements-summary-item + .pn-achievements-summary-item {
+    padding-left: 12px;
+    border-left: 1px solid rgba(133, 165, 188, .3);
+}
+.pn-achievements-summary-icon {
+    display: grid;
+    place-items: center;
+    flex: 0 0 34px;
+    width: 34px;
+    height: 34px;
+    color: #f5bd45;
+}
+.pn-achievements-summary-item > div {
+    display: grid;
+    gap: 3px;
+    min-width: 0;
+}
+.pn-achievements-summary-item strong {
+    color: #edf4fa;
+    font-size: clamp(17px, 4.5vw, 22px);
+    font-weight: 800;
+    line-height: 1.1;
+    font-variant-numeric: tabular-nums;
+}
+.pn-achievements-summary-item > div > span {
+    color: #9eb0bf;
+    font-size: 11px;
+    line-height: 1.25;
+}
+.pn-achievements-section-label {
+    margin: 17px 2px 10px;
+    color: #e8f0f6;
+    font-size: 16px;
+    font-weight: 750;
+}
+.pn-achievements-filters {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 7px;
+    margin: 0 0 18px;
+    padding: 0;
+    overflow: visible;
+}
+.pn-achievement-filter {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 6px;
+    min-height: 36px;
+    padding: 7px 11px;
+    border: 1px solid rgba(105, 151, 184, .3);
+    border-radius: 999px;
+    background: #1b2c3a;
+    color: #c4d2dc;
+    font-size: 11px;
+    font-weight: 650;
+    line-height: 1.2;
+}
+.pn-achievement-filter.is-active {
+    border-color: #86b5f5;
+    background: #86b5f5;
+    color: #102233;
+}
+.pn-achievement-filter-icon {
+    display: inline-flex;
+    align-items: center;
+}
+.pn-achievements-list {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    gap: 10px;
+}
+.pn-achievement-card {
+    display: flex;
+    align-items: flex-start;
+    gap: 12px;
+    min-width: 0;
+    padding: 13px;
+    border: 1px solid rgba(105, 151, 184, .28);
+    border-radius: 17px;
+    background: linear-gradient(135deg, #1d3040, #192b39);
+}
+.pn-achievement-card.is-completed {
+    border-color: rgba(52, 190, 116, .34);
+    background: linear-gradient(135deg, rgba(27, 57, 57, .96), rgba(25, 43, 56, .98));
+}
+.pn-achievement-icon {
+    display: grid;
+    place-items: center;
+    flex: 0 0 46px;
+    width: 46px;
+    height: 46px;
+    border-radius: 13px;
+    background: rgba(101, 169, 222, .13);
+    color: #79b8df;
+}
+.pn-achievement-card.is-completed .pn-achievement-icon {
+    background: rgba(44, 177, 111, .15);
+    color: #43cf83;
+}
+.pn-achievement-content {
+    flex: 1;
+    min-width: 0;
+}
+.pn-achievement-title-row {
+    display: flex;
+    align-items: flex-start;
+    justify-content: space-between;
+    gap: 8px;
+}
+.pn-achievement-title {
+    color: #edf4fa;
+    font-size: 13px;
+    font-weight: 750;
+    line-height: 1.3;
+}
+.pn-achievement-status {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    flex: 0 0 auto;
+    padding: 5px 8px;
+    border-radius: 999px;
+    font-size: 10px;
+    font-weight: 700;
+    white-space: nowrap;
+}
+.pn-achievement-status.is-completed {
+    background: rgba(31, 151, 91, .2);
+    color: #48d18a;
+}
+.pn-achievement-status.is-progress {
+    background: rgba(70, 130, 190, .2);
+    color: #8abaff;
+}
+.pn-achievement-description {
+    min-height: 0;
+    margin-top: 5px;
+    color: #a9bac8;
+    font-size: 11px;
+    line-height: 1.4;
+}
+.pn-achievement-progress {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    margin-top: 10px;
+    color: #c4d2dc;
+    font-size: 10px;
+    font-variant-numeric: tabular-nums;
+}
+.pn-achievement-progress > strong {
+    flex: 0 0 auto;
+    color: #e4edf5;
+    font-size: 10px;
+}
+.pn-achievement-progress .pn-achievement-track {
+    flex: 1;
+    min-width: 30px;
+    height: 6px;
+    margin: 0;
+    background: #30485b;
+}
+.pn-achievement-progress .pn-achievement-track > span {
+    background: #86b5f5;
+}
+.pn-achievement-xp {
+    flex: 0 0 auto;
+    padding: 4px 7px;
+    border-radius: 999px;
+    background: rgba(88, 139, 184, .16);
+    color: #dceaf7;
+    font-size: 10px;
+    font-weight: 750;
+    white-space: nowrap;
+}
+.pn-achievements-empty {
+    margin: 0;
+    padding: 18px;
+    border: 1px solid rgba(105, 151, 184, .28);
+    border-radius: 14px;
+    color: #a9bac8;
+    text-align: center;
+}
+@media (max-width: 380px) {
+    .pn-achievements-summary { padding: 12px 9px; gap: 7px; }
+    .pn-achievements-summary-item { gap: 6px; }
+    .pn-achievements-summary-item + .pn-achievements-summary-item { padding-left: 8px; }
+    .pn-achievements-summary-icon { flex-basis: 28px; width: 28px; }
+    .pn-achievement-card { gap: 9px; padding: 11px; }
+    .pn-achievement-icon { flex-basis: 40px; width: 40px; height: 40px; }
+    .pn-achievement-title-row { flex-wrap: wrap; }
+}
