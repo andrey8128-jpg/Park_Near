@@ -309,7 +309,7 @@ const streakLabel = streak === 0
     <button
         type="button"
         class="pn-profile-row"
-        onclick="toggleProfileSection('progress')"
+        onclick="openProfileProgress()"
     >
         <span class="pn-profile-row-icon">
             ${window.pnIcon('trophy', {size:20})}
@@ -326,6 +326,12 @@ const streakLabel = streak === 0
     id="profileSectionProgressContent"
     class="pn-profile-expand pn-profile-progress-details"
 >
+    <div class="pn-profile-progress-screen-header">
+        <button type="button" class="pn-profile-progress-back" onclick="closeProfileProgress()" aria-label="Назад">
+            <span aria-hidden="true">‹</span> Назад
+        </button>
+        <strong>Мой прогресс</strong>
+    </div>
     <div class="pn-profile-progress-top">
         <div>
             <div class="pn-profile-label">
@@ -701,6 +707,48 @@ window._favoritesLoaded = false;
         `;
     });
 }
+// Отдельный экран прогресса с возвратом к исходному профилю.
+function openProfileProgress() {
+    const profile = document.querySelector('#panelContent .pn-profile');
+    const details = document.getElementById('profileSectionProgressContent');
+    const panelTitle = document.getElementById('panelTitle');
+    if (!profile || !details) return;
+
+    profile.classList.add('is-progress-open');
+    details.classList.add('open');
+    if (panelTitle) panelTitle.textContent = 'Мой прогресс';
+
+    if (!history.state?.pnProfileProgress) {
+        history.pushState(
+            { ...(history.state || {}), pnProfileProgress: true },
+            '',
+            '#profile-progress'
+        );
+    }
+}
+
+function closeProfileProgress(fromHistory = false) {
+    const profile = document.querySelector('#panelContent .pn-profile');
+    const panelTitle = document.getElementById('panelTitle');
+    if (!profile?.classList.contains('is-progress-open')) return;
+
+    if (!fromHistory && history.state?.pnProfileProgress) {
+        history.back();
+        return;
+    }
+
+    profile.classList.remove('is-progress-open');
+    if (panelTitle) panelTitle.textContent = 'Профиль';
+}
+
+if (!window.__pnProfileProgressPopstateBound) {
+    window.addEventListener('popstate', () => {
+        if (history.state?.pnProfileProgress) return;
+        closeProfileProgress(true);
+    });
+    window.__pnProfileProgressPopstateBound = true;
+}
+
 // ---- Переключение секций профиля ----
 function toggleProfileSection(section) {
     const content = document.getElementById(
