@@ -389,6 +389,11 @@ const streakLabel = streak === 0
         <div class="pn-achievements-list">
             ${achievements.map(achievement => {
                 const title = escapeHtml(achievement.title || 'Достижение');
+                const rarityLabels = { rare: 'Редкое', epic: 'Эпическое', legendary: 'Легендарное' };
+                const rarityLabel = rarityLabels[achievement.rarity] || '';
+                const rarityBadge = rarityLabel
+                    ? `<span class="pn-achievement-rarity is-${escapeHtml(achievement.rarity)}">${rarityLabel}</span>`
+                    : '';
                 const description = escapeHtml(achievement.description || '');
                 const current = Number.isFinite(Number(achievement.current))
                     ? Math.max(0, Number(achievement.current))
@@ -422,7 +427,7 @@ const streakLabel = streak === 0
                             ${window.pnIcon(achievement.completed ? 'trophy' : 'award', {size:20})}
                         </span>
                         <div class="pn-achievement-content">
-                            <div class="pn-achievement-title">${title}</div>
+                            <div class="pn-achievement-title-row"><div class="pn-achievement-title">${title}</div>${rarityBadge}</div>
                             <div class="pn-achievement-description">${description}</div>
                             <div class="pn-achievement-progress">
                                 <span>${current} / ${target}</span>
