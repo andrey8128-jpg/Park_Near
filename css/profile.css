@@ -2712,3 +2712,45 @@
 .pn-daily-task.is-completed .pn-daily-task-track > span {
     background: #43b581;
 }
+
+/* Отдельный экран «Мой прогресс» */
+.pn-profile.is-progress-open > *:not(.pn-profile-progress-details) {
+    display: none !important;
+}
+.pn-profile.is-progress-open .pn-profile-progress-details {
+    display: block;
+    margin-top: 0;
+    padding: 16px;
+    border: 0;
+    border-radius: 0;
+    background: transparent;
+    animation: none;
+}
+.pn-profile-progress-screen-header {
+    display: flex;
+    align-items: center;
+    gap: 14px;
+    margin: 0 0 18px;
+    color: var(--text-primary);
+}
+.pn-profile-progress-screen-header > strong {
+    font-size: 18px;
+    font-weight: 750;
+}
+.pn-profile-progress-back {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    min-height: 40px;
+    padding: 7px 10px 7px 0;
+    border: 0;
+    background: transparent;
+    color: var(--accent);
+    font: inherit;
+    font-weight: 650;
+    cursor: pointer;
+}
+.pn-profile-progress-back span {
+    font-size: 28px;
+    line-height: 1;
+}
