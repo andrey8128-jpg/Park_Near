@@ -10,7 +10,6 @@ const ACHIEVEMENTS = Object.freeze([
         description: 'Добавить первую парковку, прошедшую модерацию.',
         metric: 'parkingsCreated',
         target: 1,
-        rewardXp: 50
     }),
     Object.freeze({
         id: 'parking_mapper_10',
@@ -19,7 +18,6 @@ const ACHIEVEMENTS = Object.freeze([
         description: 'Добавить 10 парковок, прошедших модерацию.',
         metric: 'parkingsCreated',
         target: 10,
-        rewardXp: 100
     }),
     Object.freeze({
         id: 'parking_mapper_50',
@@ -28,7 +26,6 @@ const ACHIEVEMENTS = Object.freeze([
         description: 'Добавить 50 парковок, прошедших модерацию.',
         metric: 'parkingsCreated',
         target: 50,
-        rewardXp: 250
     }),
     Object.freeze({
         id: 'trusted_author',
@@ -64,7 +61,6 @@ const ACHIEVEMENTS = Object.freeze([
         description: 'Завершить 10 парковочных сессий.',
         metric: 'parkingSessionsCompleted',
         target: 10,
-        rewardXp: 150
     }),
     Object.freeze({
         id: 'active_days_7',
@@ -100,16 +96,20 @@ function toNonNegativeInteger(value) {
     return Number.isSafeInteger(number) && number > 0 ? number : 0;
 }
 
+function isValidIsoDate(date) {
+    if (typeof date !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(date)) {
+        return false;
+    }
+    const [year, month, day] = date.split('-').map(Number);
+    const parsed = new Date(Date.UTC(year, month - 1, day));
+    return parsed.getUTCFullYear() === year &&
+        parsed.getUTCMonth() === month - 1 &&
+        parsed.getUTCDate() === day;
+}
+
 function countUniqueIsoDates(value) {
     if (!Array.isArray(value)) return 0;
-    const dates = new Set(
-        value.filter(date =>
-            typeof date === 'string' &&
-            /^\\d{4}-\\d{2}-\\d{2}$/.test(date) &&
-            !Number.isNaN(Date.parse(date))
-        )
-    );
-    return dates.size;
+    return new Set(value.filter(isValidIsoDate)).size;
 }
 
 function calculateAchievementProgress(stats = {}) {
