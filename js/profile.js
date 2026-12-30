@@ -146,12 +146,28 @@ const loadProfileData = async () => {
                 .map(item => item.category)
                 .filter(category => typeof category === 'string' && category)
         )];
+        const achievementCategoryIcons = {
+            explorer: 'mapPin',
+            reliability: 'shieldCheck',
+            community: 'users',
+            driver: 'car',
+            activity: 'flame'
+        };
+        const achievementCategoryCounts = achievementCategories.reduce((counts, category) => {
+            counts[category] = achievements.filter(item => item.category === category).length;
+            return counts;
+        }, {});
+        const achievementXpTotal = achievements.reduce((total, achievement) => {
+            if (!achievement.completed) return total;
+            return total + Math.max(0, Number(achievement.rewardXp) || 0);
+        }, 0);
         const achievementFiltersHtml = [
-            '<button type="button" class="pn-achievement-filter is-active" data-category="all" aria-pressed="true" onclick="filterProfileAchievements(\'all\', this)">Все</button>',
+            `<button type="button" class="pn-achievement-filter is-active" data-category="all" aria-pressed="true" onclick="filterProfileAchievements('all', this)"><span class="pn-achievement-filter-icon">${window.pnIcon('award', {size:17})}</span>Все (${achievements.length})</button>`,
             ...achievementCategories.map(category => {
                 const safeCategory = escapeHtml(category);
                 const label = escapeHtml(achievementCategoryLabels[category] || category);
-                return `<button type="button" class="pn-achievement-filter" data-category="${safeCategory}" aria-pressed="false" onclick="filterProfileAchievements('${safeCategory}', this)">${label}</button>`;
+                const icon = achievementCategoryIcons[category] || 'award';
+                return `<button type="button" class="pn-achievement-filter" data-category="${safeCategory}" aria-pressed="false" onclick="filterProfileAchievements('${safeCategory}', this)"><span class="pn-achievement-filter-icon">${window.pnIcon(icon, {size:17})}</span>${label} (${achievementCategoryCounts[category]})</button>`;
             })
         ].join('');
         const achievementCardsHtml = achievements.map(achievement => {
@@ -165,38 +181,45 @@ const loadProfileData = async () => {
             const completed = Boolean(achievement.completed);
             const rarity = achievementRarityLabels[achievement.rarity];
             const rewardXp = Math.max(0, Number(achievement.rewardXp) || 0);
+            const icon = achievementCategoryIcons[achievement.category] || 'award';
             return `
                 <article class="pn-achievement-card ${completed ? 'is-completed' : ''}" data-category="${escapeHtml(achievement.category || '')}">
-                    <span class="pn-achievement-icon">${window.pnIcon(completed ? 'award' : 'lock', {size:20})}</span>
+                    <span class="pn-achievement-icon">${window.pnIcon(icon, {size:25})}</span>
                     <div class="pn-achievement-content">
                         <div class="pn-achievement-title-row">
                             <strong class="pn-achievement-title">${escapeHtml(achievement.title || 'Достижение')}</strong>
-                            ${rarity ? `<span class="pn-achievement-rarity ${escapeHtml(achievement.rarity)}">${rarity}</span>` : ''}
+                            <span class="pn-achievement-status ${completed ? 'is-completed' : 'is-progress'}">${completed ? window.pnIcon('checkCircle', {size:15}) + ' Получено' : window.pnIcon('clock', {size:15}) + ' В процессе'}</span>
                         </div>
+                        ${rarity ? `<span class="pn-achievement-rarity ${escapeHtml(achievement.rarity)}">${rarity}</span>` : ''}
                         <div class="pn-achievement-description">${escapeHtml(achievement.description || '')}</div>
                         <div class="pn-achievement-progress">
-                            <span>${current} / ${target}</span>
-                            <span>${completed ? 'Получено' : percent + '%'}</span>
+                            <span class="pn-achievement-track"><span style="width:${percent}%"></span></span>
+                            <strong>${current} / ${target}</strong>
+                            ${rewardXp ? `<span class="pn-achievement-xp">+${rewardXp} XP</span>` : ''}
                         </div>
-                        <div class="pn-achievement-track"><span style="width:${percent}%"></span></div>
-                        ${rewardXp ? `<div class="pn-achievement-award-details"><span>Награда</span><strong>+${rewardXp} XP</strong></div>` : ''}
                     </div>
                 </article>
             `;
         }).join('');
         const section = `
             <section class="pn-achievements" aria-label="Достижения">
-                <div class="pn-achievements-header">
-                    <div>
-                        <strong>Ваши достижения</strong>
-                        <span>Получено: ${unlockedAchievements} из ${achievements.length}</span>
+                <div class="pn-achievements-summary">
+                    <div class="pn-achievements-summary-item">
+                        <span class="pn-achievements-summary-icon">${window.pnIcon('trophy', {size:25})}</span>
+                        <div><strong>${achievements.length}</strong><span>Всего достижений</span></div>
+                    </div>
+                    <div class="pn-achievements-summary-item">
+                        <span class="pn-achievements-summary-icon">${window.pnIcon('star', {size:25})}</span>
+                        <div><strong>${achievementXpTotal} XP</strong><span>Получено за достижения</span></div>
                     </div>
                 </div>
+                <div class="pn-achievements-section-label">Категории</div>
                 <div class="pn-achievements-filters" aria-label="Фильтр достижений">
                     ${achievementFiltersHtml}
                 </div>
+                <div class="pn-achievements-section-label">Достижения</div>
                 <div class="pn-achievements-list">
-                    ${achievementCardsHtml || '<p>Достижения пока недоступны.</p>'}
+                    ${achievementCardsHtml || '<p class="pn-achievements-empty">Достижения пока недоступны.</p>'}
                 </div>
             </section>
         `;
@@ -782,6 +805,11 @@ function closeProfileProgress(fromHistory = false) {
         return;
     }
     profile.classList.remove('is-progress-open', 'is-achievements-open');
+    // The progress panel also uses the generic "open" class for its expanded state.
+    // Clear it when leaving the dedicated screen, otherwise the content remains
+    // visible inline in the regular profile after the history transition.
+    const progressDetails = document.getElementById('profileSectionProgressContent');
+    progressDetails?.classList.remove('open');
     const panelTitle = document.getElementById('panelTitle');
     if (panelTitle) panelTitle.textContent = 'Профиль';
     const panelContent = document.getElementById('panelContent');
