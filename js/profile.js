@@ -194,6 +194,7 @@ while (activeDateSet.has(getLocalDateKey(streakDate))) {
 const streakLabel = streak === 0
     ? 'Начни сегодня'
     : `${streak} ${streak === 1 ? 'день' : streak < 5 ? 'дня' : 'дней'} подряд`;
+           const bonusXp = Math.max(0, Number(stats.bonusXp) || 0);
            const score =
     created * 25 +
     updated * 5 +
@@ -201,7 +202,8 @@ const streakLabel = streak === 0
     Math.floor(views / 5) +
     favoritesCount * 5 +
     activeDates.length * 5 +
-    parkingSessionsCompleted * 5;
+    parkingSessionsCompleted * 5 +
+    bonusXp;
        const levels = [
          {xp:0,name:'Пешеход',icon:'walking'},
          {xp:1000,name:'Водитель-любитель',icon:'car'},
