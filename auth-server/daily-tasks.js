@@ -126,7 +126,10 @@ async function recordDailyTaskAction(client, userId, action, date = new Date()) 
             rewardXpAwarded: definition.rewardXp
         };
     }
-    return task;
+    // Another request may have completed the task while this UPDATE waited
+    // for the row lock. Return the authoritative state instead of the stale
+    // snapshot read before the UPDATE.
+    return getOrCreateDailyTask(client, userId, date);
 }
 
 module.exports = {
