@@ -1,4 +1,17 @@
  // ===================== ПРОФИЛЬ И ИСТРОРИЯ =====================
+function filterProfileAchievements(category, button) {
+    const section = button?.closest('.pn-achievements');
+    if (!section) return;
+    section.querySelectorAll('.pn-achievement-filter').forEach(filterButton => {
+        const active = filterButton === button;
+        filterButton.classList.toggle('is-active', active);
+        filterButton.setAttribute('aria-pressed', String(active));
+    });
+    section.querySelectorAll('.pn-achievement-card').forEach(card => {
+        card.hidden = category !== 'all' && card.dataset.category !== category;
+    });
+}
+
 function renderProfile(content) {
     if (!content) return;
 
@@ -95,6 +108,38 @@ const loadProfileData = async () => {
 };
     loadProfileData().then(({ profileData, favorites }) => {
         const stats = profileData.stats || {};
+        const achievements = Array.isArray(profileData.achievements)
+            ? profileData.achievements
+            : [];
+        const unlockedAchievements = achievements.filter(item => item.completed).length;
+        const dailyTask = profileData.dailyTask && typeof profileData.dailyTask === 'object'
+            ? profileData.dailyTask
+            : null;
+        const dailyTaskTarget = Math.max(1, Number(dailyTask?.target) || 1);
+        const dailyTaskCurrent = Math.min(
+            dailyTaskTarget,
+            Math.max(0, Number(dailyTask?.current) || 0)
+        );
+        const dailyTaskPercent = Math.round((dailyTaskCurrent / dailyTaskTarget) * 100);
+        const dailyTaskHtml = dailyTask ? `
+            <section class="pn-daily-task ${dailyTask.completed ? 'is-completed' : ''}" aria-labelledby="pnDailyTaskTitle">
+                <div class="pn-daily-task-heading">
+                    <span class="pn-daily-task-icon">${window.pnIcon(dailyTask.completed ? 'check-circle' : 'target', {size:20})}</span>
+                    <div>
+                        <strong id="pnDailyTaskTitle">Задание дня</strong>
+                        <span>${dailyTask.completed ? 'Сегодня выполнено' : 'Небольшой шаг для ParkNear'}</span>
+                    </div>
+                    <span class="pn-daily-task-reward">+${Math.max(0, Number(dailyTask.rewardXp) || 0)} XP</span>
+                </div>
+                <div class="pn-daily-task-title">${escapeHtml(dailyTask.title || 'Задание')}</div>
+                <p>${escapeHtml(dailyTask.description || '')}</p>
+                <div class="pn-daily-task-progress">
+                    <span>${dailyTaskCurrent} / ${dailyTaskTarget}</span>
+                    <span>${dailyTask.completed ? 'Выполнено' : dailyTaskPercent + '%'}</span>
+                </div>
+                <div class="pn-daily-task-track"><span style="width:${dailyTaskPercent}%"></span></div>
+            </section>
+        ` : '';
         const car = profileData.car || {};
         const prefs = profileData.cityPreferences || userCityPrefs || {};
 
@@ -190,6 +235,7 @@ while (activeDateSet.has(getLocalDateKey(streakDate))) {
 const streakLabel = streak === 0
     ? 'Начни сегодня'
     : `${streak} ${streak === 1 ? 'день' : streak < 5 ? 'дня' : 'дней'} подряд`;
+           const bonusXp = Math.max(0, Number(stats.bonusXp) || 0);
            const score =
     created * 25 +
     updated * 5 +
@@ -197,7 +243,8 @@ const streakLabel = streak === 0
     Math.floor(views / 5) +
     favoritesCount * 5 +
     activeDates.length * 5 +
-    parkingSessionsCompleted * 5;
+    parkingSessionsCompleted * 5 +
+    bonusXp;
        const levels = [
          {xp:0,name:'Пешеход',icon:'walking'},
          {xp:1000,name:'Водитель-любитель',icon:'car'},
@@ -353,6 +400,78 @@ const streakLabel = streak === 0
             <span>Просмотров</span>
         </div>
     </div>
+    ${dailyTaskHtml}
+    <section class="pn-achievements" aria-labelledby="pnAchievementsTitle">
+        <div class="pn-achievements-header">
+            <div>
+                <strong id="pnAchievementsTitle">Достижения</strong>
+                <span>${unlockedAchievements} из ${achievements.length} выполнено</span>
+            </div>
+            ${window.pnIcon('award', {size:22})}
+        </div>
+        <div class="pn-achievements-filters" role="group" aria-label="Фильтр достижений">
+            <button type="button" class="pn-achievement-filter is-active" aria-pressed="true" onclick="filterProfileAchievements('all', this)">Все</button>
+            ${[['explorer', 'Исследование'], ['reliability', 'Надёжность'], ['community', 'Сообщество'], ['driver', 'Вождение'], ['activity', 'Активность']]
+                .filter(([category]) => achievements.some(item => item.category === category))
+                .map(([category, label]) => `<button type="button" class="pn-achievement-filter" aria-pressed="false" onclick="filterProfileAchievements('${category}', this)">${label}</button>`).join('')}
+        </div>
+        <div class="pn-achievements-list">
+            ${achievements.map(achievement => {
+                const title = escapeHtml(achievement.title || 'Достижение');
+                const rarityLabels = { rare: 'Редкое', epic: 'Эпическое', legendary: 'Легендарное' };
+                const rarityLabel = rarityLabels[achievement.rarity] || '';
+                const rarityBadge = rarityLabel
+                    ? `<span class="pn-achievement-rarity is-${escapeHtml(achievement.rarity)}">${rarityLabel}</span>`
+                    : '';
+                const description = escapeHtml(achievement.description || '');
+                const current = Number.isFinite(Number(achievement.current))
+                    ? Math.max(0, Number(achievement.current))
+                    : 0;
+                const target = Number.isFinite(Number(achievement.target))
+                    ? Math.max(1, Number(achievement.target))
+                    : 1;
+                const percent = Math.max(0, Math.min(100, Number(achievement.progressPercent) || 0));
+                const awardedAt = achievement.completed && achievement.awardedAt
+                    ? new Date(achievement.awardedAt)
+                    : null;
+                const awardedDateLabel = awardedAt && !Number.isNaN(awardedAt.getTime())
+                    ? awardedAt.toLocaleDateString('ru-RU', {
+                        day: '2-digit',
+                        month: 'long',
+                        year: 'numeric'
+                    })
+                    : '';
+                const rewardXp = achievement.completed
+                    ? Math.max(0, Number(achievement.rewardXpAwarded) || 0)
+                    : 0;
+                const awardDetails = achievement.completed
+                    ? `<div class="pn-achievement-award-details">
+                        ${awardedDateLabel ? `<span>Получено ${escapeHtml(awardedDateLabel)}</span>` : ''}
+                        ${rewardXp > 0 ? `<strong>+${rewardXp} XP</strong>` : ''}
+                    </div>`
+                    : '';
+                return `
+                    <article class="pn-achievement-card ${achievement.completed ? 'is-completed' : ''}" data-category="${escapeHtml(achievement.category || 'other')}">
+                        <span class="pn-achievement-icon">
+                            ${window.pnIcon(achievement.completed ? 'trophy' : 'award', {size:20})}
+                        </span>
+                        <div class="pn-achievement-content">
+                            <div class="pn-achievement-title-row"><div class="pn-achievement-title">${title}</div>${rarityBadge}</div>
+                            <div class="pn-achievement-description">${description}</div>
+                            <div class="pn-achievement-progress">
+                                <span>${current} / ${target}</span>
+                                <span>${achievement.completed ? 'Выполнено' : `${percent}%`}</span>
+                            </div>
+                            <div class="pn-achievement-track">
+                                <span style="width:${percent}%"></span>
+                            </div>
+                            ${awardDetails}
+                        </div>
+                    </article>
+                `;
+            }).join('')}
+        </div>
+    </section>
 </div>
                 <div class="pn-profile-section-title">Мой ParkNear</div>
                 <section class="pn-profile-menu">

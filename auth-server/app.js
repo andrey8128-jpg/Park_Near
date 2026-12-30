@@ -5,6 +5,15 @@ require('dotenv').config({
     path: require('path').resolve(__dirname, '../.env')
 });
 const pool = require('./db');
+const {
+    ACHIEVEMENTS,
+    calculateAchievementProgress,
+    awardCompletedAchievements
+} = require('./achievements');
+const {
+    getOrCreateDailyTask,
+    recordDailyTaskAction
+} = require('./daily-tasks');
 const { createGracefulShutdown } = require('./graceful-shutdown');
 const { readYandexJsonObject } = require('./yandex-oauth-response');
 const { isValidYandexBrowserNonce } = require('./yandex-oauth-state');
@@ -82,6 +91,7 @@ async function recordUserActivity(client, userId) {
             Date.now()
         ]
     );
+    await awardAndNotifyAchievements(client, normalizedUserId);
 }
 // ============================================
 // ПОДГОТОВКА СТРУКТУРЫ POSTGRESQL
@@ -117,6 +127,27 @@ async function initializeDatabase() {
             id TEXT PRIMARY KEY,
             data JSONB NOT NULL DEFAULT '{}'::jsonb,
             created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+        )
+        `,
+        `
+        CREATE TABLE IF NOT EXISTS user_achievements (
+            user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+            achievement_id TEXT NOT NULL,
+            reward_xp INTEGER NOT NULL DEFAULT 0 CHECK (reward_xp >= 0),
+            awarded_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+            PRIMARY KEY (user_id, achievement_id)
+        )
+        `,
+        `
+        CREATE TABLE IF NOT EXISTS user_daily_tasks (
+            user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+            task_date DATE NOT NULL,
+            task_id TEXT NOT NULL,
+            progress INTEGER NOT NULL DEFAULT 0 CHECK (progress >= 0),
+            completed_at TIMESTAMPTZ,
+            reward_xp_awarded_at TIMESTAMPTZ,
+            created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+            PRIMARY KEY (user_id, task_date)
         )
         `,
                 `
@@ -909,6 +940,37 @@ async function enqueuePushNotification(client, { userId, eventKey, payload }) {
             JSON.stringify(payload || {})
         ]
     );
+}
+
+
+async function awardAndNotifyAchievements(client, userId) {
+    const awarded = await awardCompletedAchievements(client, userId);
+    for (const achievement of awarded) {
+        // Achievement metadata is resolved from the server-owned catalogue.
+        const definition = ACHIEVEMENTS.find(
+            item => item.id === achievement.achievement_id
+        );
+        if (!definition) continue;
+
+        const rewardXp = Math.max(0, Number(achievement.reward_xp) || 0);
+        await enqueuePushNotification(client, {
+            userId,
+            eventKey: `achievement-unlocked:${String(userId)}:${definition.id}`,
+            payload: {
+                title: 'Новое достижение!',
+                body: rewardXp > 0
+                    ? `«${definition.title}». Награда: +${rewardXp} XP.`
+                    : `Вы получили достижение «${definition.title}».`,
+                tag: `achievement-${definition.id}`,
+                data: {
+                    type: 'achievement_unlocked',
+                    achievementId: definition.id,
+                    url: '/#profile'
+                }
+            }
+        });
+    }
+    return awarded;
 }
 
 async function isParkingReminderEligible(userId, sessionId) {
@@ -3862,43 +3924,92 @@ app.get('/auth/me', requireAuth, (req, res) => {
 // ПОЛУЧЕНИЕ ПРОФИЛЯ ИЗ POSTGRESQL
 // ============================================
 app.get('/api/users/me/profile', requireAuth, async (req, res) => {
+    let client;
     try {
-        const result = await pool.query(
-            'SELECT data FROM users WHERE id = $1',
+        client = await pool.connect();
+        await client.query('BEGIN');
+        const result = await client.query(
+            'SELECT data FROM users WHERE id = $1 FOR UPDATE',
             [req.authUser.id]
         );
 
         if (result.rows.length === 0) {
+            await client.query('ROLLBACK');
             return res.status(404).json({
                 success: false,
                 error: 'Пользователь не найден'
             });
         }
-        const profileData = result.rows[0].data || {};
-const allowedFields = [
-    'nickname',
-    'car',
-    'cityPreferences',
-    'parkingSettings',
-    'homeAddresses',
-    'stats'
-];
-const safeProfile = {};
-for (const field of allowedFields) {
-    if (Object.prototype.hasOwnProperty.call(profileData, field)) {
-        safeProfile[field] = profileData[field];
-    }
-}
-return res.json({
-    success: true,
-    profile: safeProfile
-});
+
+        // Backfill eligible achievements for existing accounts and read awards
+        // in the same transaction so the profile never shows partial state.
+        await awardAndNotifyAchievements(client, req.authUser.id);
+        const dailyTask = await getOrCreateDailyTask(client, req.authUser.id);
+        const refreshedUserResult = await client.query(
+            'SELECT data FROM users WHERE id = $1',
+            [req.authUser.id]
+        );
+        const awardsResult = await client.query(
+            `SELECT achievement_id, reward_xp, awarded_at
+             FROM user_achievements
+             WHERE user_id = $1`,
+            [req.authUser.id]
+        );
+        await client.query('COMMIT');
+
+        const profileData = refreshedUserResult.rows[0]?.data || {};
+        const allowedFields = [
+            'nickname',
+            'car',
+            'cityPreferences',
+            'parkingSettings',
+            'homeAddresses',
+            'stats'
+        ];
+        const safeProfile = {};
+        for (const field of allowedFields) {
+            if (Object.prototype.hasOwnProperty.call(profileData, field)) {
+                safeProfile[field] = profileData[field];
+            }
+        }
+
+        const awardsById = new Map(
+            awardsResult.rows.map(award => [
+                award.achievement_id,
+                {
+                    awardedAt: award.awarded_at,
+                    rewardXpAwarded: Number(award.reward_xp) || 0
+                }
+            ])
+        );
+        safeProfile.achievements = calculateAchievementProgress(
+            safeProfile.stats || {}
+        ).map(achievement => ({
+            ...achievement,
+            completed: awardsById.has(achievement.id),
+            ...(awardsById.get(achievement.id) || {})
+        }));
+        safeProfile.dailyTask = dailyTask;
+
+        return res.json({
+            success: true,
+            profile: safeProfile
+        });
     } catch (error) {
+        if (client) {
+            try {
+                await client.query('ROLLBACK');
+            } catch (rollbackError) {
+                console.error('Ошибка отката загрузки достижений:', rollbackError);
+            }
+        }
         console.error('Ошибка получения профиля:', error);
         return res.status(500).json({
             success: false,
             error: 'Не удалось загрузить профиль'
         });
+    } finally {
+        if (client) client.release();
     }
 });
 // ============================================
@@ -5637,6 +5748,7 @@ await client.query(
 );
 
 await recordUserActivity(client, userId);
+            await recordDailyTaskAction(client, userId, 'parking_session_completed');
 
             if (req.pushReminderActionTokenId) {
                 await client.query("UPDATE parking_reminder_action_tokens SET used_at = NOW(), response = 'finish_parking' WHERE id = $1 AND user_id = $2 AND used_at IS NULL", [req.pushReminderActionTokenId, userId]);
@@ -6183,10 +6295,12 @@ app.post('/api/parkings/:id/confirm', requireAuth, requireRegisteredUser, parkin
                 error: 'Автор парковки не найден'
             });
         }
-        
+        await awardAndNotifyAchievements(client, parking.authorId);
+
 // Активность записываем тому,
 // кто действительно подтвердил парковку.
 await recordUserActivity(client, userId);
+        await recordDailyTaskAction(client, userId, 'parking_confirmed');
         await client.query('COMMIT');
         return res.json({
             success: true,
