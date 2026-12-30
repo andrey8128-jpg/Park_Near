@@ -2542,3 +2542,22 @@
         grid-template-columns: 1fr;
     }
 }
+
+/* История получения достижений */
+.pn-achievement-award-details {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 4px 8px;
+    margin-top: 7px;
+    color: var(--text-secondary);
+    font-size: 11px;
+    line-height: 1.35;
+}
+.pn-achievement-award-details strong {
+    color: #8fc7ff;
+    font-size: 11px;
+    font-weight: 750;
+    white-space: nowrap;
+}
