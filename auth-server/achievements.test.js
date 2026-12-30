@@ -23,6 +23,7 @@ test('progress is calculated from server stats and capped at target', () => {
             '2026-12-01',
             '2026-12-01',
             '2026-12-02',
+            '2026-02-31',
             'invalid'
         ]
     });
