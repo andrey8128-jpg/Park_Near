@@ -1,0 +1,41 @@
+name: Daily tasks PostgreSQL integration
+
+on:
+  push:
+    branches:
+      - "**"
+  pull_request:
+
+jobs:
+  daily-tasks-postgres:
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_USER: parknear
+          POSTGRES_PASSWORD: parknear_test
+          POSTGRES_DB: parknear_test
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U parknear -d parknear_test"
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 5
+    defaults:
+      run:
+        working-directory: auth-server
+    env:
+      TEST_DATABASE_URL: postgres://parknear:parknear_test@localhost:5432/parknear_test
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Install backend dependencies
+        run: npm install --no-package-lock
+      - name: Run backend tests including PostgreSQL integration
+        run: npm test
