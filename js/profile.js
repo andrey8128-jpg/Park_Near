@@ -407,77 +407,21 @@ const streakLabel = streak === 0
         </div>
     </div>
     ${dailyTaskHtml}
-    <section class="pn-achievements" aria-labelledby="pnAchievementsTitle">
-        <div class="pn-achievements-header">
-            <div>
-                <strong id="pnAchievementsTitle">Достижения</strong>
-                <span>${unlockedAchievements} из ${achievements.length} выполнено</span>
-            </div>
-            ${window.pnIcon('award', {size:22})}
-        </div>
-        <div class="pn-achievements-filters" role="group" aria-label="Фильтр достижений">
-            <button type="button" class="pn-achievement-filter is-active" aria-pressed="true" onclick="filterProfileAchievements('all', this)">Все</button>
-            ${[['explorer', 'Исследование'], ['reliability', 'Надёжность'], ['community', 'Сообщество'], ['driver', 'Вождение'], ['activity', 'Активность']]
-                .filter(([category]) => achievements.some(item => item.category === category))
-                .map(([category, label]) => `<button type="button" class="pn-achievement-filter" aria-pressed="false" onclick="filterProfileAchievements('${category}', this)">${label}</button>`).join('')}
-        </div>
-        <div class="pn-achievements-list">
-            ${achievements.map(achievement => {
-                const title = escapeHtml(achievement.title || 'Достижение');
-                const rarityLabels = { rare: 'Редкое', epic: 'Эпическое', legendary: 'Легендарное' };
-                const rarityLabel = rarityLabels[achievement.rarity] || '';
-                const rarityBadge = rarityLabel
-                    ? `<span class="pn-achievement-rarity is-${escapeHtml(achievement.rarity)}">${rarityLabel}</span>`
-                    : '';
-                const description = escapeHtml(achievement.description || '');
-                const current = Number.isFinite(Number(achievement.current))
-                    ? Math.max(0, Number(achievement.current))
-                    : 0;
-                const target = Number.isFinite(Number(achievement.target))
-                    ? Math.max(1, Number(achievement.target))
-                    : 1;
-                const percent = Math.max(0, Math.min(100, Number(achievement.progressPercent) || 0));
-                const awardedAt = achievement.completed && achievement.awardedAt
-                    ? new Date(achievement.awardedAt)
-                    : null;
-                const awardedDateLabel = awardedAt && !Number.isNaN(awardedAt.getTime())
-                    ? awardedAt.toLocaleDateString('ru-RU', {
-                        day: '2-digit',
-                        month: 'long',
-                        year: 'numeric'
-                    })
-                    : '';
-                const rewardXp = achievement.completed
-                    ? Math.max(0, Number(achievement.rewardXpAwarded) || 0)
-                    : 0;
-                const awardDetails = achievement.completed
-                    ? `<div class="pn-achievement-award-details">
-                        ${awardedDateLabel ? `<span>Получено ${escapeHtml(awardedDateLabel)}</span>` : ''}
-                        ${rewardXp > 0 ? `<strong>+${rewardXp} XP</strong>` : ''}
-                    </div>`
-                    : '';
-                return `
-                    <article class="pn-achievement-card ${achievement.completed ? 'is-completed' : ''}" data-category="${escapeHtml(achievement.category || 'other')}">
-                        <span class="pn-achievement-icon">
-                            ${window.pnIcon(achievement.completed ? 'trophy' : 'award', {size:20})}
-                        </span>
-                        <div class="pn-achievement-content">
-                            <div class="pn-achievement-title-row"><div class="pn-achievement-title">${title}</div>${rarityBadge}</div>
-                            <div class="pn-achievement-description">${description}</div>
-                            <div class="pn-achievement-progress">
-                                <span>${current} / ${target}</span>
-                                <span>${achievement.completed ? 'Выполнено' : `${percent}%`}</span>
-                            </div>
-                            <div class="pn-achievement-track">
-                                <span style="width:${percent}%"></span>
-                            </div>
-                            ${awardDetails}
-                        </div>
-                    </article>
-                `;
-            }).join('')}
-        </div>
-    </section>
+    <button type="button" class="pn-achievements-open" onclick="openProfileAchievements()">
+        <span>${window.pnIcon('award', {size:20})}</span>
+        <strong>Посмотреть все достижения</strong>
+        <span class="pn-profile-row-arrow">›</span>
+    </button>
+
+</div>
+<div id="profileAchievementsScreen" class="pn-profile-achievements-screen">
+    <div class="pn-profile-progress-screen-header">
+        <button type="button" class="pn-profile-progress-back" onclick="closeProfileAchievements()" aria-label="Назад">
+            <span aria-hidden="true">‹</span> Назад
+        </button>
+        <strong>Все достижения</strong>
+    </div>
+    ${section}
 </div>
                 <div class="pn-profile-section-title">Мой ParkNear</div>
                 <section class="pn-profile-menu">
@@ -707,53 +651,76 @@ window._favoritesLoaded = false;
         `;
     });
 }
-// Отдельный экран прогресса с возвратом к исходному профилю.
+// Отдельные экраны прогресса и полного списка достижений.
 function openProfileProgress() {
     const profile = document.querySelector('#panelContent .pn-profile');
     const details = document.getElementById('profileSectionProgressContent');
-    const panelTitle = document.getElementById('panelTitle');
     if (!profile || !details) return;
-
     window._pnProfileProgressScrollTop = document.getElementById('panelContent')?.scrollTop || 0;
     profile.classList.add('is-progress-open');
+    profile.classList.remove('is-achievements-open');
     details.classList.add('open');
     const panelContent = document.getElementById('panelContent');
     if (panelContent) panelContent.scrollTop = 0;
+    const panelTitle = document.getElementById('panelTitle');
     if (panelTitle) panelTitle.textContent = 'Мой прогресс';
-
     if (!history.state?.pnProfileProgress) {
-        history.pushState(
-            { ...(history.state || {}), pnProfileProgress: true },
-            '',
-            '#profile-progress'
-        );
+        history.pushState({ ...(history.state || {}), pnProfileProgress: true, pnProfileAchievements: false }, '', '#profile-progress');
     }
+}
+
+function openProfileAchievements() {
+    const profile = document.querySelector('#panelContent .pn-profile');
+    if (!profile?.classList.contains('is-progress-open')) return;
+    profile.classList.add('is-achievements-open');
+    const panelContent = document.getElementById('panelContent');
+    if (panelContent) panelContent.scrollTop = 0;
+    const panelTitle = document.getElementById('panelTitle');
+    if (panelTitle) panelTitle.textContent = 'Все достижения';
+    if (!history.state?.pnProfileAchievements) {
+        history.pushState({ ...(history.state || {}), pnProfileProgress: true, pnProfileAchievements: true }, '', '#profile-achievements');
+    }
+}
+
+function closeProfileAchievements() {
+    if (history.state?.pnProfileAchievements) history.back();
 }
 
 function closeProfileProgress(fromHistory = false) {
     const profile = document.querySelector('#panelContent .pn-profile');
-    const panelTitle = document.getElementById('panelTitle');
     if (!profile?.classList.contains('is-progress-open')) return;
-
-    if (!fromHistory && history.state?.pnProfileProgress) {
+    if (!fromHistory && (history.state?.pnProfileProgress || history.state?.pnProfileAchievements)) {
         history.back();
         return;
     }
-
-    profile.classList.remove('is-progress-open');
+    profile.classList.remove('is-progress-open', 'is-achievements-open');
+    const panelTitle = document.getElementById('panelTitle');
     if (panelTitle) panelTitle.textContent = 'Профиль';
     const panelContent = document.getElementById('panelContent');
     if (panelContent) panelContent.scrollTop = window._pnProfileProgressScrollTop || 0;
 }
 
+function applyProfileScreenFromHistory() {
+    const profile = document.querySelector('#panelContent .pn-profile');
+    if (!profile) return;
+    if (history.state?.pnProfileAchievements) {
+        profile.classList.add('is-progress-open', 'is-achievements-open');
+        const title = document.getElementById('panelTitle');
+        if (title) title.textContent = 'Все достижения';
+        return;
+    }
+    if (history.state?.pnProfileProgress) {
+        profile.classList.add('is-progress-open');
+        profile.classList.remove('is-achievements-open');
+        const title = document.getElementById('panelTitle');
+        if (title) title.textContent = 'Мой прогресс';
+        return;
+    }
+    closeProfileProgress(true);
+}
+
 if (!window.__pnProfileProgressPopstateBound) {
-    window.addEventListener('popstate', () => {
-        if (history.state?.pnProfileProgress) {
-            openProfileProgress();
-            return;
-        }
-        closeProfileProgress(true);
-    });
+    window.addEventListener('popstate', applyProfileScreenFromHistory);
     window.__pnProfileProgressPopstateBound = true;
 }
 

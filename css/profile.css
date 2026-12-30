@@ -2755,3 +2755,57 @@
     line-height: 1;
 }
 
+
+
+/* Переход из прогресса к полному списку достижений */
+.pn-achievements-open {
+    display: flex;
+    align-items: center;
+    gap: 11px;
+    width: 100%;
+    min-height: 54px;
+    margin: 16px 0 4px;
+    padding: 12px 14px;
+    border: 1px solid var(--border-color);
+    border-radius: 14px;
+    background: var(--bg-secondary);
+    color: var(--text-primary);
+    text-align: left;
+    font: inherit;
+    cursor: pointer;
+    -webkit-tap-highlight-color: transparent;
+}
+.pn-achievements-open > span:first-child {
+    display: grid;
+    place-items: center;
+    flex: 0 0 34px;
+    width: 34px;
+    height: 34px;
+    border-radius: 10px;
+    background: rgba(57, 132, 190, .16);
+    color: var(--brand);
+}
+.pn-achievements-open strong {
+    flex: 1;
+    font-size: 13px;
+    font-weight: 700;
+}
+.pn-profile-achievements-screen {
+    display: none;
+}
+.pn-profile.is-progress-open > *:not(.pn-profile-progress-details):not(.pn-profile-achievements-screen) {
+    display: none !important;
+}
+.pn-profile.is-progress-open .pn-profile-progress-details {
+    display: block;
+}
+.pn-profile.is-achievements-open > *:not(.pn-profile-achievements-screen) {
+    display: none !important;
+}
+.pn-profile.is-achievements-open .pn-profile-achievements-screen {
+    display: block;
+    padding: 16px;
+}
+.pn-profile-achievements-screen .pn-achievements {
+    margin-top: 0;
+}
