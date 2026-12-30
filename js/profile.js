@@ -129,6 +129,77 @@ const loadProfileData = async () => {
             ? profileData.achievements
             : [];
         const unlockedAchievements = achievements.filter(item => item.completed).length;
+        const achievementCategoryLabels = {
+            explorer: 'Исследователь',
+            reliability: 'Надёжность',
+            community: 'Сообщество',
+            driver: 'Водитель',
+            activity: 'Активность'
+        };
+        const achievementRarityLabels = {
+            rare: 'Редкое',
+            epic: 'Эпическое',
+            legendary: 'Легендарное'
+        };
+        const achievementCategories = [...new Set(
+            achievements
+                .map(item => item.category)
+                .filter(category => typeof category === 'string' && category)
+        )];
+        const achievementFiltersHtml = [
+            '<button type="button" class="pn-achievement-filter is-active" data-category="all" aria-pressed="true" onclick="filterProfileAchievements(\'all\', this)">Все</button>',
+            ...achievementCategories.map(category => {
+                const safeCategory = escapeHtml(category);
+                const label = escapeHtml(achievementCategoryLabels[category] || category);
+                return `<button type="button" class="pn-achievement-filter" data-category="${safeCategory}" aria-pressed="false" onclick="filterProfileAchievements('${safeCategory}', this)">${label}</button>`;
+            })
+        ].join('');
+        const achievementCardsHtml = achievements.map(achievement => {
+            const current = Math.max(0, Number(achievement.current) || 0);
+            const target = Math.max(1, Number(achievement.target) || 1);
+            const percent = Math.min(100, Math.max(0,
+                Number.isFinite(Number(achievement.progressPercent))
+                    ? Number(achievement.progressPercent)
+                    : Math.floor((current / target) * 100)
+            ));
+            const completed = Boolean(achievement.completed);
+            const rarity = achievementRarityLabels[achievement.rarity];
+            const rewardXp = Math.max(0, Number(achievement.rewardXp) || 0);
+            return `
+                <article class="pn-achievement-card ${completed ? 'is-completed' : ''}" data-category="${escapeHtml(achievement.category || '')}">
+                    <span class="pn-achievement-icon">${window.pnIcon(completed ? 'award' : 'lock', {size:20})}</span>
+                    <div class="pn-achievement-content">
+                        <div class="pn-achievement-title-row">
+                            <strong class="pn-achievement-title">${escapeHtml(achievement.title || 'Достижение')}</strong>
+                            ${rarity ? `<span class="pn-achievement-rarity ${escapeHtml(achievement.rarity)}">${rarity}</span>` : ''}
+                        </div>
+                        <div class="pn-achievement-description">${escapeHtml(achievement.description || '')}</div>
+                        <div class="pn-achievement-progress">
+                            <span>${current} / ${target}</span>
+                            <span>${completed ? 'Получено' : percent + '%'}</span>
+                        </div>
+                        <div class="pn-achievement-track"><span style="width:${percent}%"></span></div>
+                        ${rewardXp ? `<div class="pn-achievement-award-details"><span>Награда</span><strong>+${rewardXp} XP</strong></div>` : ''}
+                    </div>
+                </article>
+            `;
+        }).join('');
+        const section = `
+            <section class="pn-achievements" aria-label="Достижения">
+                <div class="pn-achievements-header">
+                    <div>
+                        <strong>Ваши достижения</strong>
+                        <span>Получено: ${unlockedAchievements} из ${achievements.length}</span>
+                    </div>
+                </div>
+                <div class="pn-achievements-filters" aria-label="Фильтр достижений">
+                    ${achievementFiltersHtml}
+                </div>
+                <div class="pn-achievements-list">
+                    ${achievementCardsHtml || '<p>Достижения пока недоступны.</p>'}
+                </div>
+            </section>
+        `;
         const dailyTask = profileData.dailyTask && typeof profileData.dailyTask === 'object'
             ? profileData.dailyTask
             : null;
