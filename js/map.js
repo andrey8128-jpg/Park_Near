@@ -250,17 +250,62 @@ function startParkingDataAutoRefresh() {
         window.addEventListener('online', refreshParkings);
     }
 }
-// Показывает адрес точки на карте. Результат геокодера не сохраняется в приложении.
+// Обратное геокодирование адресов: ограничение частоты и краткоживущий кеш только в памяти браузера.
 let parkNearAddressRequestId = 0;
+let parkNearLastAddressRequestAt = 0;
+const PARKNEAR_ADDRESS_REQUEST_INTERVAL_MS = 1500;
+const PARKNEAR_ADDRESS_CACHE_TTL_MS = 10 * 60 * 1000;
+const PARKNEAR_ADDRESS_CACHE_MAX_ENTRIES = 100;
+const parkNearAddressCache = new Map();
+
+function openMapPointAddressBalloon(coords, address) {
+    const safeAddress = String(address).replace(/[&<>"']/g, char => ({
+        '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'
+    })[char]);
+
+    map.balloon.open(coords, {
+        content: '<div class="pn-map-address-popup"><div class="pn-map-address-popup__label">Адрес здания</div><div class="pn-map-address-popup__value">' + safeAddress + '</div></div>'
+    }, {
+        closeButton: true,
+        maxWidth: 280,
+        minWidth: 180,
+        autoPan: true
+    });
+}
+
+function getMapAddressCacheKey(coords) {
+    return coords.map(value => Number(value).toFixed(5)).join(',');
+}
+
 function showMapPointAddress(coords) {
     if (!map || !Array.isArray(coords) || coords.length < 2) return;
 
-    const requestId = ++parkNearAddressRequestId;
+    const normalizedCoords = coords.map(Number);
+    if (!normalizedCoords.every(Number.isFinite)) return;
+
+    const cacheKey = getMapAddressCacheKey(normalizedCoords);
+    const now = Date.now();
+    const cached = parkNearAddressCache.get(cacheKey);
+
     map.balloon.close();
 
-    if (!navigator.onLine || typeof ymaps.geocode !== 'function') return;
+    if (cached && now - cached.savedAt < PARKNEAR_ADDRESS_CACHE_TTL_MS) {
+        openMapPointAddressBalloon(normalizedCoords, cached.address);
+        return;
+    }
+    if (cached) parkNearAddressCache.delete(cacheKey);
 
-    ymaps.geocode(coords, { results: 5 })
+    // Ограничиваем частые клики по разным точкам. Повторный клик по кешированной точке выше не расходует квоту.
+    if (now - parkNearLastAddressRequestAt < PARKNEAR_ADDRESS_REQUEST_INTERVAL_MS) return;
+    if (!navigator.onLine || typeof ymaps.geocode !== 'function') {
+        if (typeof showToast === 'function') showToast('Адрес сейчас недоступен. Проверьте подключение к интернету.');
+        return;
+    }
+
+    parkNearLastAddressRequestAt = now;
+    const requestId = ++parkNearAddressRequestId;
+
+    ymaps.geocode(normalizedCoords, { results: 5 })
         .then(result => {
             if (requestId !== parkNearAddressRequestId || !map) return;
 
@@ -286,18 +331,13 @@ function showMapPointAddress(coords) {
                 return;
             }
 
-            const safeAddress = String(address).replace(/[&<>"']/g, char => ({
-                '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'
-            })[char]);
-
-            map.balloon.open(coords, {
-                content: '<div class="pn-map-address-popup"><div class="pn-map-address-popup__label">Адрес здания</div><div class="pn-map-address-popup__value">' + safeAddress + '</div></div>'
-            }, {
-                closeButton: true,
-                maxWidth: 280,
-                minWidth: 180,
-                autoPan: true
-            });
+            // Кеш ограничен по времени и размеру, данные не отправляются в backend и не сохраняются в БД.
+            if (parkNearAddressCache.size >= PARKNEAR_ADDRESS_CACHE_MAX_ENTRIES) {
+                const oldestKey = parkNearAddressCache.keys().next().value;
+                if (oldestKey !== undefined) parkNearAddressCache.delete(oldestKey);
+            }
+            parkNearAddressCache.set(cacheKey, { address: String(address), savedAt: Date.now() });
+            openMapPointAddressBalloon(normalizedCoords, address);
         })
         .catch(error => {
             if (requestId !== parkNearAddressRequestId) return;
