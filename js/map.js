@@ -250,6 +250,62 @@ function startParkingDataAutoRefresh() {
         window.addEventListener('online', refreshParkings);
     }
 }
+// Показывает адрес точки на карте. Результат геокодера не сохраняется в приложении.
+let parkNearAddressRequestId = 0;
+function showMapPointAddress(coords) {
+    if (!map || !Array.isArray(coords) || coords.length < 2) return;
+
+    const requestId = ++parkNearAddressRequestId;
+    map.balloon.close();
+
+    if (!navigator.onLine || typeof ymaps.geocode !== 'function') return;
+
+    ymaps.geocode(coords, { results: 5 })
+        .then(result => {
+            if (requestId !== parkNearAddressRequestId || !map) return;
+
+            const objects = result.geoObjects;
+            let addressObject = null;
+            let fallbackObject = null;
+
+            for (let i = 0; i < objects.getLength(); i++) {
+                const item = objects.get(i);
+                const metadata = item.properties.get('metaDataProperty') || {};
+                const kind = metadata.GeocoderMetaData?.kind;
+                if (!fallbackObject) fallbackObject = item;
+                if (kind === 'house') {
+                    addressObject = item;
+                    break;
+                }
+            }
+
+            addressObject = addressObject || fallbackObject;
+            const address = addressObject?.getAddressLine?.();
+            if (!address) {
+                if (typeof showToast === 'function') showToast('Не удалось определить адрес этого места');
+                return;
+            }
+
+            const safeAddress = String(address).replace(/[&<>"']/g, char => ({
+                '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'
+            })[char]);
+
+            map.balloon.open(coords, {
+                content: '<div class="pn-map-address-popup"><div class="pn-map-address-popup__label">Адрес здания</div><div class="pn-map-address-popup__value">' + safeAddress + '</div></div>'
+            }, {
+                closeButton: true,
+                maxWidth: 280,
+                minWidth: 180,
+                autoPan: true
+            });
+        })
+        .catch(error => {
+            if (requestId !== parkNearAddressRequestId) return;
+            console.warn('Не удалось определить адрес точки на карте:', error);
+            if (typeof showToast === 'function') showToast('Не удалось загрузить адрес');
+        });
+}
+
 function initMap() {
     console.log('▶️ initMap вызвана');
     const mapContainer = document.getElementById('map');
@@ -496,6 +552,13 @@ map.events.add('zoomchange', function() {
 });
 // Загружаем данные только после завершения перемещения/масштабирования карты.
 map.events.add('boundschange', scheduleViewportParkingRefresh);
+        // Нажатие по свободной карте показывает адрес ближайшего здания.
+        // Клики по парковочным меткам и другим geoObjects не перехватываем.
+        map.events.add('click', function(event) {
+            if (!map || event.get('target') !== map) return;
+            const coords = event.get('coords');
+            if (Array.isArray(coords)) showMapPointAddress(coords);
+        });
         // ===== СОЗДАЁМ КЛАСТЕРИЗАТОР =====
         if (ENABLE_PARKING_CLUSTERS) {
             clusterer = new ymaps.Clusterer({
