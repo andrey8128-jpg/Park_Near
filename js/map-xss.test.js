@@ -7,6 +7,7 @@ const root = path.join(__dirname, '..');
 const mapSource = fs.readFileSync(path.join(root, 'js/map.js'), 'utf8');
 const profileSource = fs.readFileSync(path.join(root, 'js/profile.js'), 'utf8');
 const appSource = fs.readFileSync(path.join(root, 'js/app.js'), 'utf8');
+const addressesSource = fs.readFileSync(path.join(root, 'js/my-addresses.js'), 'utf8');
 
 test('the shared HTML escaping helper is available to frontend map renderers', () => {
     assert.match(appSource, /function escapeHtml\(text\)\s*\{/);
@@ -42,4 +43,14 @@ test('parking group identifiers are not interpolated into inline JavaScript hand
     assert.match(appSource, /data-group-id="\$\{groupId\}"/);
     assert.doesNotMatch(appSource, /onclick="toggleParkingGroup\('\$\{groupId\}'\)"/);
     assert.match(appSource, /groupButton\.addEventListener\('click'/);
+});
+
+
+test('saved address identifiers are escaped for quoted HTML attribute contexts', () => {
+    assert.match(addressesSource, /function escape\(value\)\s*\{[\s\S]*?\.replace\(\/"\/g, '&quot;'\)[\s\S]*?\.replace\(\/'\/g, '&#39;'\)/);
+    assert.match(addressesSource, /data-address-id="\$\{escape\(address\.id\)\}"/);
+    assert.match(addressesSource, /data-edit="\$\{escape\(address\.id\)\}"/);
+    assert.match(addressesSource, /data-delete="\$\{escape\(address\.id\)\}"/);
+    assert.match(addressesSource, /data-nearby="\$\{escape\(address\.id\)\}"/);
+    assert.match(addressesSource, /id="pnAddressResults_\$\{escape\(address\.id\)\}"/);
 });
