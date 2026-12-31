@@ -1477,7 +1477,7 @@ if (hasOccupancy) {
         'Адрес не указан'
     );
     const safeName = escapeHtml(data.name || 'Парковка');
-    const safeId = escapeHtml(JSON.stringify(String(parkingId)));
+    const safeParkingId = escapeHtml(String(parkingId));
     const parkingType = data.isPaid === true
         ? 'Платная'
         : data.isPaid === false
@@ -1699,7 +1699,7 @@ if (hasOccupancy) {
                 <button
                     type="button"
                     class="pn-card-icon-btn pn-card-route-icon"
-                    onclick="buildRouteToParking(${safeId})"
+                    data-pn-card-action="route" data-parking-id="${safeParkingId}"
                     aria-label="Построить маршрут"
                     title="Маршрут"
                 >
@@ -1709,7 +1709,7 @@ if (hasOccupancy) {
                 <button
                     type="button"
                     class="pn-card-icon-btn pn-card-history-icon"
-                    onclick="openParkingHistoryModal(${safeId})"
+                    data-pn-card-action="history" data-parking-id="${safeParkingId}"
                     aria-label="История парковки"
                     title="История"
                 >
@@ -1718,6 +1718,14 @@ if (hasOccupancy) {
             </div>
         </div>
     `;
+    // Динамические идентификаторы передаются через data-атрибуты,
+    // а действия вызываются обработчиками, не inline JavaScript.
+    content.querySelector('[data-pn-card-action="route"]')?.addEventListener('click', () => {
+        buildRouteToParking(parkingId);
+    });
+    content.querySelector('[data-pn-card-action="history"]')?.addEventListener('click', () => {
+        openParkingHistoryModal(parkingId);
+    });
     // ===================== ОТКРЫТИЕ КАРТОЧКИ =====================
     sheet.classList.add('active');
 
@@ -1797,7 +1805,7 @@ if (hasOccupancy) {
                 ? `
                     <button
                         class="pn-card-session-btn pn-card-park-btn is-leaving"
-                        onclick="endParkingSession(${safeId})"
+                        data-pn-card-action="finish-session" data-parking-id="${safeParkingId}"
                         title="Завершить парковочную сессию"
                     >
                         ${window.pnIcon('car', {size:18})} Я уехал
@@ -1806,13 +1814,20 @@ if (hasOccupancy) {
                 : `
                     <button
                         class="pn-card-session-btn pn-card-park-btn"
-                        onclick="startParkingSession(${safeId})"
+                        data-pn-card-action="start-session" data-parking-id="${safeParkingId}"
                         title="Начать парковочную сессию"
                     >
                         ${window.pnIcon('parking', {size:18})} Припарковаться
                     </button>
                 `;
             actions.insertAdjacentHTML('afterbegin', button);
+            actions.querySelector('.pn-card-session-btn')?.addEventListener('click', () => {
+                if (isParked) {
+                    endParkingSession(parkingId);
+                } else {
+                    startParkingSession(parkingId);
+                }
+            });
         }).catch(error => {
             console.warn('Ошибка проверки парковочной сессии:', error);
         });
