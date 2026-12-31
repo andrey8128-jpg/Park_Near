@@ -392,13 +392,10 @@ window.setLocalActiveParking = function (parkingId, parkingName, startedAt) {
         document
             .querySelectorAll('.pn-card-park-btn')
             .forEach(button => {
-                const onclick = button.getAttribute('onclick') || '';
-                const match = onclick.match(
-                    /(?:startParkingSession|endParkingSession)\(['"]([^'"]+)['"]\)/
-                );
+                const parkingId = button.dataset.parkingId || '';
                 button.classList.toggle(
                     'is-active-parking',
-                    Boolean(session && match && match[1] === session.parkingId)
+                    Boolean(session && parkingId && parkingId === session.parkingId)
                 );
             });
     }
