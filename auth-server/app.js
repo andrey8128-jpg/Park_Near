@@ -2556,8 +2556,34 @@ async function parkingOccupancyRateLimiter(req, res, next) {
         });
     }
 }
-const parkingManagementRateLimiter = createUserRateLimiter(
-    'parking_management',
+// Read-only management endpoints must not consume the write-operation budget.
+const parkingManagementReadRateLimiter = createUserRateLimiter(
+    'parking_management_read',
+    60,
+    15 * 60 * 1000
+);
+const parkingCapacityMutationRateLimiter = createUserRateLimiter(
+    'parking_capacity_mutation',
+    20,
+    15 * 60 * 1000
+);
+const parkingAvailabilityMutationRateLimiter = createUserRateLimiter(
+    'parking_availability_mutation',
+    20,
+    15 * 60 * 1000
+);
+const parkingSuggestionMutationRateLimiter = createUserRateLimiter(
+    'parking_suggestion_mutation',
+    20,
+    15 * 60 * 1000
+);
+const parkingDeleteSuggestionRateLimiter = createUserRateLimiter(
+    'parking_delete_suggestion',
+    20,
+    15 * 60 * 1000
+);
+const parkingDeleteRateLimiter = createUserRateLimiter(
+    'parking_delete',
     20,
     15 * 60 * 1000
 );
@@ -6332,7 +6358,7 @@ await recordUserActivity(client, userId);
 // ============================================
 // ПРЕДЛОЖЕНИЕ И ПОДТВЕРЖДЕНИЕ ВМЕСТИМОСТИ ПАРКОВКИ
 // ============================================
-app.get('/api/parkings/:id/capacity-report', requireAuth, requireRegisteredUser, parkingManagementRateLimiter, async (req, res) => {
+app.get('/api/parkings/:id/capacity-report', requireAuth, requireRegisteredUser, parkingManagementReadRateLimiter, async (req, res) => {
     try {
         const result = await pool.query(
             "SELECT r.id, r.total_spots, r.reported_by, r.created_at, COUNT(c.user_id)::int AS confirmation_count FROM parking_capacity_reports r LEFT JOIN parking_capacity_report_confirmations c ON c.report_id = r.id WHERE r.parking_id = $1 AND r.status = 'pending' GROUP BY r.id ORDER BY r.created_at DESC LIMIT 1",
@@ -6357,7 +6383,7 @@ app.get('/api/parkings/:id/capacity-report', requireAuth, requireRegisteredUser,
     }
 });
 
-app.post('/api/parkings/:id/capacity-report', requireAuth, requireRegisteredUser, parkingManagementRateLimiter, async (req, res) => {
+app.post('/api/parkings/:id/capacity-report', requireAuth, requireRegisteredUser, parkingCapacityMutationRateLimiter, async (req, res) => {
     const totalSpots = Number(req.body?.totalSpots);
     const parkingId = String(req.params.id || '').trim();
     if (!Number.isInteger(totalSpots) || totalSpots < 1 || totalSpots > 500) {
@@ -6416,7 +6442,7 @@ app.post('/api/parkings/:id/capacity-report', requireAuth, requireRegisteredUser
     }
 });
 
-app.post('/api/parkings/:id/capacity-report/confirm', requireAuth, requireRegisteredUser, parkingManagementRateLimiter, async (req, res) => {
+app.post('/api/parkings/:id/capacity-report/confirm', requireAuth, requireRegisteredUser, parkingCapacityMutationRateLimiter, async (req, res) => {
     const parkingId = String(req.params.id || '').trim();
     let client;
     try {
@@ -6515,7 +6541,7 @@ app.get('/api/parkings/:id/availability-report/status', parkingListRateLimiter, 
     }
 });
 
-app.get('/api/parkings/:id/availability-report', requireAuth, requireRegisteredUser, parkingManagementRateLimiter, async (req, res) => {
+app.get('/api/parkings/:id/availability-report', requireAuth, requireRegisteredUser, parkingManagementReadRateLimiter, async (req, res) => {
     try {
         const result = await pool.query(
             "SELECT r.id, r.free_spots, r.reported_by, r.created_at, COUNT(c.user_id)::int AS confirmation_count FROM parking_availability_reports r LEFT JOIN parking_availability_report_confirmations c ON c.report_id = r.id WHERE r.parking_id = $1 AND r.status = 'pending' GROUP BY r.id ORDER BY r.created_at DESC LIMIT 1",
@@ -6540,7 +6566,7 @@ app.get('/api/parkings/:id/availability-report', requireAuth, requireRegisteredU
     }
 });
 
-app.post('/api/parkings/:id/availability-report', requireAuth, requireRegisteredUser, parkingManagementRateLimiter, async (req, res) => {
+app.post('/api/parkings/:id/availability-report', requireAuth, requireRegisteredUser, parkingAvailabilityMutationRateLimiter, async (req, res) => {
     const freeSpots = Number(req.body?.freeSpots);
     const parkingId = String(req.params.id || '').trim();
     if (!Number.isInteger(freeSpots) || freeSpots < 0 || freeSpots > 500) {
@@ -6599,7 +6625,7 @@ app.post('/api/parkings/:id/availability-report', requireAuth, requireRegistered
     }
 });
 
-app.post('/api/parkings/:id/availability-report/confirm', requireAuth, requireRegisteredUser, parkingManagementRateLimiter, async (req, res) => {
+app.post('/api/parkings/:id/availability-report/confirm', requireAuth, requireRegisteredUser, parkingAvailabilityMutationRateLimiter, async (req, res) => {
     const parkingId = String(req.params.id || '').trim();
     let client;
     try {
@@ -7298,7 +7324,7 @@ app.post(
     '/api/parkings/:id/suggestions',
     requireAuth,
     requireRegisteredUser,
-    parkingManagementRateLimiter,
+    parkingSuggestionMutationRateLimiter,
     async (req, res) => {
         const validationError = validateParkingPutBody(req.body);
         if (validationError) {
@@ -7320,7 +7346,7 @@ app.post(
 
 // Старые клиенты с PUT тоже создают предложение и не могут менять
 // опубликованную парковку в обход очереди модерации.
-app.put('/api/parkings/:id', requireAuth, requireRegisteredUser, parkingManagementRateLimiter, async (req, res) => {
+app.put('/api/parkings/:id', requireAuth, requireRegisteredUser, parkingSuggestionMutationRateLimiter, async (req, res) => {
     const validationError = validateParkingPutBody(req.body);
     if (validationError) {
         return res.status(400).json({
@@ -7339,7 +7365,7 @@ app.put('/api/parkings/:id', requireAuth, requireRegisteredUser, parkingManageme
 });
 
 // Частичное редактирование города и границ также проходит через модерацию.
-app.patch('/api/parkings/:id', requireAuth, requireRegisteredUser, parkingManagementRateLimiter, async (req, res) => {
+app.patch('/api/parkings/:id', requireAuth, requireRegisteredUser, parkingSuggestionMutationRateLimiter, async (req, res) => {
     const validation = validateParkingMetadataPatch(req.body);
     if (validation.error) {
         return res.status(400).json({
@@ -7361,7 +7387,7 @@ app.post(
     '/api/parkings/:id/delete-suggestions',
     requireAuth,
     requireRegisteredUser,
-    parkingManagementRateLimiter,
+    parkingDeleteSuggestionRateLimiter,
     async (req, res) => {
         const reason = typeof req.body?.reason === 'string' ? req.body.reason.trim() : '';
         if (reason.length < 10 || reason.length > 1000) {
@@ -7408,7 +7434,7 @@ app.post(
 // ============================================
 // УДАЛЕНИЕ ПАРКОВКИ В POSTGRESQL
 // ============================================
-app.delete('/api/parkings/:id', requireAuth, requireRegisteredUser, parkingManagementRateLimiter, async (req, res) => {
+app.delete('/api/parkings/:id', requireAuth, requireRegisteredUser, parkingDeleteRateLimiter, async (req, res) => {
     let client;
     try {
         client = await pool.connect();
