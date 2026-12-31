@@ -62,8 +62,8 @@ test('search panel escapes user-controlled query before inserting it into an inp
 });
 
 test('parking history occupancy values are escaped before HTML interpolation', () => {
-    assert.match(appSource, /escapeHtml\\(String\\(entry\\.previousOccupied \\?\\? '—'\\)\\)/);
-    assert.match(appSource, /escapeHtml\\(String\\(entry\\.newOccupied \\?\\? '—'\\)\\)/);
-    assert.doesNotMatch(appSource, /\\$\\{entry\\.previousOccupied \\?\\? '—'\\}/);
-    assert.doesNotMatch(appSource, /\\$\\{entry\\.newOccupied \\?\\? '—'\\}/);
+    assert.match(appSource, /escapeHtml\(String\(entry\.previousOccupied \?\? '—'\)\)/);
+    assert.match(appSource, /escapeHtml\(String\(entry\.newOccupied \?\? '—'\)\)/);
+    assert.doesNotMatch(appSource, /\$\{entry\.previousOccupied \?\? '—'\}/);
+    assert.doesNotMatch(appSource, /\$\{entry\.newOccupied \?\? '—'\}/);
 });
