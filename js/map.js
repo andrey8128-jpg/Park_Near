@@ -250,6 +250,102 @@ function startParkingDataAutoRefresh() {
         window.addEventListener('online', refreshParkings);
     }
 }
+// Обратное геокодирование адресов: ограничение частоты и краткоживущий кеш только в памяти браузера.
+let parkNearAddressRequestId = 0;
+let parkNearLastAddressRequestAt = 0;
+const PARKNEAR_ADDRESS_REQUEST_INTERVAL_MS = 1500;
+const PARKNEAR_ADDRESS_CACHE_TTL_MS = 10 * 60 * 1000;
+const PARKNEAR_ADDRESS_CACHE_MAX_ENTRIES = 100;
+const parkNearAddressCache = new Map();
+
+function openMapPointAddressBalloon(coords, address) {
+    const safeAddress = String(address).replace(/[&<>"']/g, char => ({
+        '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'
+    })[char]);
+
+    map.balloon.open(coords, {
+        content: '<div class="pn-map-address-popup"><div class="pn-map-address-popup__label">Адрес здания</div><div class="pn-map-address-popup__value">' + safeAddress + '</div></div>'
+    }, {
+        closeButton: true,
+        maxWidth: 280,
+        minWidth: 180,
+        autoPan: true
+    });
+}
+
+function getMapAddressCacheKey(coords) {
+    return coords.map(value => Number(value).toFixed(5)).join(',');
+}
+
+function showMapPointAddress(coords) {
+    if (!map || !Array.isArray(coords) || coords.length < 2) return;
+
+    const normalizedCoords = coords.map(Number);
+    if (!normalizedCoords.every(Number.isFinite)) return;
+
+    const cacheKey = getMapAddressCacheKey(normalizedCoords);
+    const now = Date.now();
+    const cached = parkNearAddressCache.get(cacheKey);
+
+    map.balloon.close();
+
+    if (cached && now - cached.savedAt < PARKNEAR_ADDRESS_CACHE_TTL_MS) {
+        openMapPointAddressBalloon(normalizedCoords, cached.address);
+        return;
+    }
+    if (cached) parkNearAddressCache.delete(cacheKey);
+
+    // Ограничиваем частые клики по разным точкам. Повторный клик по кешированной точке выше не расходует квоту.
+    if (now - parkNearLastAddressRequestAt < PARKNEAR_ADDRESS_REQUEST_INTERVAL_MS) return;
+    if (!navigator.onLine || typeof ymaps.geocode !== 'function') {
+        if (typeof showToast === 'function') showToast('Адрес сейчас недоступен. Проверьте подключение к интернету.');
+        return;
+    }
+
+    parkNearLastAddressRequestAt = now;
+    const requestId = ++parkNearAddressRequestId;
+
+    ymaps.geocode(normalizedCoords, { results: 5 })
+        .then(result => {
+            if (requestId !== parkNearAddressRequestId || !map) return;
+
+            const objects = result.geoObjects;
+            let addressObject = null;
+            let fallbackObject = null;
+
+            for (let i = 0; i < objects.getLength(); i++) {
+                const item = objects.get(i);
+                const metadata = item.properties.get('metaDataProperty') || {};
+                const kind = metadata.GeocoderMetaData?.kind;
+                if (!fallbackObject) fallbackObject = item;
+                if (kind === 'house') {
+                    addressObject = item;
+                    break;
+                }
+            }
+
+            addressObject = addressObject || fallbackObject;
+            const address = addressObject?.getAddressLine?.();
+            if (!address) {
+                if (typeof showToast === 'function') showToast('Не удалось определить адрес этого места');
+                return;
+            }
+
+            // Кеш ограничен по времени и размеру, данные не отправляются в backend и не сохраняются в БД.
+            if (parkNearAddressCache.size >= PARKNEAR_ADDRESS_CACHE_MAX_ENTRIES) {
+                const oldestKey = parkNearAddressCache.keys().next().value;
+                if (oldestKey !== undefined) parkNearAddressCache.delete(oldestKey);
+            }
+            parkNearAddressCache.set(cacheKey, { address: String(address), savedAt: Date.now() });
+            openMapPointAddressBalloon(normalizedCoords, address);
+        })
+        .catch(error => {
+            if (requestId !== parkNearAddressRequestId) return;
+            console.warn('Не удалось определить адрес точки на карте:', error);
+            if (typeof showToast === 'function') showToast('Не удалось загрузить адрес');
+        });
+}
+
 function initMap() {
     console.log('▶️ initMap вызвана');
     const mapContainer = document.getElementById('map');
@@ -290,7 +386,40 @@ map = new ymaps.Map("map", {
     controls: [],
     type: getSavedMapType()
 });
+
+function addOpenYandexMapsLink(mapInstance, mapContainer) {
+    if (!mapInstance || !mapContainer || mapContainer.querySelector('.pn-open-yandex-maps')) return;
+
+    const link = document.createElement('a');
+    link.className = 'pn-open-yandex-maps';
+    link.textContent = 'Открыть в Картах';
+    link.href = 'https://yandex.ru/maps/';
+    link.target = '_blank';
+    link.rel = 'noopener noreferrer';
+    link.setAttribute('aria-label', 'Открыть текущую область в Яндекс Картах');
+
+    link.addEventListener('click', event => {
+        // Используем официальный промо-адрес, предоставляемый API карты.
+        const promoUrl = mapInstance.copyrights?.getPromoLink?.();
+        if (promoUrl) {
+            link.href = promoUrl;
+        } else {
+            const center = mapInstance.getCenter();
+            const zoom = mapInstance.getZoom();
+            if (Array.isArray(center) && center.length >= 2) {
+                link.href = 'https://yandex.ru/maps/?ll=' +
+                    encodeURIComponent(center[1] + ',' + center[0]) +
+                    '&z=' + encodeURIComponent(zoom);
+            }
+        }
+        // Не блокируем стандартное открытие ссылки в новой вкладке.
+    });
+
+    mapContainer.appendChild(link);
+}
+
 console.log('✅ Карта инициализирована');
+addOpenYandexMapsLink(map, mapContainer);
 syncMapLayerSelection(map.getType());
 
 /* ===== ВРЕМЕННАЯ ДИАГНОСТИКА IOS VIEWPORT ===== */
@@ -496,6 +625,13 @@ map.events.add('zoomchange', function() {
 });
 // Загружаем данные только после завершения перемещения/масштабирования карты.
 map.events.add('boundschange', scheduleViewportParkingRefresh);
+        // Нажатие по свободной карте показывает адрес ближайшего здания.
+        // Клики по парковочным меткам и другим geoObjects не перехватываем.
+        map.events.add('click', function(event) {
+            if (!map || event.get('target') !== map) return;
+            const coords = event.get('coords');
+            if (Array.isArray(coords)) showMapPointAddress(coords);
+        });
         // ===== СОЗДАЁМ КЛАСТЕРИЗАТОР =====
         if (ENABLE_PARKING_CLUSTERS) {
             clusterer = new ymaps.Clusterer({
