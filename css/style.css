@@ -3017,3 +3017,26 @@ body.dark-theme .online-history-title {
     .pn-push-optin-text strong { font-size: 12px; }
     .pn-push-optin-text span { font-size: 10px; }
 }
+
+
+/* Компактная карточка адреса точки на карте. */
+.pn-map-address-popup {
+    max-width: 260px;
+    padding: 2px 4px;
+    color: #172633;
+    font-family: inherit;
+}
+.pn-map-address-popup__label {
+    margin-bottom: 5px;
+    color: #64748b;
+    font-size: 11px;
+    font-weight: 600;
+    line-height: 1.2;
+}
+.pn-map-address-popup__value {
+    color: #172633;
+    font-size: 14px;
+    font-weight: 700;
+    line-height: 1.35;
+    overflow-wrap: anywhere;
+}
