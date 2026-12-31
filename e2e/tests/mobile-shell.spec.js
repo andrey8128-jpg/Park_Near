@@ -68,6 +68,36 @@ test('mobile app shell starts when the map provider is unavailable', async ({ pa
     expect(pageErrors).toEqual([]);
 });
 
+test('first-run onboarding is shown after dismissing sign-in', async ({ page }) => {
+    await page.addInitScript(() => localStorage.clear());
+    await page.goto('/');
+
+    await expect(page.locator('#authOverlay')).toBeVisible();
+    await page.locator('#authOverlay button[aria-label="Закрыть авторизацию"]').click();
+
+    const onboarding = page.locator('#onboardingOverlay');
+    await expect(onboarding).toBeVisible();
+    await expect(onboarding).toHaveAttribute('aria-hidden', 'false');
+    await expect(page.locator('#onboardingStepCounter')).toHaveText('Шаг 1 из 4');
+    await expect(page.locator('#onboardingSlide')).toContainText('Парковки на карте');
+});
+
+test('opening the map tab does not request geolocation', async ({ page }) => {
+    await page.goto('/');
+    await page.waitForFunction(() => typeof window.showMap === 'function');
+
+    const locationCalls = await page.evaluate(() => {
+        let calls = 0;
+        window.centerMapOnUserLocation = () => {
+            calls += 1;
+        };
+        window.showMap();
+        return calls;
+    });
+
+    expect(locationCalls).toBe(0);
+});
+
 test.describe('viewport loader', () => {
     // Keep the app's service worker out of these network interception tests.
     // The dedicated offline-shell test below verifies Service Worker behavior.
