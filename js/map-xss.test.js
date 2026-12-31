@@ -67,3 +67,9 @@ test('parking history occupancy values are escaped before HTML interpolation', (
     assert.doesNotMatch(appSource, /\$\{entry\.previousOccupied \?\? '—'\}/);
     assert.doesNotMatch(appSource, /\$\{entry\.newOccupied \?\? '—'\}/);
 });
+
+
+test('Yandex route instruction names are escaped before HTML interpolation', () => {
+    assert.match(navSource, /escapeHtml\(item\.getName\(\)\)/);
+    assert.doesNotMatch(navSource, /\$\{item\.getName\(\)\}/);
+});
