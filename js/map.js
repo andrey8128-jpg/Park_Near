@@ -386,7 +386,40 @@ map = new ymaps.Map("map", {
     controls: [],
     type: getSavedMapType()
 });
+
+function addOpenYandexMapsLink(mapInstance, mapContainer) {
+    if (!mapInstance || !mapContainer || mapContainer.querySelector('.pn-open-yandex-maps')) return;
+
+    const link = document.createElement('a');
+    link.className = 'pn-open-yandex-maps';
+    link.textContent = 'Открыть в Картах';
+    link.href = 'https://yandex.ru/maps/';
+    link.target = '_blank';
+    link.rel = 'noopener noreferrer';
+    link.setAttribute('aria-label', 'Открыть текущую область в Яндекс Картах');
+
+    link.addEventListener('click', event => {
+        // Используем официальный промо-адрес, предоставляемый API карты.
+        const promoUrl = mapInstance.copyrights?.getPromoLink?.();
+        if (promoUrl) {
+            link.href = promoUrl;
+        } else {
+            const center = mapInstance.getCenter();
+            const zoom = mapInstance.getZoom();
+            if (Array.isArray(center) && center.length >= 2) {
+                link.href = 'https://yandex.ru/maps/?ll=' +
+                    encodeURIComponent(center[1] + ',' + center[0]) +
+                    '&z=' + encodeURIComponent(zoom);
+            }
+        }
+        // Не блокируем стандартное открытие ссылки в новой вкладке.
+    });
+
+    mapContainer.appendChild(link);
+}
+
 console.log('✅ Карта инициализирована');
+addOpenYandexMapsLink(map, mapContainer);
 syncMapLayerSelection(map.getType());
 
 /* ===== ВРЕМЕННАЯ ДИАГНОСТИКА IOS VIEWPORT ===== */
