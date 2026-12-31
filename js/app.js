@@ -2916,7 +2916,7 @@ async function loadHistory(parkingId, limit = 10, days = 3) {
                         : 'Изменение';
             return `
                 <div style="padding:8px 12px;background:var(--bg-primary);border-radius:8px;margin-bottom:4px;font-size:13px;display:flex;justify-content:space-between;flex-wrap:wrap;gap:4px;">
-                    <div>${action}: ${entry.previousOccupied ?? '—'} → ${entry.newOccupied ?? '—'} мест</div>
+                    <div>${action}: ${escapeHtml(String(entry.previousOccupied ?? '—'))} → ${escapeHtml(String(entry.newOccupied ?? '—'))} мест</div>
                     <div style="color:var(--text-secondary);font-size:11px;">${time}</div>
                 </div>
             `;
