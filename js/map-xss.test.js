@@ -84,3 +84,11 @@ test('Yandex route instruction names are escaped before HTML interpolation', () 
     assert.match(navSource, /escapeHtml\(item\.getName\(\)\)/);
     assert.doesNotMatch(navSource, /\$\{item\.getName\(\)\}/);
 });
+
+test('active parking highlight reads parking IDs from data attributes, not inline handlers', () => {
+    const activeParkingSource = fs.readFileSync(path.join(root, 'js/active-parking.js'), 'utf8');
+    assert.match(activeParkingSource, /const parkingId = button\\.dataset\\.parkingId \\|\\| ''/);
+    assert.match(activeParkingSource, /parkingId === session\\.parkingId/);
+    assert.doesNotMatch(activeParkingSource, /getAttribute\\('onclick'\\)/);
+    assert.doesNotMatch(activeParkingSource, /onclick\\.match/);
+});
