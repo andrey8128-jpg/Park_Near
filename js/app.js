@@ -4327,9 +4327,6 @@ function showPanel(type, keepFilter = false) {
     closePanel();
     document.querySelectorAll('.tab').forEach(t => t.classList.remove('active'));
     document.querySelectorAll('.tab')[1].classList.add('active');
-    if (typeof window.centerMapOnUserLocation === 'function') {
-        window.centerMapOnUserLocation();
-    }
 }
     function resetHighlightedParkings() {
         Object.keys(highlightedParkings).forEach(id => {
@@ -5259,6 +5256,11 @@ if (currentUser) {
 function closeAuthScreen() {
     const overlay = document.getElementById('authOverlay');
     if (overlay) overlay.style.display = 'none';
+
+    // Пользователь может начать работу без входа; показываем обучение после закрытия окна авторизации.
+    if (typeof window.showOnboarding === 'function') {
+        window.showOnboarding();
+    }
 }
     function rebuildRoute() {
         if (!routeStartCoords || !routeEndCoords) {
