@@ -594,7 +594,7 @@ function renderGroupedParkingList(container, parkings, userCoords) {
                     id="${groupId}-button"
                     aria-expanded="false"
                     aria-controls="${groupId}"
-                    onclick="toggleParkingGroup('${groupId}')"
+                    data-group-id="${groupId}"
                 >
                     <span class="parking-address-info">
                         <span class="parking-address-title">
@@ -619,6 +619,11 @@ function renderGroupedParkingList(container, parkings, userCoords) {
         `;
     });
     container.innerHTML = html;
+    container.querySelectorAll('.parking-address-heading[data-group-id]').forEach(function(groupButton) {
+        groupButton.addEventListener('click', function() {
+            toggleParkingGroup(groupButton.dataset.groupId);
+        });
+    });
     container.querySelectorAll(
         '.parking-item[data-action="focus-parking"]'
     ).forEach(function(element) {
@@ -2657,7 +2662,7 @@ if (hasOccupancy) {
             ` : ''}
             ${isParkingAuthor ? `
                 <button type="button" class="pn-manage-action-card pn-manage-delete-card"
-                    onclick="deleteParking('${safeVal(parkingId)}')">
+                    data-parking-id="${safeVal(parkingId)}">
                     <span class="pn-manage-action-icon">${window.pnIcon('trash', {size:23})}</span>
                     <span class="pn-manage-action-copy">
                         <strong>Удалить парковочную зону</strong>
@@ -2668,6 +2673,11 @@ if (hasOccupancy) {
             ` : ''}
         </div>
     `;
+    const deleteParkingButton = content.querySelector('.pn-manage-delete-card[data-parking-id]');
+    deleteParkingButton?.addEventListener('click', () => {
+        const id = deleteParkingButton.dataset.parkingId;
+        if (id) deleteParking(id);
+    });
     window.submitParkingDeletionSuggestion = async function () {
         const reason = window.prompt('Почему нужно удалить эту парковочную зону? Укажите не менее 10 символов:');
         if (reason === null) return;
