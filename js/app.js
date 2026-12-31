@@ -3453,7 +3453,7 @@ function setAddressPickerCoords(coords) {
 
     var html = `
     <div class="search-bar">
-        <input type="text" id="searchInput" placeholder="Улица, дом..." oninput="filterParkings()" value="${searchQuery}">
+        <input type="text" id="searchInput" placeholder="Улица, дом..." oninput="filterParkings()" value="${escapeHtml(searchQuery)}">
     </div>
     <div style="display:flex; gap:8px; margin-bottom:12px;">
         <button class="btn-secondary" style="flex:1;" onclick="searchNearMe()">
