@@ -167,7 +167,7 @@ const loadProfileData = async () => {
                 const safeCategory = escapeHtml(category);
                 const label = escapeHtml(achievementCategoryLabels[category] || category);
                 const icon = achievementCategoryIcons[category] || 'award';
-                return `<button type="button" class="pn-achievement-filter" data-category="${safeCategory}" aria-pressed="false" onclick="filterProfileAchievements('${safeCategory}', this)"><span class="pn-achievement-filter-icon">${window.pnIcon(icon, {size:17})}</span>${label} (${achievementCategoryCounts[category]})</button>`;
+                return `<button type="button" class="pn-achievement-filter" data-category="${safeCategory}" aria-pressed="false"><span class="pn-achievement-filter-icon">${window.pnIcon(icon, {size:17})}</span>${label} (${achievementCategoryCounts[category]})</button>`;
             })
         ].join('');
         const achievementCardsHtml = achievements.map(achievement => {
@@ -745,6 +745,11 @@ ${isGuest ? `
 <div class="pn-profile-version">ParkNear · профиль</div>
 </div>
 `;
+document.querySelectorAll('#profileAchievementsScreen .pn-achievement-filter').forEach(button => {
+    button.addEventListener('click', () => {
+        filterProfileAchievements(button.dataset.category || 'all', button);
+    });
+});
 renderSettingsInline();
 window._parkingSessionsHistoryLoaded = false;
 window._parkingSessionsHistoryLoading = false;
