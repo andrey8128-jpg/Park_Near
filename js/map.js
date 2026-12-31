@@ -625,12 +625,16 @@ map.events.add('zoomchange', function() {
 });
 // Загружаем данные только после завершения перемещения/масштабирования карты.
 map.events.add('boundschange', scheduleViewportParkingRefresh);
-        // Нажатие по свободной карте показывает адрес ближайшего здания.
-        // Клики по парковочным меткам и другим geoObjects не перехватываем.
+        // Событие click карты Яндекс.Карт срабатывает по свободной подложке;
+        // клики по geoObjects обрабатываются их собственными обработчиками.
+        // Поэтому дополнительная проверка event.target здесь не нужна:
+        // она могла блокировать обычные нажатия по карте.
         map.events.add('click', function(event) {
-            if (!map || event.get('target') !== map) return;
+            if (!map || !event) return;
             const coords = event.get('coords');
-            if (Array.isArray(coords)) showMapPointAddress(coords);
+            if (Array.isArray(coords) && coords.length >= 2) {
+                showMapPointAddress(coords);
+            }
         });
         // ===== СОЗДАЁМ КЛАСТЕРИЗАТОР =====
         if (ENABLE_PARKING_CLUSTERS) {
