@@ -7,17 +7,15 @@ const path = require('node:path');
 
 const source = fs.readFileSync(path.join(__dirname, 'app.js'), 'utf8');
 
-function expectLimiter(name, action, limit, windowMs) {
-    const escapedName = name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-    const escapedAction = action.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+function expectLimiter(name, action, limit) {
     const pattern = new RegExp(
-        `const ${escapedName} = createUserRateLimiter\\(\\s*'${escapedAction}',\\s*${limit},\\s*${windowMs}\\s*\\)`
+        `const ${name} = createUserRateLimiter\\(\\s*'${action}',\\s*${limit},\\s*15\\s*\\*\\s*60\\s*\\*\\s*1000\\s*\\)`
     );
-    assert.match(source, pattern, `Expected ${name} to use ${limit} requests per ${windowMs} ms`);
+    assert.match(source, pattern, `Expected ${name} to use ${limit} requests per 15 minutes`);
 }
 
 test('parking management reads have a separate, higher request budget', () => {
-    expectLimiter('parkingManagementReadRateLimiter', 'parking_management_read', 60, '15 \\* 60 \\* 1000');
+    expectLimiter('parkingManagementReadRateLimiter', 'parking_management_read', 60);
     assert.match(
         source,
         /app\.get\('\/api\/parkings\/:id\/capacity-report', requireAuth, requireRegisteredUser, parkingManagementReadRateLimiter,/
@@ -29,8 +27,8 @@ test('parking management reads have a separate, higher request budget', () => {
 });
 
 test('capacity and availability mutations use independent rate-limit buckets', () => {
-    expectLimiter('parkingCapacityMutationRateLimiter', 'parking_capacity_mutation', 20, '15 \\* 60 \\* 1000');
-    expectLimiter('parkingAvailabilityMutationRateLimiter', 'parking_availability_mutation', 20, '15 \\* 60 \\* 1000');
+    expectLimiter('parkingCapacityMutationRateLimiter', 'parking_capacity_mutation', 20);
+    expectLimiter('parkingAvailabilityMutationRateLimiter', 'parking_availability_mutation', 20);
 
     assert.match(source, /app\.post\('\/api\/parkings\/:id\/capacity-report', requireAuth, requireRegisteredUser, parkingCapacityMutationRateLimiter,/);
     assert.match(source, /app\.post\('\/api\/parkings\/:id\/capacity-report\/confirm', requireAuth, requireRegisteredUser, parkingCapacityMutationRateLimiter,/);
@@ -39,9 +37,9 @@ test('capacity and availability mutations use independent rate-limit buckets', (
 });
 
 test('parking suggestions and deletion use independent rate-limit buckets', () => {
-    expectLimiter('parkingSuggestionMutationRateLimiter', 'parking_suggestion_mutation', 20, '15 \\* 60 \\* 1000');
-    expectLimiter('parkingDeleteSuggestionRateLimiter', 'parking_delete_suggestion', 20, '15 \\* 60 \\* 1000');
-    expectLimiter('parkingDeleteRateLimiter', 'parking_delete', 20, '15 \\* 60 \\* 1000');
+    expectLimiter('parkingSuggestionMutationRateLimiter', 'parking_suggestion_mutation', 20);
+    expectLimiter('parkingDeleteSuggestionRateLimiter', 'parking_delete_suggestion', 20);
+    expectLimiter('parkingDeleteRateLimiter', 'parking_delete', 20);
 
     assert.match(source, /app\.post\(\s*'\/api\/parkings\/:id\/suggestions',\s*requireAuth,\s*requireRegisteredUser,\s*parkingSuggestionMutationRateLimiter,/);
     assert.match(source, /app\.put\('\/api\/parkings\/:id', requireAuth, requireRegisteredUser, parkingSuggestionMutationRateLimiter,/);
