@@ -480,7 +480,7 @@ window.centerMapOnUserLocation = function() {
 };
 
 // Первый запрос при создании карты. Браузер сам запомнит разрешение пользователя.
-setTimeout(() => window.centerMapOnUserLocation(), 500);
+// Не запрашиваем геолокацию автоматически: пользователь запускает её кнопкой #geoBtn.
         // ===== АВТОМАТИЧЕСКОЕ ОТОБРАЖЕНИЕ ПОЛИГОНОВ ПРИ ЗУМЕ >= 18 =====
 map.events.add('zoomchange', function() {
     if (!map) return;
