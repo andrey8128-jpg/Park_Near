@@ -2657,7 +2657,7 @@ if (hasOccupancy) {
             ` : ''}
             ${isParkingAuthor ? `
                 <button type="button" class="pn-manage-action-card pn-manage-delete-card"
-                    onclick="deleteParking('${safeVal(parkingId)}')">
+                    data-parking-id="${safeVal(parkingId)}">
                     <span class="pn-manage-action-icon">${window.pnIcon('trash', {size:23})}</span>
                     <span class="pn-manage-action-copy">
                         <strong>Удалить парковочную зону</strong>
@@ -2668,6 +2668,11 @@ if (hasOccupancy) {
             ` : ''}
         </div>
     `;
+    const deleteParkingButton = content.querySelector('.pn-manage-delete-card[data-parking-id]');
+    deleteParkingButton?.addEventListener('click', () => {
+        const id = deleteParkingButton.dataset.parkingId;
+        if (id) deleteParking(id);
+    });
     window.submitParkingDeletionSuggestion = async function () {
         const reason = window.prompt('Почему нужно удалить эту парковочную зону? Укажите не менее 10 символов:');
         if (reason === null) return;
