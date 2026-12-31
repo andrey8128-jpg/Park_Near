@@ -9,31 +9,37 @@ const profileSource = fs.readFileSync(path.join(root, 'js/profile.js'), 'utf8');
 const appSource = fs.readFileSync(path.join(root, 'js/app.js'), 'utf8');
 
 test('the shared HTML escaping helper is available to frontend map renderers', () => {
-    assert.match(appSource, /function escapeHtml\(text\)\s*\{/);
+    assert.match(appSource, /function escapeHtml\\(text\\)\\s*\\{/);
 });
 
 test('public parking marker hint content escapes untrusted parking names on create and update', () => {
-    const escapedHints = mapSource.match(/hintContent:\s*escapeHtml\(data\.name \|\| 'Парковка'\)/g) || [];
+    const escapedHints = mapSource.match(/hintContent:\\s*escapeHtml\\(data\\.name \\|\\| 'Парковка'\\)/g) || [];
     assert.equal(escapedHints.length, 2, 'Both marker creation and marker update must escape the name');
 
-    assert.doesNotMatch(mapSource, /hintContent:\s*data\.name\s*\|\|\s*'Парковка'/,
+    assert.doesNotMatch(mapSource, /hintContent:\\s*data\\.name\\s*\\|\\|\\s*'Парковка'/,
         'Raw parking names must not be passed to Yandex Maps hintContent');
 });
 
 test('moderation map balloon content escapes the proposed parking name', () => {
-    assert.match(profileSource, /balloonContent:\s*escapeHtml\(data\.name \|\| 'Парковка'\)/);
-    assert.doesNotMatch(profileSource, /balloonContent:\s*data\.name\s*\|\|\s*'Парковка'/,
+    assert.match(profileSource, /balloonContent:\\s*escapeHtml\\(data\\.name \\|\\| 'Парковка'\\)/);
+    assert.doesNotMatch(profileSource, /balloonContent:\\s*data\\.name\\s*\\|\\|\\s*'Парковка'/,
         'Raw proposed parking names must not be passed to Yandex Maps balloonContent');
 });
 
 test('achievement category values are never interpolated into inline JavaScript handlers', () => {
-    assert.match(profileSource, /data-category="\$\{safeCategory\}"/);
-    assert.doesNotMatch(profileSource, /onclick="filterProfileAchievements\('\$\{safeCategory\}'/);
-    assert.match(profileSource, /filterProfileAchievements\(button\.dataset\.category \|\| 'all', button\)/);
+    assert.match(profileSource, /data-category="\\$\\{safeCategory\\}"/);
+    assert.doesNotMatch(profileSource, /onclick="filterProfileAchievements\\('\\$\\{safeCategory\\}'/);
+    assert.match(profileSource, /filterProfileAchievements\\(button\\.dataset\\.category \\|\\| 'all', button\\)/);
 });
 
 test('parking deletion uses a data attribute and a JavaScript event listener, not an inline handler', () => {
-    assert.match(appSource, /class="pn-manage-action-card pn-manage-delete-card"\s+data-parking-id="\$\{safeVal\(parkingId\)\}"/);
-    assert.doesNotMatch(appSource, /onclick="deleteParking\('\$\{safeVal\(parkingId\)\}'\)"/);
-    assert.match(appSource, /deleteParkingButton\.addEventListener\('click'/);
+    assert.match(appSource, /class="pn-manage-action-card pn-manage-delete-card"\\s+data-parking-id="\\$\\{safeVal\\(parkingId\\)\\}"/);
+    assert.doesNotMatch(appSource, /onclick="deleteParking\\('\\$\\{safeVal\\(parkingId\\)\\}'\\)"/);
+    assert.match(appSource, /deleteParkingButton\\?\\.addEventListener\\('click'/);
+});
+
+test('parking group identifiers are not interpolated into inline JavaScript handlers', () => {
+    assert.match(appSource, /data-group-id="\\$\\{groupId\\}"/);
+    assert.doesNotMatch(appSource, /onclick="toggleParkingGroup\\('\\$\\{groupId\\}'\\)"/);
+    assert.match(appSource, /groupButton\\.addEventListener\\('click'/);
 });
