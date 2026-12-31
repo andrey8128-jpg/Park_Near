@@ -7,6 +7,7 @@ const root = path.join(__dirname, '..');
 const mapSource = fs.readFileSync(path.join(root, 'js/map.js'), 'utf8');
 const profileSource = fs.readFileSync(path.join(root, 'js/profile.js'), 'utf8');
 const appSource = fs.readFileSync(path.join(root, 'js/app.js'), 'utf8');
+const navSource = fs.readFileSync(path.join(root, 'js/navigation.js'), 'utf8');
 const addressesSource = fs.readFileSync(path.join(root, 'js/my-addresses.js'), 'utf8');
 
 test('the shared HTML escaping helper is available to frontend map renderers', () => {
