@@ -56,7 +56,7 @@ test('saved address identifiers are escaped for quoted HTML attribute contexts',
 });
 
 test('search panel escapes user-controlled query before inserting it into an input value attribute', () => {
-    assert.match(appSource, /value="\\$\\{escapeHtml\\(searchQuery\\)\\}"/);
-    assert.doesNotMatch(appSource, /value="\\$\\{searchQuery\\}"/,
+    assert.match(appSource, /value="\$\{escapeHtml\(searchQuery\)\}"/);
+    assert.doesNotMatch(appSource, /value="\$\{searchQuery\}"/,
         'Search queries must not be interpolated raw into HTML attributes');
 });
