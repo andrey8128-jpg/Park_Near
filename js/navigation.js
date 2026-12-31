@@ -53,7 +53,7 @@ function buildRouteToParking(parkingId) {
             instructions.forEach(function(item, index) {
                 if (index > 0 && index < 10) {
                     stepsHtml +=
-                        `<div style="font-size:12px; color:var(--text-secondary);">${item.getName()}</div>`;
+                        `<div style="font-size:12px; color:var(--text-secondary);">${escapeHtml(item.getName())}</div>`;
                 }
             });
             var free = routeParkingData.totalSpots - routeParkingData.occupiedSpots;

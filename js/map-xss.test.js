@@ -7,6 +7,7 @@ const root = path.join(__dirname, '..');
 const mapSource = fs.readFileSync(path.join(root, 'js/map.js'), 'utf8');
 const profileSource = fs.readFileSync(path.join(root, 'js/profile.js'), 'utf8');
 const appSource = fs.readFileSync(path.join(root, 'js/app.js'), 'utf8');
+const navSource = fs.readFileSync(path.join(root, 'js/navigation.js'), 'utf8');
 const addressesSource = fs.readFileSync(path.join(root, 'js/my-addresses.js'), 'utf8');
 
 test('the shared HTML escaping helper is available to frontend map renderers', () => {
@@ -66,4 +67,10 @@ test('parking history occupancy values are escaped before HTML interpolation', (
     assert.match(appSource, /escapeHtml\(String\(entry\.newOccupied \?\? '—'\)\)/);
     assert.doesNotMatch(appSource, /\$\{entry\.previousOccupied \?\? '—'\}/);
     assert.doesNotMatch(appSource, /\$\{entry\.newOccupied \?\? '—'\}/);
+});
+
+
+test('Yandex route instruction names are escaped before HTML interpolation', () => {
+    assert.match(navSource, /escapeHtml\(item\.getName\(\)\)/);
+    assert.doesNotMatch(navSource, /\$\{item\.getName\(\)\}/);
 });
