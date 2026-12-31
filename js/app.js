@@ -594,7 +594,7 @@ function renderGroupedParkingList(container, parkings, userCoords) {
                     id="${groupId}-button"
                     aria-expanded="false"
                     aria-controls="${groupId}"
-                    onclick="toggleParkingGroup('${groupId}')"
+                    data-group-id="${groupId}"
                 >
                     <span class="parking-address-info">
                         <span class="parking-address-title">
@@ -619,6 +619,11 @@ function renderGroupedParkingList(container, parkings, userCoords) {
         `;
     });
     container.innerHTML = html;
+    container.querySelectorAll('.parking-address-heading[data-group-id]').forEach(function(groupButton) {
+        groupButton.addEventListener('click', function() {
+            toggleParkingGroup(groupButton.dataset.groupId);
+        });
+    });
     container.querySelectorAll(
         '.parking-item[data-action="focus-parking"]'
     ).forEach(function(element) {
