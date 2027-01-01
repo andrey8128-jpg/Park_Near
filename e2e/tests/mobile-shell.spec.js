@@ -107,11 +107,13 @@ test('map initialization keeps geolocation opt-in', async () => {
         'utf8'
     );
 
-    // GPS may only be requested by the explicit geoBtn click handler.
-    expect(mapSource).toMatch(/getElementById\(['"]geoBtn['"]\)[\s\S]*?getUserLocation\(/);
-    expect(mapSource).not.toMatch(
-        /setTimeout\s*\(\s*function\s*\(\)\s*\{\s*getUserLocation\s*\(/
+    // There must be exactly one GPS call, inside the explicit geoBtn handler.
+    const geoButtonHandler = mapSource.match(
+        /document\.getElementById\(['"]geoBtn['"]\)\.onclick\s*=\s*function\s*\(\)\s*\{([\s\S]*?)\n\s*\};/
     );
+    expect(geoButtonHandler).not.toBeNull();
+    expect(geoButtonHandler[1]).toContain('getUserLocation()');
+    expect([...mapSource.matchAll(/\bgetUserLocation\s*\(/g)]).toHaveLength(1);
     expect(mapSource).not.toContain('Автогеолокация через 1 секунду');
 });
 
