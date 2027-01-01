@@ -113,7 +113,8 @@ test('map initialization keeps geolocation opt-in', async () => {
     );
     expect(geoButtonHandler).not.toBeNull();
     expect(geoButtonHandler[1]).toContain('getUserLocation()');
-    expect([...mapSource.matchAll(/\bgetUserLocation\s*\(/g)]).toHaveLength(1);
+    expect([...mapSource.matchAll(/\bgetUserLocation\s*\(/g)]).toHaveLength(2);
+    expect(mapSource).toContain('return getUserLocation()');
     expect(mapSource).not.toContain('Автогеолокация через 1 секунду');
 });
 
