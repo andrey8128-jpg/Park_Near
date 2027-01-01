@@ -1,4 +1,6 @@
 const { test, expect } = require('@playwright/test');
+const fs = require('node:fs');
+const path = require('node:path');
 
 test.beforeEach(async ({ page }) => {
     // External providers are not part of these deterministic browser tests.
@@ -96,6 +98,24 @@ test('opening the map tab does not request geolocation', async ({ page }) => {
     });
 
     expect(locationCalls).toBe(0);
+});
+
+
+test('map initialization keeps geolocation opt-in', async () => {
+    const mapSource = fs.readFileSync(
+        path.resolve(__dirname, '../../js/map.js'),
+        'utf8'
+    );
+
+    // There must be exactly one GPS call, inside the explicit geoBtn handler.
+    const geoButtonHandler = mapSource.match(
+        /document\.getElementById\(['"]geoBtn['"]\)\.onclick\s*=\s*function\s*\(\)\s*\{([\s\S]*?)\n\s*\};/
+    );
+    expect(geoButtonHandler).not.toBeNull();
+    expect(geoButtonHandler[1]).toContain('getUserLocation()');
+    expect([...mapSource.matchAll(/\bgetUserLocation\s*\(/g)]).toHaveLength(2);
+    expect(mapSource).toContain('return getUserLocation()');
+    expect(mapSource).not.toContain('Автогеолокация через 1 секунду');
 });
 
 test.describe('viewport loader', () => {

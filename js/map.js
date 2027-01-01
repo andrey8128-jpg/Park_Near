@@ -935,28 +935,6 @@ if (addBtn) {
                     alert(message);
                 });
         };
-        // ===== Автогеолокация через 1 секунду =====
-        setTimeout(function() {
-            getUserLocation()
-                .then(function(coords) {
-                    if (myLocationPlacemark) map.geoObjects.remove(myLocationPlacemark);
-                    myLocationPlacemark = new ymaps.Placemark([coords.lat, coords.lng], {
-                        hintContent: 'Вы здесь'
-                    }, {
-                        preset: 'islands#blueCircleDotIconWithCaption'
-                    });
-                    myLocationPlacemark.properties.set('caption', 'Вы здесь');
-                    map.geoObjects.add(myLocationPlacemark);
-                    map.setCenter([coords.lat, coords.lng], 14, { duration: 500 });
-                })
-                .catch(function() {
-                    console.log('Автогеолокация не удалась');
-                    showToast(
-                        'Нажмите кнопку местоположения, чтобы определить ваше местоположение',
-                        4000
-                        );
-                });
-        }, 1000);
 // ============================================
 // ЗАГРУЗКА ПАРКОВОК ПОСЛЕ ПОЛНОЙ ИНИЦИАЛИЗАЦИИ КАРТЫ
 // ============================================
