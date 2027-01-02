@@ -146,6 +146,16 @@ function clearMapInitError() {
     const error = document.getElementById('parkNearMapError');
     if (error) error.remove();
 }
+// Цвет выбранной парковки имеет приоритет над цветом загруженности.
+const PARKING_SELECTED_MARKER_COLOR = '#1688FF';
+function getParkingMarkerDisplayColor(parkingId, occupancyColor) {
+    return typeof currentParkingId !== 'undefined' &&
+        currentParkingId !== null &&
+        String(currentParkingId) === String(parkingId)
+        ? PARKING_SELECTED_MARKER_COLOR
+        : occupancyColor;
+}
+
 function refreshParkingOccupancyStatuses() {
     if (!map || !mapMarkers || !parkingDataCache) return;
     let hasMarkers = false;
@@ -166,7 +176,7 @@ function refreshParkingOccupancyStatuses() {
             occupancyStatus: occupancy.status,
             iconContent: markerContent
         });
-        placemark.options.set('iconColor', occupancy.color);
+        placemark.options.set('iconColor', getParkingMarkerDisplayColor(id, occupancy.color));
         // Обновляем цвет полигона, если он существует.
         const polygon = placemark.properties.get('polygon');
         removeParkingStallOverlays(placemark);
@@ -1243,7 +1253,7 @@ function addMarkerToMap(id, data) {
         },
           {
              preset: 'islands#blueCircleIcon',
-             iconColor: color
+             iconColor: getParkingMarkerDisplayColor(id, color)
          }
     );
     // Обработка нажатия на маркер. Показываем только контур зоны,
@@ -1280,6 +1290,7 @@ function addMarkerToMap(id, data) {
             );
         }
  openCenterSheet(id, data);
+        placemark.options.set('iconColor', getParkingMarkerDisplayColor(id, color));
         if (map.balloon) {
             map.balloon.close();
         }
@@ -1332,7 +1343,7 @@ function updateParkingMarker(id, data) {
         parkingId: id,
         iconContent: markerContent
     });
-    placemark.options.set('iconColor', color);
+    placemark.options.set('iconColor', getParkingMarkerDisplayColor(id, color));
     // Обновляем координаты маркера.
     const lat = Number(data.lat);
     const lng = Number(data.lng);
