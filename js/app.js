@@ -2399,7 +2399,11 @@ async function endParkingSession(parkingId) {
 function closeCenterSheet() {
     const sheet = document.getElementById('centerSheet');
     if (sheet) sheet.classList.remove('active');
+    const previouslySelectedParkingId = currentParkingId;
     currentParkingId = null;
+    if (previouslySelectedParkingId && typeof refreshParkingMarker === 'function') {
+        refreshParkingMarker(previouslySelectedParkingId);
+    }
     currentParkingData = null;
     if (activePolygon) {
         activePolygon.options.set('visible', false);
